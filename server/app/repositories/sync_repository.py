@@ -734,6 +734,27 @@ class SyncRepository(BaseRepository):
 
                 obj.checkin_password = password_hash
 
+            # Task 17: Tự động sinh vector 512 cho hồ sơ offline khi có ảnh hợp lệ
+            raw_photo_data = item.get("photo_base64") or item.get("image_base64") or item.get("avatar_base64")
+            if not raw_photo_data and item.get("photo_path") and str(item.get("photo_path")).startswith("data:image"):
+                raw_photo_data = item["photo_path"].split(",", 1)[-1]
+
+            if raw_photo_data:
+                try:
+                    import base64
+                    img_bytes = base64.b64decode(raw_photo_data)
+                    from app.services.face_service_client import get_face_service_client
+                    client = get_face_service_client()
+                    vec_512 = client.extract_embedding(img_bytes)
+                    if vec_512 and len(vec_512) == 512:
+                        obj.face_embedding_512 = vec_512
+                except Exception:
+                    # Tiêu chí Task 17: "Không ghi đè vector 512 sai"
+                    # Nếu ảnh lỗi hoặc trích xuất thất bại, bỏ qua không ghi đè vector 512 rác
+                    pass
+            elif "face_embedding_512" in item and item["face_embedding_512"] is not None:
+                if isinstance(item["face_embedding_512"], (list, tuple)) and len(item["face_embedding_512"]) == 512:
+                    obj.face_embedding_512 = [float(x) for x in item["face_embedding_512"]]
 
         elif table_name == "enrollments":
             student_id = item.get("student_id") or getattr(obj, "student_id", None)
@@ -793,7 +814,7 @@ class SyncRepository(BaseRepository):
         )
 
         if is_student:
-            # Bảng students: giữ face_embedding và checkin_password (chỉ dạng hash)
+            # Bảng students: giữ face_embedding (192) và checkin_password (chỉ dạng hash)
             pwd = data.get("checkin_password")
             if pwd and isinstance(pwd, str) and (
                 pwd.startswith("pbkdf2_sha256$") or pwd.startswith("$checkin$") or pwd.startswith("pbkdf2:")
@@ -801,6 +822,9 @@ class SyncRepository(BaseRepository):
                 pass
             else:
                 data.pop("checkin_password", None)
+
+            # Task 17 & 18: Không trả face_embedding_512 về cho Android để tối ưu băng thông
+            data.pop("face_embedding_512", None)
 
             # Các trường nhạy cảm khác vẫn pop
             for field in ("password", "reset_token", "expire_at"):
@@ -812,6 +836,7 @@ class SyncRepository(BaseRepository):
                 "expire_at",
                 "checkin_password",
                 "face_embedding",
+                "face_embedding_512",
             ):
                 data.pop(field, None)
 

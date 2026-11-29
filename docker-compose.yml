@@ -52,6 +52,10 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - MAIL_FROM=${MAIL_FROM:-}
       - RESET_TOKEN_TTL_SECONDS=${RESET_TOKEN_TTL_SECONDS:-120}
+      - FACE_SERVICE_URL=${FACE_SERVICE_URL:-http://host.docker.internal:8000}
+      - FACE_SERVICE_MOCK=false
+      - FACE_SERVICE_TIMEOUT=10
+      - FACE_SERVICE_API_KEY=${FACE_SERVICE_API_KEY:-my-secret-key-2026}
     depends_on:
       postgres:
         condition: service_healthy

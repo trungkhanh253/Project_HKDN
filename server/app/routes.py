@@ -1,4 +1,4 @@
-import os
+﻿import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -40,6 +40,29 @@ import re
 import uuid
 
 from app.auth import hash_password_sha256
+from datetime import datetime, timezone
+from app.services.face_matching_service import (
+    FaceMatchingService,
+    FaceServiceUnavailableError,
+    FaceNotDetectedError,
+)
+
+from app.services.student_registration_service import (
+    StudentRegistrationService,
+    StudentRegistrationError
+)
+
+from app.services.student_photo_service import (
+    PhotoValidationError
+)
+
+from app.services.face_service_client import (
+    FaceServiceUnavailableError,
+    FaceServiceTimeoutError,
+    InvalidImageFormatError,
+    NoFaceDetectedError,
+    MultipleFacesDetectedError
+)
 
 api_bp = Blueprint("api_v1", __name__)
 
@@ -601,58 +624,195 @@ def get_student_detail(student_id: str):
 @api_bp.route("/students", methods=["POST"])
 def create_student():
     admin, err = _get_authenticated_admin()
+
     if err:
         return err
 
-    data = request.get_json(silent=True)
+    # Ho tro JSON va multipart/form-data
+    is_multipart = request.mimetype == "multipart/form-data"
+
+    if is_multipart:
+        data = request.form.to_dict()
+        photo = request.files.get("photo")
+    else:
+        data = request.get_json(silent=True)
+        photo = None
+
     if not isinstance(data, dict):
-        return error_response("INVALID_JSON", "Body request phải là JSON object.", 400)
+        return error_response(
+            "INVALID_REQUEST",
+            "Dữ liệu request không hợp lệ.",
+            400
+        )
 
-    student_id = (data.get("student_id") or "").strip()
-    full_name = (data.get("full_name") or "").strip()
-    subject_id = (data.get("subject_id") or "").strip() or None
+    # Kiem tra thong tin sinh vien
+    try:
+        validated = StudentRegistrationService.validate_student_data(
+            data
+        )
+    except StudentRegistrationError as exc:
+        return error_response(
+            "VALIDATION_ERROR",
+            str(exc),
+            422
+        )
 
-    if not student_id or not full_name:
-        return error_response("VALIDATION_ERROR", "Trường student_id và full_name là bắt buộc.", 422)
+    student_id = validated["student_id"]
+    subject_id = validated.get("subject_id")
 
-    # Phân quyền: nếu có subject_id và là giảng viên (ADMIN thường), kiểm tra môn có thuộc giảng viên này không
-    if subject_id and admin.role != "SUPER_ADMIN":
-        subj = Subject.query.filter_by(subject_id=subject_id, deleted_at=None).first()
+    # Giang vien phai dang ky sinh vien vao mon minh phu trach
+    if admin.role != "SUPER_ADMIN" and not subject_id:
+        return error_response(
+            "SUBJECT_REQUIRED",
+            "Giảng viên phải cung cấp subject_id.",
+            422
+        )
+
+    # Kiem tra mon hoc va phan quyen
+    if subject_id:
+        subj = Subject.query.filter_by(
+            subject_id=subject_id,
+            deleted_at=None
+        ).first()
+
         if not subj:
-            return error_response("SUBJECT_NOT_FOUND", f"Không tìm thấy môn học '{subject_id}'.", 404)
-        if subj.instructor_id != admin.admin_id:
-            return error_response("FORBIDDEN", "Giảng viên chỉ có quyền thao tác trên môn học do mình phụ trách.", 403)
+            return error_response(
+                "SUBJECT_NOT_FOUND",
+                f"Không tìm thấy môn học '{subject_id}'.",
+                404
+            )
+
+        if (
+            admin.role != "SUPER_ADMIN"
+            and subj.instructor_id != admin.admin_id
+        ):
+            return error_response(
+                "FORBIDDEN",
+                "Giảng viên chỉ được thao tác trên môn học mình phụ trách.",
+                403
+            )
+
+    # Kiem tra trung ma sinh vien
+    if StudentRepository.get_by_id(student_id):
+        return error_response(
+            "STUDENT_CONFLICT",
+            f"Sinh viên '{student_id}' đã tồn tại.",
+            409
+        )
 
     try:
-        student = StudentRepository.create_student(data, subject_id=subject_id)
-        return jsonify({
-            "status": "created",
-            "message": "Tạo sinh viên thành công.",
-            "student": student.to_dict()
-        }), 201
-    except ValueError as ve:
-        return error_response("STUDENT_CONFLICT", str(ve), 409)
+        if is_multipart:
+            # Luong dang ky sinh vien co anh
+            student = StudentRegistrationService.register_student(
+                data,
+                photo
+            )
+        else:
+            # Giu luong JSON cu, khong cho client tu gan
+            # duong dan anh hoac vector 512
+            legacy_data = dict(data)
+
+            legacy_data.pop("photo_path", None)
+            legacy_data.pop("face_embedding_512", None)
+            legacy_data.update(validated)
+
+            student = StudentRepository.create_student(
+                legacy_data,
+                subject_id=subject_id
+            )
+
+    except PhotoValidationError as exc:
+        db.session.rollback()
+        return error_response(
+            "INVALID_PHOTO",
+            str(exc),
+            400
+        )
+
+    except (
+    InvalidImageFormatError,
+    NoFaceDetectedError,
+    MultipleFacesDetectedError,
+    ) as exc:
+        db.session.rollback()
+        return error_response(
+            "INVALID_FACE_IMAGE",
+            str(exc),
+            422
+        )
+
+    except FaceServiceTimeoutError:
+        db.session.rollback()
+        return error_response(
+            "FACE_SERVICE_TIMEOUT",
+            "Face Service xử lý quá thời gian.",
+            504
+        )
+
+    except FaceServiceUnavailableError:
+        db.session.rollback()
+        return error_response(
+            "FACE_SERVICE_UNAVAILABLE",
+            "Face Service chưa sẵn sàng.",
+            503
+        )
+
+    except StudentRegistrationError as exc:
+        db.session.rollback()
+        return error_response(
+            "REGISTRATION_ERROR",
+            str(exc),
+            422
+        )
+
+    except ValueError as exc:
+        db.session.rollback()
+        return error_response(
+            "VALIDATION_ERROR",
+            str(exc),
+            422
+        )
+
+    except Exception:
+        db.session.rollback()
+        return error_response(
+            "INTERNAL_ERROR",
+            "Không thể đăng ký sinh viên.",
+            500
+        )
+
+    return jsonify({
+        "status": "created",
+        "message": "Tạo sinh viên thành công.",
+        "student": student.to_dict()
+    }), 201
 
 
 @api_bp.route("/students/<string:student_id>", methods=["PUT"])
 def update_student(student_id: str):
     admin, err = _get_authenticated_admin()
+
     if err:
         return err
 
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return error_response("INVALID_JSON", "Body request phải là JSON object.", 400)
-
+    # Kiểm tra sinh viên tồn tại
     student = StudentRepository.get_by_id(student_id)
-    if not student:
-        return error_response("STUDENT_NOT_FOUND", f"Không tìm thấy sinh viên với mã '{student_id}'.", 404)
 
-    # Phân quyền: nếu là giảng viên, kiểm tra sinh viên có thuộc ít nhất một môn của giảng viên này không
+    if not student:
+        return error_response(
+            "STUDENT_NOT_FOUND",
+            f"Không tìm thấy sinh viên với mã '{student_id}'.",
+            404
+        )
+
+    # Kiểm tra quyền của giảng viên
     if admin.role != "SUPER_ADMIN":
         enrolled_in_my_subjects = (
             db.session.query(Enrollment)
-            .join(Subject, Enrollment.subject_id == Subject.subject_id)
+            .join(
+                Subject,
+                Enrollment.subject_id == Subject.subject_id
+            )
             .filter(
                 Enrollment.student_id == student_id,
                 Enrollment.deleted_at.is_(None),
@@ -661,13 +821,119 @@ def update_student(student_id: str):
             )
             .first()
         )
-        if not enrolled_in_my_subjects:
-            return error_response("FORBIDDEN", "Giảng viên chỉ được chỉnh sửa sinh viên thuộc lớp học phần mình phụ trách.", 403)
 
-    updated = StudentRepository.update_student(student_id, data)
+        if not enrolled_in_my_subjects:
+            return error_response(
+                "FORBIDDEN",
+                "Giảng viên chỉ được chỉnh sửa sinh viên thuộc lớp học phần mình phụ trách.",
+                403
+            )
+
+    try:
+        # Cập nhật ảnh bằng multipart/form-data
+        if request.mimetype == "multipart/form-data":
+
+            photo = request.files.get("photo")
+
+            updated = (
+                StudentRegistrationService.update_student_photo(
+                    student_id,
+                    photo
+                )
+            )
+
+        # Giữ chức năng cập nhật thông tin bằng JSON
+        else:
+            data = request.get_json(silent=True)
+
+            if not isinstance(data, dict):
+                return error_response(
+                    "INVALID_JSON",
+                    "Body request phải là JSON object.",
+                    400
+                )
+
+            # Không cho phép sửa trực tiếp ảnh và vector
+            protected_fields = {
+                "photo_path",
+                "face_embedding",
+                "face_embedding_512"
+            }
+
+            if protected_fields.intersection(data):
+                return error_response(
+                    "INVALID_REQUEST",
+                    "Vui lòng sử dụng API cập nhật ảnh để thay đổi dữ liệu nhận diện.",
+                    400
+                )
+
+            updated = StudentRepository.update_student(
+                student_id,
+                data
+            )
+
+        if updated is None:
+            return error_response(
+                "STUDENT_NOT_FOUND",
+                "Không tìm thấy sinh viên.",
+                404
+            )
+
+    except PhotoValidationError as exc:
+        db.session.rollback()
+        return error_response(
+            "INVALID_PHOTO",
+            str(exc),
+            400
+        )
+
+    except (
+        InvalidImageFormatError,
+        NoFaceDetectedError,
+        MultipleFacesDetectedError
+    ):
+        db.session.rollback()
+        return error_response(
+            "INVALID_FACE_IMAGE",
+            "Ảnh không đáp ứng yêu cầu nhận diện khuôn mặt.",
+            422
+        )
+
+    except FaceServiceTimeoutError:
+        db.session.rollback()
+        return error_response(
+            "FACE_SERVICE_TIMEOUT",
+            "Face Service xử lý quá thời gian.",
+            504
+        )
+
+    except FaceServiceUnavailableError:
+        db.session.rollback()
+        return error_response(
+            "FACE_SERVICE_UNAVAILABLE",
+            "Face Service chưa sẵn sàng.",
+            503
+        )
+
+    except (StudentRegistrationError, ValueError) as exc:
+        db.session.rollback()
+        return error_response(
+            "VALIDATION_ERROR",
+            str(exc),
+            422
+        )
+
+    except Exception:
+        db.session.rollback()
+        return error_response(
+            "INTERNAL_ERROR",
+            "Không thể cập nhật sinh viên.",
+            500
+        )
+
     return jsonify({
         "status": "updated",
-        "message": "Cập nhật thông tin sinh viên thành công.",
+        "message": "Cập nhật sinh viên thành công.",
         "student": updated.to_dict()
     }), 200
 
@@ -709,15 +975,25 @@ def delete_student(student_id: str):
 # GĐ 3: API ĐIỂM DANH (POST & GET /attendance)
 # ==========================================
 
-@api_bp.route("/attendance", methods=["POST"])
-def record_attendance():
+def _handle_attendance_record(is_face_mode: bool = False):
     admin, err = _get_authenticated_admin()
     if err:
         return err
 
-    data = request.get_json(silent=True)
+    # 1. Hỗ trợ cả application/json và multipart/form-data
+    image_file = None
+    if request.is_json:
+        data = request.get_json(silent=True) or {}
+    else:
+        # Form-data (chứa text fields và file ảnh)
+        data = request.form.to_dict()
+        image_file = request.files.get("image") or request.files.get("photo") or request.files.get("file")
+
     if not isinstance(data, dict):
-        return error_response("INVALID_JSON", "Body request phải là JSON object.", 400)
+        return error_response("INVALID_REQUEST", "Dữ liệu yêu cầu không hợp lệ.", 400)
+
+    # Nếu gọi qua route /attendance/face hoặc có đính kèm ảnh thì kích hoạt chế độ xác thực khuôn mặt
+    is_face_checkin = is_face_mode or (image_file is not None)
 
     student_id = (data.get("student_id") or "").strip()
     subject_id = (data.get("subject_id") or "").strip()
@@ -725,10 +1001,28 @@ def record_attendance():
     checkin_date = (data.get("checkin_date") or "").strip()
     uuid_str = (data.get("uuid") or "").strip() or None
 
+    # Tự động điền ngày giờ nếu client điểm danh bằng ảnh không truyền
+    now_utc = datetime.now(timezone.utc)
+    if is_face_checkin:
+        if not checkin_time:
+            checkin_time = now_utc.strftime("%H:%M:%S")
+        if not checkin_date:
+            checkin_date = now_utc.strftime("%Y-%m-%d")
+        if not uuid_str:
+            uuid_str = str(uuid.uuid4())
+
     if not student_id or not subject_id or not checkin_time or not checkin_date:
         return error_response(
             "VALIDATION_ERROR",
             "Các trường student_id, subject_id, checkin_time và checkin_date là bắt buộc.",
+            422,
+        )
+
+    # Nếu là chế độ điểm danh bằng ảnh, bắt buộc phải có file ảnh
+    if is_face_checkin and not image_file:
+        return error_response(
+            "MISSING_IMAGE",
+            "Vui lòng đính kèm tệp ảnh khuôn mặt để điểm danh (trường 'image' hoặc 'photo').",
             422,
         )
 
@@ -751,6 +1045,29 @@ def record_attendance():
             422,
         )
 
+    # Nếu có điểm danh bằng ảnh, thực hiện xác thực khuôn mặt (Task 13, 14)
+    score = None
+    if is_face_checkin:
+        try:
+            is_matched, score, message = FaceMatchingService.verify_face(student, image_file)
+            if not is_matched:
+                # Không lưu điểm danh nếu xác thực thất bại
+                return error_response(
+                    "FACE_VERIFICATION_FAILED",
+                    message,
+                    422,
+                    details={"score": score, "threshold": 0.40},
+                )
+        except FaceServiceUnavailableError as exc:
+            # Lỗi service bên ngoài -> không lưu điểm danh
+            return error_response("FACE_SERVICE_ERROR", str(exc), 503)
+        except FaceNotDetectedError as exc:
+            # Ảnh không có khuôn mặt -> không lưu điểm danh
+            return error_response("FACE_NOT_DETECTED", str(exc), 422)
+        except Exception as exc:
+            return error_response("VERIFICATION_ERROR", f"Lỗi trong quá trình xác thực khuôn mặt: {str(exc)}", 500)
+
+    # Chỉ ghi điểm danh khi tất cả kiểm tra và xác thực đều hợp lệ
     checkin, is_created = CheckinRepository.record_checkin(
         student_id=student_id,
         subject_id=subject_id,
@@ -760,12 +1077,30 @@ def record_attendance():
     )
 
     status_code = 201 if is_created else 200
-    return jsonify({
+    res_data = {
         "status": "created" if is_created else "already_exists",
         "created": is_created,
-        "message": "Ghi nhận điểm danh thành công." if is_created else "Bản ghi điểm danh với uuid này đã tồn tại.",
+        "message": (
+            "Ghi nhận điểm danh bằng khuôn mặt thành công."
+            if is_face_checkin
+            else ("Ghi nhận điểm danh thành công." if is_created else "Bản ghi điểm danh với uuid này đã tồn tại.")
+        ),
         "checkin": checkin.to_dict(),
-    }), status_code
+    }
+    if score is not None:
+        res_data["score"] = round(score, 4)
+
+    return jsonify(res_data), status_code
+
+
+@api_bp.route("/attendance", methods=["POST"])
+def record_attendance():
+    return _handle_attendance_record(is_face_mode=False)
+
+
+@api_bp.route("/attendance/face", methods=["POST"])
+def record_attendance_face():
+    return _handle_attendance_record(is_face_mode=True)
 
 
 @api_bp.route("/attendance", methods=["GET"])
