@@ -1,4 +1,4 @@
-import os
+﻿import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -6,19 +6,20 @@ from rq.exceptions import NoSuchJobError
 from sqlalchemy.exc import IntegrityError, DataError
 from flask import Blueprint, jsonify, request, g
 from app.models import Admin, Subject, Student
-from app.permissions import filter_accessible
+from app.permissions import can_access_subject, filter_accessible
 from app.services.password_reset_service import create_password_reset_token
 from app.services.email_service import send_password_reset_email
 from app.services.password_reset_service import reset_password
 from flask import current_app
 from redis.exceptions import RedisError
+from app.permissions import filter_accessible, can_access_subject
 from app.services.token_revocation_service import (
     revoke_token,
     is_token_revoked,
 )
 
 from app import db
-from app.models import Admin, Subject, Student, Enrollment, CheckinHistory
+from app.models import Admin, Subject, Student, Enrollment, CheckinHistory, EmailRecipient
 from app.auth import (
     ACCESS_TOKEN_EXPIRES,
     create_jwt_token,
@@ -32,12 +33,36 @@ from app.repositories.subject_repository import SubjectRepository
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
-from app.tasks import process_csv_import
+from app.tasks import process_csv_import, send_attendance_report_task
 from app.permissions import PermissionDenied
+from datetime import date, datetime
 import re
 import uuid
 
 from app.auth import hash_password_sha256
+from datetime import datetime, timezone
+from app.services.face_matching_service import (
+    FaceMatchingService,
+    FaceServiceUnavailableError,
+    FaceNotDetectedError,
+)
+
+from app.services.student_registration_service import (
+    StudentRegistrationService,
+    StudentRegistrationError
+)
+
+from app.services.student_photo_service import (
+    PhotoValidationError
+)
+
+from app.services.face_service_client import (
+    FaceServiceUnavailableError,
+    FaceServiceTimeoutError,
+    InvalidImageFormatError,
+    NoFaceDetectedError,
+    MultipleFacesDetectedError
+)
 
 api_bp = Blueprint("api_v1", __name__)
 
@@ -52,6 +77,50 @@ def error_response(code: str, message: str, status_code: int = 400, details: dic
     if details is not None:
         body["error"]["details"] = details
     return jsonify(body), status_code
+
+
+def _parse_pagination(default_limit: int = 100, max_limit: int = 500):
+    raw_limit = request.args.get("limit")
+    raw_offset = request.args.get("offset")
+
+    limit = default_limit
+    offset = 0
+
+    if raw_limit is not None and raw_limit != "":
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            return None, None, error_response(
+                "VALIDATION_ERROR",
+                "Tham số 'limit' phải là số nguyên hợp lệ.",
+                422,
+            )
+        if limit <= 0:
+            return None, None, error_response(
+                "VALIDATION_ERROR",
+                "Tham số 'limit' phải là số nguyên dương lớn hơn 0.",
+                422,
+            )
+        if limit > max_limit:
+            limit = max_limit
+
+    if raw_offset is not None and raw_offset != "":
+        try:
+            offset = int(raw_offset)
+        except (TypeError, ValueError):
+            return None, None, error_response(
+                "VALIDATION_ERROR",
+                "Tham số 'offset' phải là số nguyên hợp lệ.",
+                422,
+            )
+        if offset < 0:
+            return None, None, error_response(
+                "VALIDATION_ERROR",
+                "Tham số 'offset' phải là số nguyên lớn hơn hoặc bằng 0.",
+                422,
+            )
+
+    return limit, offset, None
 
 
 def _get_redis_conn():
@@ -500,8 +569,9 @@ def _get_authenticated_admin():
 @api_bp.route("/students", methods=["GET"])
 @require_auth
 def list_students():
-    limit = max(1, min(request.args.get("limit", 100, type=int), 500))
-    offset = max(0, request.args.get("offset", 0, type=int))
+    limit, offset, err = _parse_pagination()
+    if err is not None:
+        return err
     q = request.args.get("q")
     sort = request.args.get("sort")
 
@@ -554,58 +624,195 @@ def get_student_detail(student_id: str):
 @api_bp.route("/students", methods=["POST"])
 def create_student():
     admin, err = _get_authenticated_admin()
+
     if err:
         return err
 
-    data = request.get_json(silent=True)
+    # Ho tro JSON va multipart/form-data
+    is_multipart = request.mimetype == "multipart/form-data"
+
+    if is_multipart:
+        data = request.form.to_dict()
+        photo = request.files.get("photo")
+    else:
+        data = request.get_json(silent=True)
+        photo = None
+
     if not isinstance(data, dict):
-        return error_response("INVALID_JSON", "Body request phải là JSON object.", 400)
+        return error_response(
+            "INVALID_REQUEST",
+            "Dữ liệu request không hợp lệ.",
+            400
+        )
 
-    student_id = (data.get("student_id") or "").strip()
-    full_name = (data.get("full_name") or "").strip()
-    subject_id = (data.get("subject_id") or "").strip() or None
+    # Kiem tra thong tin sinh vien
+    try:
+        validated = StudentRegistrationService.validate_student_data(
+            data
+        )
+    except StudentRegistrationError as exc:
+        return error_response(
+            "VALIDATION_ERROR",
+            str(exc),
+            422
+        )
 
-    if not student_id or not full_name:
-        return error_response("VALIDATION_ERROR", "Trường student_id và full_name là bắt buộc.", 422)
+    student_id = validated["student_id"]
+    subject_id = validated.get("subject_id")
 
-    # Phân quyền: nếu có subject_id và là giảng viên (ADMIN thường), kiểm tra môn có thuộc giảng viên này không
-    if subject_id and admin.role != "SUPER_ADMIN":
-        subj = Subject.query.filter_by(subject_id=subject_id, deleted_at=None).first()
+    # Giang vien phai dang ky sinh vien vao mon minh phu trach
+    if admin.role != "SUPER_ADMIN" and not subject_id:
+        return error_response(
+            "SUBJECT_REQUIRED",
+            "Giảng viên phải cung cấp subject_id.",
+            422
+        )
+
+    # Kiem tra mon hoc va phan quyen
+    if subject_id:
+        subj = Subject.query.filter_by(
+            subject_id=subject_id,
+            deleted_at=None
+        ).first()
+
         if not subj:
-            return error_response("SUBJECT_NOT_FOUND", f"Không tìm thấy môn học '{subject_id}'.", 404)
-        if subj.instructor_id != admin.admin_id:
-            return error_response("FORBIDDEN", "Giảng viên chỉ có quyền thao tác trên môn học do mình phụ trách.", 403)
+            return error_response(
+                "SUBJECT_NOT_FOUND",
+                f"Không tìm thấy môn học '{subject_id}'.",
+                404
+            )
+
+        if (
+            admin.role != "SUPER_ADMIN"
+            and subj.instructor_id != admin.admin_id
+        ):
+            return error_response(
+                "FORBIDDEN",
+                "Giảng viên chỉ được thao tác trên môn học mình phụ trách.",
+                403
+            )
+
+    # Kiem tra trung ma sinh vien
+    if StudentRepository.get_by_id(student_id):
+        return error_response(
+            "STUDENT_CONFLICT",
+            f"Sinh viên '{student_id}' đã tồn tại.",
+            409
+        )
 
     try:
-        student = StudentRepository.create_student(data, subject_id=subject_id)
-        return jsonify({
-            "status": "created",
-            "message": "Tạo sinh viên thành công.",
-            "student": student.to_dict()
-        }), 201
-    except ValueError as ve:
-        return error_response("STUDENT_CONFLICT", str(ve), 409)
+        if is_multipart:
+            # Luong dang ky sinh vien co anh
+            student = StudentRegistrationService.register_student(
+                data,
+                photo
+            )
+        else:
+            # Giu luong JSON cu, khong cho client tu gan
+            # duong dan anh hoac vector 512
+            legacy_data = dict(data)
+
+            legacy_data.pop("photo_path", None)
+            legacy_data.pop("face_embedding_512", None)
+            legacy_data.update(validated)
+
+            student = StudentRepository.create_student(
+                legacy_data,
+                subject_id=subject_id
+            )
+
+    except PhotoValidationError as exc:
+        db.session.rollback()
+        return error_response(
+            "INVALID_PHOTO",
+            str(exc),
+            400
+        )
+
+    except (
+    InvalidImageFormatError,
+    NoFaceDetectedError,
+    MultipleFacesDetectedError,
+    ) as exc:
+        db.session.rollback()
+        return error_response(
+            "INVALID_FACE_IMAGE",
+            str(exc),
+            422
+        )
+
+    except FaceServiceTimeoutError:
+        db.session.rollback()
+        return error_response(
+            "FACE_SERVICE_TIMEOUT",
+            "Face Service xử lý quá thời gian.",
+            504
+        )
+
+    except FaceServiceUnavailableError:
+        db.session.rollback()
+        return error_response(
+            "FACE_SERVICE_UNAVAILABLE",
+            "Face Service chưa sẵn sàng.",
+            503
+        )
+
+    except StudentRegistrationError as exc:
+        db.session.rollback()
+        return error_response(
+            "REGISTRATION_ERROR",
+            str(exc),
+            422
+        )
+
+    except ValueError as exc:
+        db.session.rollback()
+        return error_response(
+            "VALIDATION_ERROR",
+            str(exc),
+            422
+        )
+
+    except Exception:
+        db.session.rollback()
+        return error_response(
+            "INTERNAL_ERROR",
+            "Không thể đăng ký sinh viên.",
+            500
+        )
+
+    return jsonify({
+        "status": "created",
+        "message": "Tạo sinh viên thành công.",
+        "student": student.to_dict()
+    }), 201
 
 
 @api_bp.route("/students/<string:student_id>", methods=["PUT"])
 def update_student(student_id: str):
     admin, err = _get_authenticated_admin()
+
     if err:
         return err
 
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return error_response("INVALID_JSON", "Body request phải là JSON object.", 400)
-
+    # Kiểm tra sinh viên tồn tại
     student = StudentRepository.get_by_id(student_id)
-    if not student:
-        return error_response("STUDENT_NOT_FOUND", f"Không tìm thấy sinh viên với mã '{student_id}'.", 404)
 
-    # Phân quyền: nếu là giảng viên, kiểm tra sinh viên có thuộc ít nhất một môn của giảng viên này không
+    if not student:
+        return error_response(
+            "STUDENT_NOT_FOUND",
+            f"Không tìm thấy sinh viên với mã '{student_id}'.",
+            404
+        )
+
+    # Kiểm tra quyền của giảng viên
     if admin.role != "SUPER_ADMIN":
         enrolled_in_my_subjects = (
             db.session.query(Enrollment)
-            .join(Subject, Enrollment.subject_id == Subject.subject_id)
+            .join(
+                Subject,
+                Enrollment.subject_id == Subject.subject_id
+            )
             .filter(
                 Enrollment.student_id == student_id,
                 Enrollment.deleted_at.is_(None),
@@ -614,13 +821,119 @@ def update_student(student_id: str):
             )
             .first()
         )
-        if not enrolled_in_my_subjects:
-            return error_response("FORBIDDEN", "Giảng viên chỉ được chỉnh sửa sinh viên thuộc lớp học phần mình phụ trách.", 403)
 
-    updated = StudentRepository.update_student(student_id, data)
+        if not enrolled_in_my_subjects:
+            return error_response(
+                "FORBIDDEN",
+                "Giảng viên chỉ được chỉnh sửa sinh viên thuộc lớp học phần mình phụ trách.",
+                403
+            )
+
+    try:
+        # Cập nhật ảnh bằng multipart/form-data
+        if request.mimetype == "multipart/form-data":
+
+            photo = request.files.get("photo")
+
+            updated = (
+                StudentRegistrationService.update_student_photo(
+                    student_id,
+                    photo
+                )
+            )
+
+        # Giữ chức năng cập nhật thông tin bằng JSON
+        else:
+            data = request.get_json(silent=True)
+
+            if not isinstance(data, dict):
+                return error_response(
+                    "INVALID_JSON",
+                    "Body request phải là JSON object.",
+                    400
+                )
+
+            # Không cho phép sửa trực tiếp ảnh và vector
+            protected_fields = {
+                "photo_path",
+                "face_embedding",
+                "face_embedding_512"
+            }
+
+            if protected_fields.intersection(data):
+                return error_response(
+                    "INVALID_REQUEST",
+                    "Vui lòng sử dụng API cập nhật ảnh để thay đổi dữ liệu nhận diện.",
+                    400
+                )
+
+            updated = StudentRepository.update_student(
+                student_id,
+                data
+            )
+
+        if updated is None:
+            return error_response(
+                "STUDENT_NOT_FOUND",
+                "Không tìm thấy sinh viên.",
+                404
+            )
+
+    except PhotoValidationError as exc:
+        db.session.rollback()
+        return error_response(
+            "INVALID_PHOTO",
+            str(exc),
+            400
+        )
+
+    except (
+        InvalidImageFormatError,
+        NoFaceDetectedError,
+        MultipleFacesDetectedError
+    ):
+        db.session.rollback()
+        return error_response(
+            "INVALID_FACE_IMAGE",
+            "Ảnh không đáp ứng yêu cầu nhận diện khuôn mặt.",
+            422
+        )
+
+    except FaceServiceTimeoutError:
+        db.session.rollback()
+        return error_response(
+            "FACE_SERVICE_TIMEOUT",
+            "Face Service xử lý quá thời gian.",
+            504
+        )
+
+    except FaceServiceUnavailableError:
+        db.session.rollback()
+        return error_response(
+            "FACE_SERVICE_UNAVAILABLE",
+            "Face Service chưa sẵn sàng.",
+            503
+        )
+
+    except (StudentRegistrationError, ValueError) as exc:
+        db.session.rollback()
+        return error_response(
+            "VALIDATION_ERROR",
+            str(exc),
+            422
+        )
+
+    except Exception:
+        db.session.rollback()
+        return error_response(
+            "INTERNAL_ERROR",
+            "Không thể cập nhật sinh viên.",
+            500
+        )
+
     return jsonify({
         "status": "updated",
-        "message": "Cập nhật thông tin sinh viên thành công.",
+        "message": "Cập nhật sinh viên thành công.",
         "student": updated.to_dict()
     }), 200
 
@@ -662,15 +975,25 @@ def delete_student(student_id: str):
 # GĐ 3: API ĐIỂM DANH (POST & GET /attendance)
 # ==========================================
 
-@api_bp.route("/attendance", methods=["POST"])
-def record_attendance():
+def _handle_attendance_record(is_face_mode: bool = False):
     admin, err = _get_authenticated_admin()
     if err:
         return err
 
-    data = request.get_json(silent=True)
+    # 1. Hỗ trợ cả application/json và multipart/form-data
+    image_file = None
+    if request.is_json:
+        data = request.get_json(silent=True) or {}
+    else:
+        # Form-data (chứa text fields và file ảnh)
+        data = request.form.to_dict()
+        image_file = request.files.get("image") or request.files.get("photo") or request.files.get("file")
+
     if not isinstance(data, dict):
-        return error_response("INVALID_JSON", "Body request phải là JSON object.", 400)
+        return error_response("INVALID_REQUEST", "Dữ liệu yêu cầu không hợp lệ.", 400)
+
+    # Nếu gọi qua route /attendance/face hoặc có đính kèm ảnh thì kích hoạt chế độ xác thực khuôn mặt
+    is_face_checkin = is_face_mode or (image_file is not None)
 
     student_id = (data.get("student_id") or "").strip()
     subject_id = (data.get("subject_id") or "").strip()
@@ -678,10 +1001,28 @@ def record_attendance():
     checkin_date = (data.get("checkin_date") or "").strip()
     uuid_str = (data.get("uuid") or "").strip() or None
 
+    # Tự động điền ngày giờ nếu client điểm danh bằng ảnh không truyền
+    now_utc = datetime.now(timezone.utc)
+    if is_face_checkin:
+        if not checkin_time:
+            checkin_time = now_utc.strftime("%H:%M:%S")
+        if not checkin_date:
+            checkin_date = now_utc.strftime("%Y-%m-%d")
+        if not uuid_str:
+            uuid_str = str(uuid.uuid4())
+
     if not student_id or not subject_id or not checkin_time or not checkin_date:
         return error_response(
             "VALIDATION_ERROR",
             "Các trường student_id, subject_id, checkin_time và checkin_date là bắt buộc.",
+            422,
+        )
+
+    # Nếu là chế độ điểm danh bằng ảnh, bắt buộc phải có file ảnh
+    if is_face_checkin and not image_file:
+        return error_response(
+            "MISSING_IMAGE",
+            "Vui lòng đính kèm tệp ảnh khuôn mặt để điểm danh (trường 'image' hoặc 'photo').",
             422,
         )
 
@@ -704,6 +1045,29 @@ def record_attendance():
             422,
         )
 
+    # Nếu có điểm danh bằng ảnh, thực hiện xác thực khuôn mặt (Task 13, 14)
+    score = None
+    if is_face_checkin:
+        try:
+            is_matched, score, message = FaceMatchingService.verify_face(student, image_file)
+            if not is_matched:
+                # Không lưu điểm danh nếu xác thực thất bại
+                return error_response(
+                    "FACE_VERIFICATION_FAILED",
+                    message,
+                    422,
+                    details={"score": score, "threshold": 0.40},
+                )
+        except FaceServiceUnavailableError as exc:
+            # Lỗi service bên ngoài -> không lưu điểm danh
+            return error_response("FACE_SERVICE_ERROR", str(exc), 503)
+        except FaceNotDetectedError as exc:
+            # Ảnh không có khuôn mặt -> không lưu điểm danh
+            return error_response("FACE_NOT_DETECTED", str(exc), 422)
+        except Exception as exc:
+            return error_response("VERIFICATION_ERROR", f"Lỗi trong quá trình xác thực khuôn mặt: {str(exc)}", 500)
+
+    # Chỉ ghi điểm danh khi tất cả kiểm tra và xác thực đều hợp lệ
     checkin, is_created = CheckinRepository.record_checkin(
         student_id=student_id,
         subject_id=subject_id,
@@ -713,21 +1077,58 @@ def record_attendance():
     )
 
     status_code = 201 if is_created else 200
-    return jsonify({
+    res_data = {
         "status": "created" if is_created else "already_exists",
         "created": is_created,
-        "message": "Ghi nhận điểm danh thành công." if is_created else "Bản ghi điểm danh với uuid này đã tồn tại.",
+        "message": (
+            "Ghi nhận điểm danh bằng khuôn mặt thành công."
+            if is_face_checkin
+            else ("Ghi nhận điểm danh thành công." if is_created else "Bản ghi điểm danh với uuid này đã tồn tại.")
+        ),
         "checkin": checkin.to_dict(),
-    }), status_code
+    }
+    if score is not None:
+        res_data["score"] = round(score, 4)
+
+    return jsonify(res_data), status_code
+
+
+@api_bp.route("/attendance", methods=["POST"])
+def record_attendance():
+    return _handle_attendance_record(is_face_mode=False)
+
+
+@api_bp.route("/attendance/face", methods=["POST"])
+def record_attendance_face():
+    return _handle_attendance_record(is_face_mode=True)
 
 
 @api_bp.route("/attendance", methods=["GET"])
+@require_auth
 def list_attendance():
+    limit, offset, err = _parse_pagination()
+    if err is not None:
+        return err
     subject_id = request.args.get("subject_id")
     checkin_date = request.args.get("date") or request.args.get("checkin_date")
     student_id = request.args.get("student_id")
-    limit = max(1, min(request.args.get("limit", 100, type=int), 500))
-    offset = max(0, request.args.get("offset", 0, type=int))
+
+    limit = max(
+        1,
+        min(request.args.get("limit", 100, type=int), 500)
+    )
+    offset = max(
+        0,
+        request.args.get("offset", 0, type=int)
+    )
+
+    # ADMIN không được truy cập môn học của người khác
+    if subject_id and not can_access_subject(subject_id):
+        return error_response(
+            "FORBIDDEN",
+            "Bạn không có quyền truy cập dữ liệu điểm danh của môn học này.",
+            403,
+        )
 
     items, total = CheckinRepository.get_history(
         subject_id=subject_id,
@@ -738,6 +1139,7 @@ def list_attendance():
     )
 
     items_data = [c.to_dict() for c in items]
+
     return jsonify({
         "items": items_data,
         "total": total,
@@ -755,8 +1157,9 @@ def list_attendance():
 @api_bp.route("/subjects", methods=["GET"])
 @require_auth
 def list_subjects():
-    limit = max(1, min(request.args.get("limit", 100, type=int), 500))
-    offset = max(0, request.args.get("offset", 0, type=int))
+    limit, offset, err = _parse_pagination()
+    if err is not None:
+        return err
     q = request.args.get("q")
     sort = request.args.get("sort")
     instructor_id = request.args.get("instructor_id")
@@ -988,8 +1391,9 @@ def unenroll_student_from_subject(subject_id: str, student_id: str):
 @api_bp.route("/admins", methods=["GET"])
 @require_auth
 def list_admins():
-    limit = max(1, min(request.args.get("limit", 100, type=int), 500))
-    offset = max(0, request.args.get("offset", 0, type=int))
+    limit, offset, err = _parse_pagination()
+    if err is not None:
+        return err
     q = request.args.get("q")
     sort = request.args.get("sort")
 
@@ -1347,3 +1751,385 @@ def auth_reset_password():
     return jsonify({
         "message": "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại."
     }), 200
+
+
+# ==========================================
+# EMAIL REPORTS: NGƯỜI NHẬN BÁO CÁO & GỬI BÁO CÁO EMAIL
+# ==========================================
+
+def _check_subject_access_for_email(subject_id: str):
+    """Kiểm tra môn học tồn tại và quyền truy cập của giảng viên / SUPER_ADMIN."""
+    admin, err = _get_authenticated_admin()
+    if err:
+        return None, None, err
+
+    subject = SubjectRepository.get_by_id(subject_id)
+    if not subject:
+        return None, None, error_response(
+            "SUBJECT_NOT_FOUND",
+            f"Không tìm thấy môn học với mã '{subject_id}'.",
+            404,
+        )
+
+    if admin.role != "SUPER_ADMIN" and subject.instructor_id != admin.admin_id:
+        return None, None, error_response(
+            "FORBIDDEN",
+            "Bạn không có quyền thao tác danh sách email nhận báo cáo của môn học này.",
+            403,
+        )
+
+    return admin, subject, None
+
+
+@api_bp.route("/subjects/<string:subject_id>/email-recipients", methods=["GET"])
+@require_auth
+def list_subject_email_recipients(subject_id: str):
+    _, _, err = _check_subject_access_for_email(subject_id)
+    if err:
+        return err
+
+    raw_limit = request.args.get("limit", 50)
+    raw_offset = request.args.get("offset", 0)
+    try:
+        limit = int(raw_limit)
+        offset = int(raw_offset)
+    except (TypeError, ValueError):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Tham số 'limit' và 'offset' phải là số nguyên.",
+            422,
+        )
+
+    if limit < 1 or limit > 500 or offset < 0:
+        return error_response(
+            "VALIDATION_ERROR",
+            "Tham số 'limit' phải trong khoảng 1..500 và 'offset' phải >= 0.",
+            422,
+        )
+
+    query = (
+        EmailRecipient.query.filter(
+            EmailRecipient.subject_id == subject_id,
+            EmailRecipient.deleted_at.is_(None),
+        )
+        .order_by(EmailRecipient.email_id.asc())
+    )
+
+    total = query.count()
+    records = query.limit(limit).offset(offset).all()
+    items = [r.to_dict() for r in records]
+
+    return jsonify({
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }), 200
+
+
+@api_bp.route("/subjects/<string:subject_id>/email-recipients", methods=["POST"])
+@require_auth
+def create_subject_email_recipient(subject_id: str):
+    _, _, err = _check_subject_access_for_email(subject_id)
+    if err:
+        return err
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response(
+            "INVALID_JSON",
+            "Body request phải là JSON object.",
+            400,
+        )
+
+    raw_email = data.get("email_address")
+    if not isinstance(raw_email, str) or not raw_email.strip():
+        return error_response(
+            "VALIDATION_ERROR",
+            "Trường 'email_address' là bắt buộc.",
+            422,
+        )
+
+    email_address = raw_email.strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email_address):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Địa chỉ email không hợp lệ.",
+            422,
+        )
+
+    recipient_name = data.get("recipient_name")
+    if recipient_name is not None and not isinstance(recipient_name, str):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Trường 'recipient_name' phải là chuỗi ký tự hoặc null.",
+            422,
+        )
+    if isinstance(recipient_name, str):
+        recipient_name = recipient_name.strip() or None
+
+    is_selected = data.get("is_selected", True)
+    if not isinstance(is_selected, bool):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Trường 'is_selected' phải là kiểu boolean.",
+            422,
+        )
+
+    now = datetime.utcnow()
+    added_date = data.get("added_date")
+    if not isinstance(added_date, str) or not added_date.strip():
+        added_date = now.strftime("%Y-%m-%d")
+    else:
+        added_date = added_date.strip()
+
+    existing = EmailRecipient.query.filter_by(
+        subject_id=subject_id,
+        email_address=email_address,
+    ).first()
+
+    if existing is not None:
+        if existing.deleted_at is None:
+            return error_response(
+                "EMAIL_RECIPIENT_CONFLICT",
+                f"Email '{email_address}' đã tồn tại trong danh sách nhận báo cáo của môn '{subject_id}'.",
+                409,
+            )
+        existing.deleted_at = None
+        existing.recipient_name = recipient_name
+        existing.is_selected = is_selected
+        existing.added_date = added_date
+        existing.updated_at = now
+        db.session.commit()
+        return jsonify(existing.to_dict()), 201
+
+    record = EmailRecipient(
+        subject_id=subject_id,
+        email_address=email_address,
+        recipient_name=recipient_name,
+        added_date=added_date,
+        is_selected=is_selected,
+        uuid=str(uuid.uuid4()),
+        updated_at=now,
+    )
+    db.session.add(record)
+    db.session.commit()
+    return jsonify(record.to_dict()), 201
+
+
+@api_bp.route(
+    "/subjects/<string:subject_id>/email-recipients/<int:email_id>",
+    methods=["PUT"],
+)
+@require_auth
+def update_subject_email_recipient(subject_id: str, email_id: int):
+    _, _, err = _check_subject_access_for_email(subject_id)
+    if err:
+        return err
+
+    record = EmailRecipient.query.filter_by(
+        email_id=email_id,
+        subject_id=subject_id,
+        deleted_at=None,
+    ).first()
+    if not record:
+        return error_response(
+            "EMAIL_RECIPIENT_NOT_FOUND",
+            f"Không tìm thấy người nhận báo cáo với id '{email_id}' trong môn '{subject_id}'.",
+            404,
+        )
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response(
+            "INVALID_JSON",
+            "Body request phải là JSON object.",
+            400,
+        )
+
+    email_address = record.email_address
+    if "email_address" in data:
+        raw_email = data.get("email_address")
+        if not isinstance(raw_email, str) or not raw_email.strip():
+            return error_response(
+                "VALIDATION_ERROR",
+                "Trường 'email_address' không được để trống.",
+                422,
+            )
+
+        email_address = raw_email.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email_address):
+            return error_response(
+                "VALIDATION_ERROR",
+                "Địa chỉ email không hợp lệ.",
+                422,
+            )
+
+        if email_address != record.email_address:
+            conflict = EmailRecipient.query.filter(
+                EmailRecipient.subject_id == subject_id,
+                EmailRecipient.email_address == email_address,
+                EmailRecipient.email_id != email_id,
+            ).first()
+            if conflict is not None:
+                if conflict.deleted_at is None:
+                    return error_response(
+                        "EMAIL_RECIPIENT_CONFLICT",
+                        f"Email '{email_address}' đã tồn tại trong danh sách nhận báo cáo của môn '{subject_id}'.",
+                        409,
+                    )
+                db.session.delete(conflict)
+                db.session.flush()
+
+    if "recipient_name" in data:
+        recipient_name = data.get("recipient_name")
+        if recipient_name is not None and not isinstance(recipient_name, str):
+            return error_response(
+                "VALIDATION_ERROR",
+                "Trường 'recipient_name' phải là chuỗi ký tự hoặc null.",
+                422,
+            )
+        record.recipient_name = recipient_name.strip() or None if isinstance(recipient_name, str) else None
+
+    if "is_selected" in data:
+        is_selected = data.get("is_selected")
+        if not isinstance(is_selected, bool):
+            return error_response(
+                "VALIDATION_ERROR",
+                "Trường 'is_selected' phải là kiểu boolean.",
+                422,
+            )
+        record.is_selected = is_selected
+
+    record.email_address = email_address
+    record.updated_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify(record.to_dict()), 200
+
+
+@api_bp.route(
+    "/subjects/<string:subject_id>/email-recipients/<int:email_id>",
+    methods=["DELETE"],
+)
+@require_auth
+def delete_subject_email_recipient(subject_id: str, email_id: int):
+    _, _, err = _check_subject_access_for_email(subject_id)
+    if err:
+        return err
+
+    record = EmailRecipient.query.filter_by(
+        email_id=email_id,
+        subject_id=subject_id,
+        deleted_at=None,
+    ).first()
+    if not record:
+        return error_response(
+            "EMAIL_RECIPIENT_NOT_FOUND",
+            f"Không tìm thấy người nhận báo cáo với id '{email_id}' trong môn '{subject_id}'.",
+            404,
+        )
+
+    now = datetime.utcnow()
+    record.deleted_at = now
+    record.updated_at = now
+    db.session.commit()
+    return "", 204
+
+
+@api_bp.route("/subjects/<string:subject_id>/send-report", methods=["POST"])
+@require_auth
+def send_subject_attendance_report(subject_id: str):
+    _, _, err = _check_subject_access_for_email(subject_id)
+    if err:
+        return err
+    selected_count = EmailRecipient.query.filter_by(
+        subject_id=subject_id,
+        is_selected=True,
+        deleted_at=None,
+    ).count()
+    if selected_count == 0:
+        return error_response(
+            "NO_RECIPIENTS",
+            "Môn học chưa có người nhận báo cáo nào được chọn.",
+            409,
+        )
+    if request.data and request.data.strip():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return error_response(
+                "INVALID_JSON",
+                "Body request phải là JSON object.",
+                400,
+            )
+    else:
+        data = {}
+
+    date_from = data.get("date_from")
+    date_to = data.get("date_to")
+
+    parsed_from = None
+    parsed_to = None
+
+    if date_from is not None:
+        if not isinstance(date_from, str) or not date_from.strip():
+            return error_response(
+                "VALIDATION_ERROR",
+                "Trường 'date_from' phải có định dạng YYYY-MM-DD.",
+                422,
+            )
+        try:
+            parsed_from = date.fromisoformat(date_from.strip())
+            date_from = parsed_from.isoformat()
+        except ValueError:
+            return error_response(
+                "VALIDATION_ERROR",
+                "Trường 'date_from' phải có định dạng YYYY-MM-DD.",
+                422,
+            )
+
+    if date_to is not None:
+        if not isinstance(date_to, str) or not date_to.strip():
+            return error_response(
+                "VALIDATION_ERROR",
+                "Trường 'date_to' phải có định dạng YYYY-MM-DD.",
+                422,
+            )
+        try:
+            parsed_to = date.fromisoformat(date_to.strip())
+            date_to = parsed_to.isoformat()
+        except ValueError:
+            return error_response(
+                "VALIDATION_ERROR",
+                "Trường 'date_to' phải có định dạng YYYY-MM-DD.",
+                422,
+            )
+
+    if parsed_from and parsed_to and parsed_from > parsed_to:
+        return error_response(
+            "VALIDATION_ERROR",
+            "Trường 'date_from' không được lớn hơn 'date_to'.",
+            422,
+        )
+
+    conn = _get_redis_conn()
+    queue = Queue("default", connection=conn)
+    job = queue.enqueue(
+        send_attendance_report_task,
+        subject_id,
+        date_from,
+        date_to,
+        job_timeout=300,
+        result_ttl=86400,
+    )
+
+    return (
+        jsonify(
+            {
+                "job_id": job.id,
+                "status": "queued",
+                "message": "Đã nhận yêu cầu gửi báo cáo điểm danh qua email.",
+            }
+        ),
+        202,
+    )
+

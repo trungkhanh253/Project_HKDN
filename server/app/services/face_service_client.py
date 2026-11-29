@@ -3,6 +3,7 @@ import json
 import math
 import hashlib
 import uuid
+import mimetypes
 import urllib.request
 import urllib.error
 
@@ -49,6 +50,7 @@ class FaceServiceClient:
 
     def __init__(self, base_url: str = None, timeout: float = None, mock: bool = None):
         self.base_url = (base_url or os.getenv("FACE_SERVICE_URL", "")).rstrip("/")
+        self.api_key = os.getenv("FACE_SERVICE_API_KEY", "")
         timeout_env = os.getenv("FACE_SERVICE_TIMEOUT")
         self.timeout = float(timeout_env) if timeout_env else (timeout or self.DEFAULT_TIMEOUT)
 
@@ -76,26 +78,51 @@ class FaceServiceClient:
         if self.mock:
             return self._mock_embedding(image_bytes)
 
-        return self._call_remote_service(image_bytes, filename)
+        return self._call_remote_service(image_bytes, filename, include_192=False)
 
-    def _call_remote_service(self, image_bytes: bytes, filename: str) -> list[float]:
+    def extract_embeddings(self, image_bytes: bytes, filename: str = "face.jpg") -> dict:
+        """
+        Trích xuất cả hai vector 512 và 192 (khi gọi sang Face Service có hỗ trợ include_192).
+        """
+        if not image_bytes or len(image_bytes) < 100:
+            raise InvalidImageFormatError("Dữ liệu ảnh không hợp lệ.")
+
+        if self.mock:
+            raise FaceServiceUnavailableError("Cần Face Service thật để sinh hai vector.")
+
+        return self._call_remote_service(image_bytes, filename, include_192=True)
+
+    def _call_remote_service(
+        self,
+        image_bytes: bytes,
+        filename: str,
+        include_192: bool = False
+    ):
         url = f"{self.base_url}/v1/embeddings"
+        if include_192:
+            url += "?include_192=true"
+
+        content_type = mimetypes.guess_type(filename)[0] or "image/jpeg"
         boundary = f"----WebKitFormBoundary{uuid.uuid4().hex}"
 
         # Đóng gói multipart/form-data
         body = (
             f"--{boundary}\r\n"
             f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
-            f"Content-Type: image/jpeg\r\n\r\n"
+            f"Content-Type: {content_type}\r\n\r\n"
         ).encode("utf-8") + image_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+
+        headers = {
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Length": str(len(body)),
+        }
+        if self.api_key:
+            headers["X-API-Key"] = self.api_key
 
         req = urllib.request.Request(
             url,
             data=body,
-            headers={
-                "Content-Type": f"multipart/form-data; boundary={boundary}",
-                "Content-Length": str(len(body)),
-            },
+            headers=headers,
             method="POST",
         )
 
@@ -140,6 +167,17 @@ class FaceServiceClient:
             raise FaceServiceError(
                 f"Kích thước vector không hợp lệ: nhận được {len(embedding)}, kỳ vọng {self.VECTOR_DIMENSION} chiều."
             )
+
+        if include_192:
+            embedding_192 = data.get("embedding_192")
+            if not isinstance(embedding_192, list):
+                raise FaceServiceError("Face Service không trả về vector 192.")
+            if len(embedding_192) != 192:
+                raise FaceServiceError("Kích thước vector 192 không hợp lệ.")
+            return {
+                "embedding": embedding,
+                "embedding_192": [float(x) for x in embedding_192],
+            }
 
         return embedding
 
