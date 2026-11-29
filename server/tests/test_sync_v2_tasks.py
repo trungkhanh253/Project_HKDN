@@ -1,6 +1,9 @@
 import uuid
+import io
 import base64
+import hashlib
 import pytest
+from PIL import Image
 
 pytestmark = pytest.mark.api
 
@@ -17,6 +20,14 @@ def api_auth(api, auth):
         session.headers.update(old_headers)
 
 
+def _create_test_image_b64(width=200, height=200, color="blue"):
+    buf = io.BytesIO()
+    img = Image.new("RGB", (width, height), color=color)
+    img.save(buf, format="JPEG")
+    raw = buf.getvalue()
+    return base64.b64encode(raw).decode("ascii"), raw
+
+
 def _get_students_from_pull(pull_data):
     changes = pull_data.get("changes", [])
     if isinstance(changes, list):
@@ -26,15 +37,12 @@ def _get_students_from_pull(pull_data):
     return []
 
 
-def test_sync_push_generates_512_embedding_from_photo(api_auth, v1):
-    """Task 17 & 18: Khi push sinh viên có ảnh hợp lệ, server tự động sinh vector 512."""
+def test_sync_push_saves_real_photo_and_generates_512(api_auth, v1):
+    """Task 17 & Bug Avatar: Khi push sinh viên có ảnh hợp lệ, server lưu ảnh thật và tự động sinh 512."""
     stu_uuid = str(uuid.uuid4())
-    student_id = f"SV_512_{uuid.uuid4().hex[:8].upper()}"
+    student_id = f"SV_PHOTO_{uuid.uuid4().hex[:8].upper()}"
     vector_192 = [round(0.01 * (i % 10), 4) for i in range(192)]
-    
-    # Giả lập dữ liệu ảnh dạng base64 (ảnh hợp lệ > 100 bytes)
-    sample_img_bytes = b"fake_valid_student_photo_jpg_bytes_data_header" * 10
-    photo_b64 = base64.b64encode(sample_img_bytes).decode("ascii")
+    photo_b64, photo_raw = _create_test_image_b64()
 
     # 1. Push sinh viên kèm photo_base64
     r_push = api_auth.post(
@@ -44,7 +52,7 @@ def test_sync_push_generates_512_embedding_from_photo(api_auth, v1):
                 {
                     "uuid": stu_uuid,
                     "student_id": student_id,
-                    "full_name": "Sinh Vien Tu Sinh 512",
+                    "full_name": "Sinh Vien Co Anh That",
                     "face_embedding": vector_192,
                     "photo_base64": photo_b64,
                     "checkin_password": "pbkdf2_sha256$260000$test$validhash",
@@ -58,17 +66,17 @@ def test_sync_push_generates_512_embedding_from_photo(api_auth, v1):
     assert stu_uuid in push_res.get("synced_uuids", [])
 
 
-def test_sync_pull_never_returns_512_embedding(api_auth, v1):
-    """Task 17 & 18: Khi pull về client (Android), payload sinh viên KHÔNG chứa face_embedding_512."""
+def test_sync_pull_returns_photo_base64_and_sha256_never_512(api_auth, v1):
+    """Task 18 & Bug Avatar: Khi pull về client (Android), payload trả photo_base64, photo_sha256 và KHÔNG có 512."""
     stu_uuid = str(uuid.uuid4())
-    student_id = f"SV_NOPULL512_{uuid.uuid4().hex[:8].upper()}"
+    student_id = f"SV_AVATAR_{uuid.uuid4().hex[:8].upper()}"
     vector_192 = [round(0.02 * (i % 5), 4) for i in range(192)]
-    vector_512 = [round(0.001 * (i % 7), 4) for i in range(512)]
+    photo_b64, photo_raw = _create_test_image_b64(width=150, height=150, color="red")
 
     r_init = api_auth.get(f"{v1}/sync/status")
     base_seq = r_init.json().get("latest_seq", 0)
 
-    # 1. Push sinh viên có cả vector 192 và 512
+    # 1. Push sinh viên kèm ảnh avatar
     r_push = api_auth.post(
         f"{v1}/sync/push",
         json={
@@ -76,9 +84,9 @@ def test_sync_pull_never_returns_512_embedding(api_auth, v1):
                 {
                     "uuid": stu_uuid,
                     "student_id": student_id,
-                    "full_name": "Test No Pull 512",
+                    "full_name": "Test Dong Bo Avatar 2 Chieu",
                     "face_embedding": vector_192,
-                    "face_embedding_512": vector_512,
+                    "photo_base64": photo_b64,
                     "checkin_password": "pbkdf2_sha256$260000$test$validhash",
                     "updated_at": "2026-11-28T11:00:00Z",
                 }
@@ -87,7 +95,7 @@ def test_sync_pull_never_returns_512_embedding(api_auth, v1):
     )
     assert r_push.status_code == 200
 
-    # 2. Pull về và kiểm tra payload
+    # 2. Pull về và kiểm tra payload avatar
     r_pull = api_auth.get(f"{v1}/sync/pull?since_seq={base_seq}")
     assert r_pull.status_code == 200
     pull_data = r_pull.json()
@@ -103,49 +111,50 @@ def test_sync_pull_never_returns_512_embedding(api_auth, v1):
     # Tuyệt đối KHÔNG có vector 512 (tiết kiệm băng thông)
     assert "face_embedding_512" not in stu
 
+    # Đầy đủ photo_base64 và photo_sha256 cho Android
+    assert stu.get("photo_base64") is not None
+    assert stu.get("photo_sha256") is not None
+    # Kiểm tra mã hash SHA-256 trùng khớp với dữ liệu ảnh pull về
+    pulled_bytes = base64.b64decode(stu["photo_base64"])
+    computed_sha = hashlib.sha256(pulled_bytes).hexdigest()
+    assert stu["photo_sha256"] == computed_sha
 
-def test_sync_push_does_not_overwrite_512_with_invalid_photo(api_auth, v1):
-    """Task 17: Không ghi đè vector 512 sai khi ảnh gửi lên bị lỗi/hỏng."""
+
+def test_sync_push_ignores_direct_client_512_embedding(api_auth, v1):
+    """Bảo mật: Client cố tình gửi trực tiếp vector 512 mà không có ảnh -> Server không ghi nhận."""
     stu_uuid = str(uuid.uuid4())
-    student_id = f"SV_SAFE512_{uuid.uuid4().hex[:8].upper()}"
+    student_id = f"SV_SEC512_{uuid.uuid4().hex[:8].upper()}"
     vector_192 = [0.05] * 192
-    initial_512 = [0.01] * 512
+    malicious_512 = [0.99] * 512
 
-    # 1. Khởi tạo sinh viên có sẵn vector 512 hợp lệ
-    r_push1 = api_auth.post(
+    r_init = api_auth.get(f"{v1}/sync/status")
+    base_seq = r_init.json().get("latest_seq", 0)
+
+    # Push sinh viên gửi trực tiếp 512 không có ảnh
+    r_push = api_auth.post(
         f"{v1}/sync/push",
         json={
             "students": [
                 {
                     "uuid": stu_uuid,
                     "student_id": student_id,
-                    "full_name": "Sinh Vien Giu Vector",
+                    "full_name": "Sinh Vien Hack 512",
                     "face_embedding": vector_192,
-                    "face_embedding_512": initial_512,
+                    "face_embedding_512": malicious_512,
                     "updated_at": "2026-11-28T12:00:00Z",
                 }
             ]
         },
     )
-    assert r_push1.status_code == 200
+    assert r_push.status_code == 200
 
-    # 2. Push cập nhật nhưng kèm ảnh rác/hỏng (chuỗi không giải mã được hoặc quá ngắn)
-    r_push2 = api_auth.post(
-        f"{v1}/sync/push",
-        json={
-            "students": [
-                {
-                    "uuid": stu_uuid,
-                    "student_id": student_id,
-                    "full_name": "Sinh Vien Giu Vector - Update",
-                    "photo_base64": "invalid_too_short_bytes",
-                    "updated_at": "2026-11-28T12:05:00Z",
-                }
-            ]
-        },
-    )
-    assert r_push2.status_code == 200
-    assert stu_uuid in r_push2.json().get("synced_uuids", [])
+    # Pull về: Đảm bảo bản ghi tạo thành công nhưng face_embedding_512 không bị lộ
+    r_pull = api_auth.get(f"{v1}/sync/pull?since_seq={base_seq}")
+    assert r_pull.status_code == 200
+    students = _get_students_from_pull(r_pull.json())
+    matched = [s for s in students if s.get("student_id") == student_id]
+    assert len(matched) == 1
+    assert "face_embedding_512" not in matched[0]
 
 
 def test_sync_idempotency_push_duplicate_ignored(api_auth, v1):

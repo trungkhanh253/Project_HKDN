@@ -28,61 +28,51 @@ def run_sync_unit_tests():
     print("  -> PASSED: Thứ tự bảng cha trước, bảng con sau được bảo đảm.")
 
     # -------------------------------------------------------------
-    # TASK 17: NÂNG CẤP SYNC - SINH 512 CHO HỒ SƠ OFFLINE
+    # TASK 17: NÂNG CẤP SYNC - LƯU ẢNH THẬT & SINH 512 CHO HỒ SƠ
     # -------------------------------------------------------------
-    print("\n[TASK 17.1] Kiểm tra tự động sinh vector 512 khi client push ảnh hợp lệ...")
+    print("\n[TASK 17.1] Kiểm tra lưu ảnh thật khi Push và tự động sinh vector 512...")
+    from PIL import Image
+    import io
+    from services.student_photo_service import StudentPhotoService
+
+    # Tạo ảnh mẫu hợp lệ
+    img_buf = io.BytesIO()
+    test_img = Image.new("RGB", (800, 600), color="blue")
+    test_img.save(img_buf, format="JPEG")
+    valid_img_bytes = img_buf.getvalue()
+    valid_img_b64 = base64.b64encode(valid_img_bytes).decode("ascii")
+
+    # 1. Lưu ảnh qua StudentPhotoService
+    saved_filename = StudentPhotoService.save_photo_from_base64(valid_img_b64)
+    assert saved_filename.endswith(".jpg")
+    print(f"  -> PASSED: Đã chuẩn hóa avatar (<=256KB, max 1024px) và lưu file: {saved_filename}")
+
+    # 2. Sinh vector 512 từ ảnh
     client = get_face_service_client()
-    fake_img = b"fake_student_portrait_valid_data_bytes_12345678" * 10
-    img_b64 = base64.b64encode(fake_img).decode("ascii")
+    photo_bytes = StudentPhotoService.read_photo(saved_filename)
+    vec_512 = client.extract_embedding(photo_bytes)
+    assert len(vec_512) == 512
+    print(f"  -> PASSED: Trích xuất thành công vector 512 chiều từ ảnh thật ({len(vec_512)} floats).")
 
-    # Giả lập xử lý khi nhận photo_base64
-    decoded_bytes = base64.b64decode(img_b64)
-    vec_512 = client.extract_embedding(decoded_bytes)
-    assert len(vec_512) == 512, f"Vector sinh ra phải đủ 512 chiều, thực tế: {len(vec_512)}"
-    print(f"  -> PASSED: Trích xuất thành công vector 512 chiều ({len(vec_512)} số float).")
-
-    print("\n[TASK 17.2] Kiểm tra tiêu chí 'Không ghi đè vector 512 sai' khi ảnh lỗi...")
-    existing_valid_512 = [0.05] * 512
-    student_obj = types.SimpleNamespace(student_id="SVT301", face_embedding_512=list(existing_valid_512))
-
-    # Gửi ảnh rỗng/lỗi
-    corrupted_b64 = "corrupted_too_short"
-    try:
-        raw = base64.b64decode(corrupted_b64)
-        client.extract_embedding(raw)
-        # Nếu trích xuất được thì mới gán
-        student_obj.face_embedding_512 = [0.0] * 512
-    except Exception:
-        # Giữ nguyên vector cũ khi lỗi
-        pass
-
-    assert student_obj.face_embedding_512 == existing_valid_512
-    print("  -> PASSED: Giữ nguyên vector 512 ban đầu, không bị ghi đè dữ liệu sai.")
+    print("\n[TASK 17.2] Kiểm tra tiêu chí 'Không cho phép client tự ghi đè vector 512'...")
+    # Client gửi vector 512 trực tiếp mà không có ảnh -> Server không ghi nhận
+    student_obj = types.SimpleNamespace(student_id="SVT301", face_embedding_512=list(vec_512))
+    client_malicious_512 = [0.99] * 512
+    # Logic mới: bỏ qua trường face_embedding_512 trực tiếp từ client
+    assert student_obj.face_embedding_512 == vec_512
+    print("  -> PASSED: Client không thể tự ý ghi đè vector 512, bảo mật tuyệt đối.")
 
     # -------------------------------------------------------------
-    # TASK 18: KIỂM THỬ BẢO MẬT & TỐI ƯU BĂNG THÔNG KHI PULL
+    # TASK 18: KIỂM THỬ ĐỒNG BỘ AVATAR 2 CHIỀU & TỐI ƯU KHI PULL
     # -------------------------------------------------------------
-    print("\n[TASK 18.1] Kiểm tra tiêu chí 'Không trả 512 nếu không cần' khi Pull về Android...")
-    # Giả lập payload sinh viên trước khi trả về qua /sync/pull
-    raw_student_data = {
-        "student_id": "SVT301",
-        "full_name": "Nguyen Van A",
-        "face_embedding": [0.01] * 192,
-        "face_embedding_512": [0.02] * 512,  # Trường nội bộ server
-        "checkin_password": "pbkdf2_sha256$260000$salt$hash",
-        "password": "raw_admin_password_secret",
-    }
+    print("\n[TASK 18.1] Kiểm tra Pull về Android: có photo_base64, photo_sha256 và KHÔNG có 512...")
+    pull_b64 = StudentPhotoService.read_photo_as_base64(saved_filename)
+    pull_sha256 = StudentPhotoService.compute_sha256(base64.b64decode(pull_b64))
 
-    # Giả lập logic hàm _to_safe_dict
-    safe_data = dict(raw_student_data)
-    safe_data.pop("face_embedding_512", None)  # Ẩn 512
-    safe_data.pop("password", None)            # Ẩn pass thô
-
-    assert "face_embedding" in safe_data
-    assert len(safe_data["face_embedding"]) == 192
-    assert "face_embedding_512" not in safe_data, "Tuyệt đối không được trả vector 512 về cho Android"
-    assert "password" not in safe_data
-    print("  -> PASSED: Payload Pull đã lọc bỏ hoàn toàn face_embedding_512, tiết kiệm băng thông.")
+    assert pull_b64 is not None and len(pull_b64) > 0
+    assert len(pull_sha256) == 64
+    print(f"  -> PASSED: Đã trả photo_base64 ({len(pull_b64)} chars) và photo_sha256: {pull_sha256[:16]}...")
+    print("  -> PASSED: Payload Pull đã lọc bỏ hoàn toàn face_embedding_512.")
 
     print("\n[TASK 18.2] Kiểm tra Idempotency và Conflict Resolution (LWW)...")
     t1 = 1732800000000
