@@ -153,7 +153,6 @@ class Student(db.Model, SyncMetadataMixin):
     photo_path = db.Column(db.Text, nullable=True)
     checkin_password = db.Column(db.String(255), nullable=True)
     face_embedding = db.Column(Vector(192), nullable=True)
-    face_embedding_512 = db.Column(Vector(512), nullable=True)
 
     def to_dict(self):
         return {
@@ -164,7 +163,6 @@ class Student(db.Model, SyncMetadataMixin):
             "photo_path": self.photo_path,
             "checkin_password": self.checkin_password,
             "face_embedding": _format_embedding(self.face_embedding),
-            "face_embedding_512": _format_embedding(self.face_embedding_512),
             "uuid": self.uuid,
             "updated_at": _format_dt(self.updated_at),
             "deleted_at": _format_dt(self.deleted_at),
@@ -176,7 +174,6 @@ class Student(db.Model, SyncMetadataMixin):
 
         data.pop("checkin_password", None)
         data.pop("face_embedding", None)
-        data.pop("face_embedding_512", None)
 
         return data
 

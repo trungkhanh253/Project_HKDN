@@ -77,7 +77,7 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
         for idx, raw_row in df.iterrows():
             line_num = idx + 2  # idx bắt đầu từ 0, dòng 1 là header -> dòng dữ liệu bắt đầu từ 2
             row = {str(k).strip().lower(): str(v).strip() if v is not None else "" for k, v in raw_row.items() if k is not None}
-            
+
             if not any(row.values()):
                 continue
 
@@ -268,6 +268,7 @@ def send_attendance_report_task(
     """
     Tác vụ nền (RQ) tổng hợp và gửi báo cáo điểm danh của môn học `subject_id`
     tới danh sách người nhận trong bảng `email_recipients` có `is_selected = True`.
+    Báo lỗi rõ ràng (raise RuntimeError) nếu thiếu cấu hình SMTP hoặc gửi SMTP thất bại.
     """
     app = create_app()
     with app.app_context():
@@ -301,43 +302,67 @@ def send_attendance_report_task(
             deleted_at=None,
         ).count()
 
-        sent_count = 0
-        smtp_status = "skipped_no_recipients"
+        if not recipient_emails:
+            return {
+                "subject_id": subject_id,
+                "subject_name": subject.subject_name,
+                "date_from": date_from,
+                "date_to": date_to,
+                "recipients": [],
+                "recipient_count": 0,
+                "sent_count": 0,
+                "total_enrollments": total_enrollments,
+                "total_checkins": len(checkins),
+                "smtp_status": "skipped_no_recipients",
+            }
 
-        if recipient_emails:
-            host = os.getenv("SMTP_HOST", "smtp-relay.brevo.com")
-            port = int(os.getenv("SMTP_PORT", "587"))
-            username = os.getenv("SMTP_USERNAME")
-            password = os.getenv("SMTP_PASSWORD")
-            sender = os.getenv("MAIL_FROM")
+        host = (os.getenv("SMTP_HOST") or "smtp-relay.brevo.com").strip()
+        try:
+            port = int((os.getenv("SMTP_PORT") or "587").strip())
+        except ValueError as exc:
+            raise RuntimeError(f"SMTP_PORT không hợp lệ: {os.getenv('SMTP_PORT')}") from exc
 
-            if all([username, password, sender]):
-                period_str = (
-                    f" từ {date_from or 'đầu kỳ'} đến {date_to or 'hiện tại'}"
-                    if (date_from or date_to)
-                    else ""
-                )
-                msg = EmailMessage()
-                msg["Subject"] = f"[Báo cáo điểm danh] {subject.subject_name} ({subject.subject_id})"
-                msg["From"] = sender
-                msg["To"] = ", ".join(recipient_emails)
-                msg.set_content(
-                    f"Báo cáo điểm danh môn: {subject.subject_name} ({subject.subject_id}){period_str}\n"
-                    f"- Tổng số sinh viên ghi danh: {total_enrollments}\n"
-                    f"- Tổng số lượt điểm danh ghi nhận: {len(checkins)}\n"
-                )
-                try:
-                    with smtplib.SMTP(host, port, timeout=15) as smtp:
-                        smtp.starttls()
-                        smtp.login(username, password)
-                        smtp.send_message(msg)
-                    sent_count = len(recipient_emails)
-                    smtp_status = "sent"
-                except Exception as exc:
-                    smtp_status = f"smtp_error: {str(exc)}"
-            else:
-                smtp_status = "simulated_no_smtp_config"
-                sent_count = len(recipient_emails)
+        username = (os.getenv("SMTP_USERNAME") or "").strip()
+        password = (os.getenv("SMTP_PASSWORD") or "").strip()
+        sender = (os.getenv("MAIL_FROM") or "").strip()
+
+        missing_vars = [
+            name
+            for name, val in (
+                ("SMTP_USERNAME", username),
+                ("SMTP_PASSWORD", password),
+                ("MAIL_FROM", sender),
+            )
+            if not val
+        ]
+        if missing_vars:
+            raise RuntimeError(
+                f"Thiếu cấu hình SMTP bắt buộc: {', '.join(missing_vars)}. "
+                "Vui lòng thiết lập SMTP_USERNAME, SMTP_PASSWORD và MAIL_FROM."
+            )
+
+        period_str = (
+            f" từ {date_from or 'đầu kỳ'} đến {date_to or 'hiện tại'}"
+            if (date_from or date_to)
+            else ""
+        )
+        msg = EmailMessage()
+        msg["Subject"] = f"[Báo cáo điểm danh] {subject.subject_name} ({subject.subject_id})"
+        msg["From"] = sender
+        msg["To"] = ", ".join(recipient_emails)
+        msg.set_content(
+            f"Báo cáo điểm danh môn: {subject.subject_name} ({subject.subject_id}){period_str}\n"
+            f"- Tổng số sinh viên ghi danh: {total_enrollments}\n"
+            f"- Tổng số lượt điểm danh ghi nhận: {len(checkins)}\n"
+        )
+
+        try:
+            with smtplib.SMTP(host, port, timeout=15) as smtp:
+                smtp.starttls()
+                smtp.login(username, password)
+                smtp.send_message(msg)
+        except Exception as exc:
+            raise RuntimeError(f"Gửi email báo cáo thất bại qua {host}:{port}: {exc}") from exc
 
         return {
             "subject_id": subject_id,
@@ -346,8 +371,8 @@ def send_attendance_report_task(
             "date_to": date_to,
             "recipients": recipient_emails,
             "recipient_count": len(recipient_emails),
-            "sent_count": sent_count,
+            "sent_count": len(recipient_emails),
             "total_enrollments": total_enrollments,
             "total_checkins": len(checkins),
-            "smtp_status": smtp_status,
+            "smtp_status": "sent",
         }

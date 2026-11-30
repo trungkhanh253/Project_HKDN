@@ -23,9 +23,4 @@ local.properties
 # OS generated
 .DS_Store
 Thumbs.db
-
-# Database backup files
-*.dump
-
-# Student uploaded photos
-/server/uploads/
+.venv/

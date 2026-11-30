@@ -29,6 +29,21 @@ services:
       retries: 5
     restart: always
 
+  face-service:
+    build: ./face-service
+    container_name: face-recognition-service
+    environment:
+      DETECTOR_BACKEND: ${FACE_SERVICE_DEFAULT_DETECTOR:-retinaface}
+      MATCH_THRESHOLD: ${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
+      VECTOR_TTL_SECONDS: ${FACE_SERVICE_TTL_SECONDS:-300}
+      API_KEY: ${FACE_SERVICE_API_KEY:-}
+    volumes:
+      - ./face-service/models:/srv/models:ro
+      - ./face-service/data:/srv/data
+    ports:
+      - "8000:8000"
+    restart: always
+
   api:
     build: ./server
     container_name: hkdn_api
@@ -52,10 +67,16 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - MAIL_FROM=${MAIL_FROM:-}
       - RESET_TOKEN_TTL_SECONDS=${RESET_TOKEN_TTL_SECONDS:-120}
-      - FACE_SERVICE_URL=${FACE_SERVICE_URL:-http://host.docker.internal:8000}
-      - FACE_SERVICE_MOCK=false
-      - FACE_SERVICE_TIMEOUT=10
-      - FACE_SERVICE_API_KEY=${FACE_SERVICE_API_KEY:-my-secret-key-2026}
+      - FACE_SERVICE_BASE_URL=${FACE_SERVICE_BASE_URL:-http://face-service:8000}
+      - FACE_SERVICE_EMBEDDINGS_PATH=${FACE_SERVICE_EMBEDDINGS_PATH:-/v1/embeddings}
+      - FACE_SERVICE_HEALTH_PATH=${FACE_SERVICE_HEALTH_PATH:-/health}
+      - FACE_SERVICE_DEFAULT_DETECTOR=${FACE_SERVICE_DEFAULT_DETECTOR:-retinaface}
+      - FACE_SERVICE_INCLUDE_192=${FACE_SERVICE_INCLUDE_192:-true}
+      - FACE_SERVICE_MATCH_THRESHOLD=${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
+      - FACE_SERVICE_TTL_SECONDS=${FACE_SERVICE_TTL_SECONDS:-300}
+      - FACE_SERVICE_TIMEOUT_SECONDS=${FACE_SERVICE_TIMEOUT_SECONDS:-15}
+      - FACE_SERVICE_CONNECT_TIMEOUT_SECONDS=${FACE_SERVICE_CONNECT_TIMEOUT_SECONDS:-5}
+      - FACE_SERVICE_API_KEY=${FACE_SERVICE_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -83,6 +104,16 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - MAIL_FROM=${MAIL_FROM:-}
       - RESET_TOKEN_TTL_SECONDS=${RESET_TOKEN_TTL_SECONDS:-120}
+      - FACE_SERVICE_BASE_URL=${FACE_SERVICE_BASE_URL:-http://face-service:8000}
+      - FACE_SERVICE_EMBEDDINGS_PATH=${FACE_SERVICE_EMBEDDINGS_PATH:-/v1/embeddings}
+      - FACE_SERVICE_HEALTH_PATH=${FACE_SERVICE_HEALTH_PATH:-/health}
+      - FACE_SERVICE_DEFAULT_DETECTOR=${FACE_SERVICE_DEFAULT_DETECTOR:-retinaface}
+      - FACE_SERVICE_INCLUDE_192=${FACE_SERVICE_INCLUDE_192:-true}
+      - FACE_SERVICE_MATCH_THRESHOLD=${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
+      - FACE_SERVICE_TTL_SECONDS=${FACE_SERVICE_TTL_SECONDS:-300}
+      - FACE_SERVICE_TIMEOUT_SECONDS=${FACE_SERVICE_TIMEOUT_SECONDS:-15}
+      - FACE_SERVICE_CONNECT_TIMEOUT_SECONDS=${FACE_SERVICE_CONNECT_TIMEOUT_SECONDS:-5}
+      - FACE_SERVICE_API_KEY=${FACE_SERVICE_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

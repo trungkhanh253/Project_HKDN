@@ -1,0 +1,14 @@
+﻿Mã ca,Kịch bản,Kết quả mong đợi,Kết quả thực tế,Trạng thái,Gửi lỗi cho,Ghi chú,Số thiết bị,Thời điểm chạy
+F01,Máy A đẩy 2 sinh viên kèm vector 192 số và hash mật khẩu điểm danh,"HTTP 200, áp dụng 2 sinh viên","HTTP 200; server áp dụng: {'admin': 0, 'checkin_history': 0, 'email_recipients': 0, 'enrollments': 0, 'students': 2, 'subjects': 0}",ĐẠT,,,2,30/11/2026 19:27
+F02,Server đã lưu vector đủ 192 chiều,Cả 2 sinh viên có vector 192 chiều,"Số chiều vector trên server: {'ZV8F38001': '192', 'ZV8F38002': '192'}",ĐẠT,,,2,30/11/2026 19:27
+F03,"Hash mật khẩu điểm danh ($checkin$ và pbkdf2_sha256$) được lưu nguyên, không băm lại",Hash trên server giống hệt hash đã gửi,"Hash trên server giữ nguyên, khớp bản máy A gửi",ĐẠT,,,2,30/11/2026 19:27
+F04,Vector 191 số (sai chiều) bị từ chối và không được lưu,"HTTP 422, không có dòng nào",HTTP 422; số dòng đã lưu: 0,ĐẠT,,,2,30/11/2026 19:27
+F05,Vector có giá trị không phải số bị từ chối và không được lưu,"HTTP 422, không có dòng nào",HTTP 422; số dòng đã lưu: 0,ĐẠT,,,2,30/11/2026 19:27
+F06,Máy A gửi lặp cùng một sinh viên có vector → không sinh dòng trùng,Server chỉ có 1 dòng,HTTP 200; số dòng trên server cho ZV8F38001: 1,ĐẠT,,,2,30/11/2026 19:27
+F07,"Đăng ký lại khuôn mặt: vector mới ghi đè, bản cũ hơn gửi sau bị bỏ qua",Server giữ vector mới nhất theo updated_at,"Vector mới ghi đè vector cũ: True; bản cũ hơn gửi sau bị bỏ qua (skipped=1), vector giữ nguyên: True",ĐẠT,,,2,30/11/2026 19:27
+F08,Máy gửi mật khẩu thô → server băm trước khi lưu,"Server lưu dạng hash, không lưu mật khẩu thô",HTTP 200; server lưu: pbkdf2_sha256$2600...,ĐẠT,,,2,30/11/2026 19:27
+F09,"Máy B kéo về → nhận đủ 192 số vector, giống hệt máy A","192 số, khớp vector của A",Máy B nhận vector 192 số; khớp vector máy A đã đẩy: True,ĐẠT,,,2,30/11/2026 19:27
+F10,Máy B kéo về → nhận hash mật khẩu điểm danh đúng như máy A đẩy ($checkin$ không bị băm lại),Hash giống hệt,Máy B nhận đúng hash của cả 2 sinh viên,ĐẠT,,,2,30/11/2026 19:27
+F11,Vector và hash chỉ có ở bảng students; password và reset_token không bao giờ được trả,Không có trường nhạy cảm ngoài students,Trường lộ ra ngoài phạm vi cho phép: không có,ĐẠT,,,2,30/11/2026 19:27
+F12,Đăng ký lại khuôn mặt ở máy A → máy B kéo về thấy vector mới,Máy B có vector mới nhất,Máy B thấy vector mới sau khi đăng ký lại,ĐẠT,,,2,30/11/2026 19:27
+F13,Giảng viên không phụ trách môn → không nhận sinh viên và vector của môn đó,Giảng viên không thấy sinh viên,Giảng viên không phụ trách môn này không nhận sinh viên (đúng),ĐẠT,,,2,30/11/2026 19:27
