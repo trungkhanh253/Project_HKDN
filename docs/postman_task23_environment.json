@@ -1,0 +1,14 @@
+{
+  "name": "Project_HKDN - Task 2 (Local/Docker)",
+  "values": [
+    { "key": "base_url", "value": "http://localhost:5000/api/v1", "enabled": true },
+    { "key": "face_service_url", "value": "http://localhost:8000", "enabled": true },
+    { "key": "face_service_api_key", "value": "", "enabled": true },
+    { "key": "detector", "value": "retinaface", "enabled": true },
+    { "key": "include_192", "value": "true", "enabled": true },
+    { "key": "match_threshold", "value": "0.40", "enabled": true },
+    { "key": "auth_token", "value": "", "enabled": true },
+    { "key": "student_id", "value": "SV_TEST_001", "enabled": true },
+    { "key": "idempotency_key", "value": "req-test-001", "enabled": true }
+  ]
+}

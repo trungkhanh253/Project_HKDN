@@ -1,0 +1,134 @@
+{
+  "info": {
+    "name": "Project_HKDN - Task 2 (4 Flows & Face Service)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Health & Face Service",
+      "item": [
+        {
+          "name": "API Health",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/health"
+          }
+        },
+        {
+          "name": "Face Service Health",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{face_service_api_key}}" }],
+            "url": "{{face_service_url}}/health"
+          }
+        },
+        {
+          "name": "Face Service Embeddings",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "X-API-Key", "value": "{{face_service_api_key}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{face_service_url}}/v1/embeddings?detector={{detector}}&include_192={{include_192}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Dang ky (Registration)",
+      "item": [
+        {
+          "name": "Tao sinh vien",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{auth_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"full_name\": \"Sinh Vien Test\"\n}"
+            },
+            "url": "{{base_url}}/students"
+          }
+        },
+        {
+          "name": "Cap nhat anh sinh vien (co su dong y)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "photo", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}/students/{{student_id}}/photo"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Matching & 3. Diem danh (Checkins)",
+      "item": [
+        {
+          "name": "Danh sach checkins",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "url": "{{base_url}}/checkins"
+          }
+        },
+        {
+          "name": "Tong hop diem danh mon hoc",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "url": "{{base_url}}/subjects/SUBJ_01/attendance-summary"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Dong bo (Sync)",
+      "item": [
+        {
+          "name": "Sync Status",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "url": "{{base_url}}/sync/status"
+          }
+        },
+        {
+          "name": "Sync Pull",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "url": "{{base_url}}/sync/pull?since_seq=0&limit=100"
+          }
+        },
+        {
+          "name": "Sync Push",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{auth_token}}" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"students\": []\n}"
+            },
+            "url": "{{base_url}}/sync/push"
+          }
+        }
+      ]
+    }
+  ]
+}
