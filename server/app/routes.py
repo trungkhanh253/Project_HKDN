@@ -35,7 +35,7 @@ from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
 from app.tasks import process_csv_import, send_attendance_report_task
 from app.permissions import PermissionDenied
-from datetime import date, datetime
+from datetime import datetime, timezone, timedelta
 import re
 import uuid
 
@@ -1002,12 +1002,14 @@ def _handle_attendance_record(is_face_mode: bool = False):
     uuid_str = (data.get("uuid") or "").strip() or None
 
     # Tự động điền ngày giờ nếu client điểm danh bằng ảnh không truyền
-    now_utc = datetime.now(timezone.utc)
+    VN_TIMEZONE = timezone(timedelta(hours=7))
+
+    now_vn = datetime.now(VN_TIMEZONE)
     if is_face_checkin:
         if not checkin_time:
-            checkin_time = now_utc.strftime("%H:%M:%S")
+            checkin_time = now_vn.strftime("%H:%M:%S")
         if not checkin_date:
-            checkin_date = now_utc.strftime("%Y-%m-%d")
+            checkin_date = now_vn.strftime("%Y-%m-%d")
         if not uuid_str:
             uuid_str = str(uuid.uuid4())
 
