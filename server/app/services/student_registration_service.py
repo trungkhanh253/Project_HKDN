@@ -16,12 +16,24 @@ class StudentRegistrationError(ValueError):
     pass
 
 
-class DuplicatePhotoError(StudentRegistrationError):
-    code = "DUPLICATE_PHOTO"
+class FaceAlreadyRegisteredError(StudentRegistrationError):
+    code = "FACE_ALREADY_REGISTERED"
+
+    def __init__(self, student_id=None):
+        self.student_id = student_id
+
+        super().__init__(
+            "Khuôn mặt này đã được đăng ký cho sinh viên khác, "
+            "vui lòng dùng ảnh của chính sinh viên."
+        )
 
 
-class DuplicateFaceError(StudentRegistrationError):
-    code = "DUPLICATE_FACE"
+class DuplicatePhotoError(FaceAlreadyRegisteredError):
+    pass
+
+
+class DuplicateFaceError(FaceAlreadyRegisteredError):
+    pass
 
 
 class StudentRegistrationService:
@@ -148,9 +160,10 @@ class StudentRegistrationService:
             digest,
             exclude_student_id=exclude_student_id,
         )
-        if dup:
+
+        if dup is not None:
             raise DuplicatePhotoError(
-                f"Ảnh này đã được dùng cho sinh viên '{dup.student_id}'."
+                student_id=dup.student_id
             )
 
     @classmethod
@@ -224,10 +237,21 @@ class StudentRegistrationService:
         except IntegrityError as exc:
             db.session.rollback()
             cls._cleanup_photo(photo_filename)
+
             if cls._is_sha256_conflict(exc):
+                duplicate = StudentRepository.find_by_photo_sha256(
+                    digest,
+                    exclude_student_id=student_id
+                )
+
                 raise DuplicatePhotoError(
-                    "Ảnh này vừa được đăng ký cho sinh viên khác."
+                    student_id=(
+                        duplicate.student_id
+                        if duplicate is not None
+                        else None
+                    )
                 ) from exc
+
             raise
 
         except Exception:
@@ -289,10 +313,21 @@ class StudentRegistrationService:
         except IntegrityError as exc:
             db.session.rollback()
             cls._cleanup_photo(new_photo)
+
             if cls._is_sha256_conflict(exc):
+                duplicate = StudentRepository.find_by_photo_sha256(
+                    digest,
+                    exclude_student_id=student_id
+                )
+
                 raise DuplicatePhotoError(
-                    "Ảnh này vừa được đăng ký cho sinh viên khác."
+                    student_id=(
+                        duplicate.student_id
+                        if duplicate is not None
+                        else None
+                    )
                 ) from exc
+
             raise
 
         except Exception:

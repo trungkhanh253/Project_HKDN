@@ -59,6 +59,14 @@ def test_update_photo_database_failure(tmp_path, monkeypatch):
             f"{module}.StudentRepository.get_by_id",
             return_value=student
         ),
+        patch(
+            f"{module}.StudentRepository.find_by_photo_sha256",
+            return_value=None
+        ),
+        patch(
+            f"{module}.StudentRepository.find_duplicate_face",
+            return_value=None
+        ),    
         patch.object(
             StudentRegistrationService,
             "extract_face_embeddings",
