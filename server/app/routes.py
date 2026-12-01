@@ -50,8 +50,7 @@ from app.services.face_matching_service import (
 from app.services.student_registration_service import (
     StudentRegistrationService,
     StudentRegistrationError,
-    DuplicatePhotoError,
-    DuplicateFaceError,
+    FaceAlreadyRegisteredError,
 )
 
 from app.services.student_photo_service import (
@@ -624,6 +623,34 @@ def get_student_detail(student_id: str):
     return jsonify({"student": student.to_dict()}), 200
 
 
+def _face_already_registered_response(exc, admin):
+    db.session.rollback()
+
+    duplicate_id = exc.student_id
+    # Kiểm tra quyền trước khi tiết lộ mã sinh viên bị trùng.
+    if duplicate_id and admin.role != "SUPER_ADMIN":
+        accessible = (
+            db.session.query(Enrollment)
+            .join(Subject, Enrollment.subject_id == Subject.subject_id)
+            .filter(
+                Enrollment.student_id == duplicate_id,
+                Enrollment.deleted_at.is_(None),
+                Subject.instructor_id == admin.admin_id,
+                Subject.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if accessible is None:
+            duplicate_id = None
+
+    return error_response(
+        "FACE_ALREADY_REGISTERED",
+        str(exc),
+        409,
+        details={"student_id": duplicate_id},
+    )
+
+
 @api_bp.route("/students", methods=["POST"])
 def create_student():
     admin, err = _get_authenticated_admin()
@@ -653,9 +680,6 @@ def create_student():
         validated = StudentRegistrationService.validate_student_data(
             data
         )
-    except (DuplicatePhotoError, DuplicateFaceError) as exc:
-        db.session.rollback()
-        return error_response(exc.code, str(exc), 409)
     except StudentRegistrationError as exc:
         return error_response(
             "VALIDATION_ERROR",
@@ -728,6 +752,9 @@ def create_student():
                 subject_id=subject_id
             )
 
+    except FaceAlreadyRegisteredError as exc:
+        return _face_already_registered_response(exc, admin)
+
     except PhotoValidationError as exc:
         db.session.rollback()
         return error_response(
@@ -782,6 +809,11 @@ def create_student():
 
     except Exception:
         db.session.rollback()
+
+        current_app.logger.exception(
+            "Student registration failed"
+        )
+
         return error_response(
             "INTERNAL_ERROR",
             "Không thể đăng ký sinh viên.",
@@ -922,9 +954,8 @@ def update_student(student_id: str):
             503
         )
     
-    except (DuplicatePhotoError, DuplicateFaceError) as exc:
-        db.session.rollback()
-        return error_response(exc.code, str(exc), 409)
+    except FaceAlreadyRegisteredError as exc:
+        return _face_already_registered_response(exc, admin)
     
     except (StudentRegistrationError, ValueError) as exc:
         db.session.rollback()

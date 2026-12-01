@@ -41,7 +41,7 @@ class StudentRegistrationService:
     @staticmethod
     def face_duplicate_threshold() -> float:
         # Cosine similarity. Chỉnh lại theo model nhận diện đang dùng.
-        return float(os.getenv("FACE_DUPLICATE_THRESHOLD", "0.60"))
+        return float(os.getenv("FACE_DUPLICATE_THRESHOLD", "0.40"))
 
     @staticmethod
     def validate_student_data(data):
@@ -173,10 +173,9 @@ class StudentRegistrationService:
             cls.face_duplicate_threshold(),
             exclude_student_id=exclude_student_id,
         )
-        if dup:
-            raise DuplicateFaceError(
-                f"Khuôn mặt này đã được đăng ký cho sinh viên '{dup.student_id}'."
-            )
+
+        if dup is not None:
+            raise DuplicateFaceError(student_id=dup.student_id)
 
     @staticmethod
     def _is_sha256_conflict(exc: IntegrityError) -> bool:
