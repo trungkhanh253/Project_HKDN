@@ -145,7 +145,16 @@ class Subject(db.Model, SyncMetadataMixin):
 
 class Student(db.Model, SyncMetadataMixin):
     __tablename__ = "students"
-
+    __table_args__ = (
+        db.Index(
+            "uq_students_photo_sha256_active",
+            "photo_sha256",
+            unique=True,
+            postgresql_where=sa.text(
+                "photo_sha256 IS NOT NULL AND deleted_at IS NULL"
+            ),
+        ),
+    )
     student_id = db.Column(db.String(255), primary_key=True)
     full_name = db.Column(db.String(255), nullable=True)
     email = db.Column(db.String(255), nullable=True)
@@ -154,6 +163,7 @@ class Student(db.Model, SyncMetadataMixin):
     checkin_password = db.Column(db.String(255), nullable=True)
     face_embedding = db.Column(Vector(192), nullable=True)
     face_embedding_512 = db.Column(Vector(512), nullable=True)
+    photo_sha256 = db.Column(db.String(64), nullable=True, index=True)
 
     def to_dict(self):
         return {
