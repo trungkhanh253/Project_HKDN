@@ -49,7 +49,9 @@ from app.services.face_matching_service import (
 
 from app.services.student_registration_service import (
     StudentRegistrationService,
-    StudentRegistrationError
+    StudentRegistrationError,
+    DuplicatePhotoError,
+    DuplicateFaceError,
 )
 
 from app.services.student_photo_service import (
@@ -303,7 +305,8 @@ def auth_change_password():
         )
 
     g.current_admin.password = hash_password_sha256(new_password)
-
+    g.current_admin.is_first_login = 0
+    
     try:
         db.session.commit()
     except Exception:
@@ -650,6 +653,9 @@ def create_student():
         validated = StudentRegistrationService.validate_student_data(
             data
         )
+    except (DuplicatePhotoError, DuplicateFaceError) as exc:
+        db.session.rollback()
+        return error_response(exc.code, str(exc), 409)
     except StudentRegistrationError as exc:
         return error_response(
             "VALIDATION_ERROR",
@@ -714,6 +720,7 @@ def create_student():
 
             legacy_data.pop("photo_path", None)
             legacy_data.pop("face_embedding_512", None)
+            legacy_data.pop("photo_sha256", None)
             legacy_data.update(validated)
 
             student = StudentRepository.create_student(
@@ -857,9 +864,9 @@ def update_student(student_id: str):
             protected_fields = {
                 "photo_path",
                 "face_embedding",
-                "face_embedding_512"
+                "face_embedding_512",
+                "photo_sha256",
             }
-
             if protected_fields.intersection(data):
                 return error_response(
                     "INVALID_REQUEST",
@@ -914,7 +921,11 @@ def update_student(student_id: str):
             "Face Service chưa sẵn sàng.",
             503
         )
-
+    
+    except (DuplicatePhotoError, DuplicateFaceError) as exc:
+        db.session.rollback()
+        return error_response(exc.code, str(exc), 409)
+    
     except (StudentRegistrationError, ValueError) as exc:
         db.session.rollback()
         return error_response(
