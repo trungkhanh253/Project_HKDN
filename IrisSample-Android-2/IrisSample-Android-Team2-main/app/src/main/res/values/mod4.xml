@@ -1,0 +1,11 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="student_id_label">Mã sinh viên</string>
+    <string name="student_name_label">Họ và tên</string>
+    <string name="student_password_label">Mật khẩu điểm danh</string>
+    <string name="student_password_keep">Để trống để giữ mật khẩu cũ</string>
+    <string name="student_required_error">Vui lòng nhập trường bắt buộc</string>
+    <string name="student_email_error">Email không hợp lệ</string>
+    <string name="student_phone_error">Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 0</string>
+    <color name="student_required">#C62828</color>
+</resources>

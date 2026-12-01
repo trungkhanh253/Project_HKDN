@@ -1,0 +1,33 @@
+{
+  "fresh_phase0_tests_executed": false,
+  "existing_android_junit_reports": [
+    {
+      "file": "app/build/test-results/testDebugUnitTest/TEST-com.iritech.irissample.CheckinPersistenceRobolectricTest.xml",
+      "suite": "com.iritech.irissample.CheckinPersistenceRobolectricTest",
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "timestamp": "2026-11-27T13:27:47.268Z",
+      "sha256": "6bc4ac7009534bc707f6f7080fa1929fa9232b34948471d2c11cfef29897c460"
+    },
+    {
+      "file": "app/build/test-results/testDebugUnitTest/TEST-com.iritech.irissample.ExistingStudentEnrollmentRobolectricTest.xml",
+      "suite": "com.iritech.irissample.ExistingStudentEnrollmentRobolectricTest",
+      "tests": 4,
+      "failures": 0,
+      "errors": 0,
+      "timestamp": "2026-11-27T13:28:09.520Z",
+      "sha256": "e6d52889ee9b41403046f90782f15271202dca3c300f0d58e4120b023942fb16"
+    },
+    {
+      "file": "app/build/test-results/testDebugUnitTest/TEST-com.iritech.irissample.StudentNavigationRobolectricTest.xml",
+      "suite": "com.iritech.irissample.StudentNavigationRobolectricTest",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "timestamp": "2026-11-27T13:28:26.887Z",
+      "sha256": "820c417ebfa38994e5c770278791dc98473679b8e24ced827a685a018d6722c3"
+    }
+  ],
+  "note": "Evidence from prior work in this conversation; not a whole-suite or physical Iris validation."
+}

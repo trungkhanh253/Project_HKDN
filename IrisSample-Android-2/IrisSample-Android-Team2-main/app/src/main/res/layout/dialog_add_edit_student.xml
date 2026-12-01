@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Mã sinh viên *"
+            android:textSize="13sp"
+            android:textColor="@color/colorTextSecondary"
+            android:layout_marginBottom="4dp" />
+
+        <EditText
+            android:id="@+id/dialogEdtStudentId"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:background="@drawable/edit_text_background"
+            android:hint="Nhập mã sinh viên (VD: SV001)"
+            android:textColorHint="@color/colorTextHint"
+            android:textColor="@color/colorTextPrimary"
+            android:textSize="15sp"
+            android:inputType="text"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Họ và tên *"
+            android:textSize="13sp"
+            android:textColor="@color/colorTextSecondary"
+            android:layout_marginBottom="4dp" />
+
+        <EditText
+            android:id="@+id/dialogEdtStudentName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:background="@drawable/edit_text_background"
+            android:hint="Nhập họ và tên sinh viên"
+            android:textColorHint="@color/colorTextHint"
+            android:textColor="@color/colorTextPrimary"
+            android:textSize="15sp"
+            android:inputType="textPersonName"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Email"
+            android:textSize="13sp"
+            android:textColor="@color/colorTextSecondary"
+            android:layout_marginBottom="4dp" />
+
+        <EditText
+            android:id="@+id/dialogEdtStudentEmail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:background="@drawable/edit_text_background"
+            android:hint="Nhập địa chỉ email"
+            android:textColorHint="@color/colorTextHint"
+            android:textColor="@color/colorTextPrimary"
+            android:textSize="15sp"
+            android:inputType="textEmailAddress"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Số điện thoại"
+            android:textSize="13sp"
+            android:textColor="@color/colorTextSecondary"
+            android:layout_marginBottom="4dp" />
+
+        <EditText
+            android:id="@+id/dialogEdtStudentPhone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:background="@drawable/edit_text_background"
+            android:hint="Nhập số điện thoại"
+            android:textColorHint="@color/colorTextHint"
+            android:textColor="@color/colorTextPrimary"
+            android:textSize="15sp"
+            android:inputType="phone"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:id="@+id/tvLabelPassword"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Mật khẩu điểm danh *"
+            android:textSize="13sp"
+            android:textColor="@color/colorTextSecondary"
+            android:layout_marginBottom="4dp" />
+
+        <EditText
+            android:id="@+id/dialogEdtStudentPassword"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:background="@drawable/edit_text_background"
+            android:hint="Nhập mật khẩu điểm danh"
+            android:textColorHint="@color/colorTextHint"
+            android:textColor="@color/colorTextPrimary"
+            android:textSize="15sp"
+            android:inputType="textPassword"
+            android:layout_marginBottom="4dp" />
+
+        <CheckBox
+            android:id="@+id/chkShowStudentPassword"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Hiển thị mật khẩu"
+            android:textSize="13sp"
+            android:textColor="@color/colorTextSecondary"
+            android:buttonTint="@color/colorPrimary"
+            android:layout_marginBottom="8dp" />
+
+    </LinearLayout>
+</ScrollView>

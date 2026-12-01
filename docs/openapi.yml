@@ -1326,32 +1326,84 @@ paths:
     post:
       tags:
       - Students
-      summary: Thêm sinh viên
-      description: Nếu gửi `subject_id`, sinh viên được ghi danh luôn vào môn đó (môn phải thuộc quyền
-        của người gọi).
-      x-status: planned
-      security: *id012
+      summary: Thêm mới sinh viên (có thể kèm subject_id để tự ghi danh)
+      security:
+      - BearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StudentCreate'
+              type: object
+              required:
+              - student_id
+              - full_name
+              properties:
+                student_id:
+                  type: string
+                full_name:
+                  type: string
+                email:
+                  type: string
+                phone:
+                  type: string
+                subject_id:
+                  type: string
+                  description: Mã môn học nếu muốn tự động ghi danh sinh viên vào môn này
+          multipart/form-data:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/StudentCreate'
+              - type: object
+                required:
+                - photo
+                properties:
+                  photo:
+                    type: string
+                    format: binary
+                    description: Ảnh JPEG hoặc PNG
       responses:
         '201':
-          description: Đã tạo
+          description: Tạo sinh viên thành công
+        '403':
+          description: Giảng viên không có quyền trên môn học
+        '409':
+          description: Trùng mã sinh viên hoặc trùng ảnh/khuôn mặt của sinh viên khác đang hoạt động trên toàn hệ thống.
+            details.student_id có thể null nếu không có quyền xem hoặc không xác định được mã.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StudentPublic'
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                face_already_registered:
+                  summary: Trùng ảnh SHA-256 hoặc vector khuôn mặt 512 chiều
+                  value:
+                    error:
+                      code: FACE_ALREADY_REGISTERED
+                      message: Khuôn mặt này đã được đăng ký cho sinh viên khác, vui lòng dùng ảnh của chính sinh viên.
+                      details:
+                        student_id: SV001
+                face_already_registered_hidden:
+                  summary: Không có quyền xem mã sinh viên bị trùng hoặc không xác định được mã
+                  value:
+                    error:
+                      code: FACE_ALREADY_REGISTERED
+                      message: Khuôn mặt này đã được đăng ký cho sinh viên khác, vui lòng dùng ảnh của chính sinh viên.
+                      details:
+                        student_id: null
+                student_conflict:
+                  summary: Trùng mã sinh viên
+                  value:
+                    error:
+                      code: STUDENT_CONFLICT
+                      message: Sinh viên 'SV001' đã tồn tại.
+        '422':
+          description: Thiếu thông tin bắt buộc
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
+      description: Hỗ trợ JSON cũ hoặc multipart/form-data với ảnh photo. Khi có ảnh, server kiểm tra SHA-256 và cosine
+        similarity vector 512 trên toàn hệ thống trước khi lưu. ADMIN phải cung cấp subject_id thuộc quyền phụ trách.
+      x-status: implemented
   /students/{student_id}/photo:
     parameters:
     - &id014
@@ -2144,90 +2196,6 @@ paths:
                   message: Không tìm thấy tác vụ nền với id 'does-not-exist-123'.
       x-status: implemented
 
-  /students:
-    get:
-      tags: [Students]
-      summary: Lấy danh sách sinh viên phân trang và tìm kiếm (chuẩn hóa Web API)
-      parameters:
-        - name: q
-          in: query
-          required: false
-          schema:
-            type: string
-          description: "Từ khóa tìm kiếm (theo mã SV, họ tên, email, sđt)"
-        - name: sort
-          in: query
-          required: false
-          schema:
-            type: string
-          description: "Cột và chiều sắp xếp, vd: student_id:asc, full_name:desc"
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-            default: 10
-        - name: offset
-          in: query
-          required: false
-          schema:
-            type: integer
-            default: 0
-      responses:
-        '200':
-          description: Danh sách sinh viên
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  items:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/StudentRecord'
-                  total:
-                    type: integer
-                  limit:
-                    type: integer
-                  offset:
-                    type: integer
-
-    post:
-      tags: [Students]
-      summary: Thêm mới sinh viên (có thể kèm subject_id để tự ghi danh)
-      security:
-        - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - student_id
-                - full_name
-              properties:
-                student_id:
-                  type: string
-                full_name:
-                  type: string
-                email:
-                  type: string
-                phone:
-                  type: string
-                subject_id:
-                  type: string
-                  description: "Mã môn học nếu muốn tự động ghi danh sinh viên vào môn này"
-      responses:
-        '201':
-          description: Tạo sinh viên thành công
-        '403':
-          description: Giảng viên không có quyền trên môn học
-        '409':
-          description: Sinh viên đã tồn tại
-        '422':
-          description: Thiếu thông tin bắt buộc
-
   /students/{id}:
     get:
       tags: [Students]
@@ -2245,16 +2213,17 @@ paths:
           description: Không tìm thấy sinh viên
 
     put:
-      tags: [Students]
+      tags:
+      - Students
       summary: Cập nhật thông tin sinh viên
       security:
-        - BearerAuth: []
+      - BearerAuth: []
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
       requestBody:
         required: true
         content:
@@ -2268,8 +2237,16 @@ paths:
                   type: string
                 phone:
                   type: string
-                photo_path:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - photo
+              properties:
+                photo:
                   type: string
+                  format: binary
+                  description: Ảnh JPEG hoặc PNG
       responses:
         '200':
           description: Cập nhật thành công
@@ -2277,7 +2254,36 @@ paths:
           description: Giảng viên không phụ trách sinh viên này
         '404':
           description: Không tìm thấy sinh viên
-
+        '409':
+          description: trùng ảnh/khuôn mặt của sinh viên khác đang hoạt động trên toàn hệ thống. details.student_id
+            có thể null nếu không có quyền xem hoặc không xác định được mã.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                face_already_registered:
+                  summary: Trùng ảnh SHA-256 hoặc vector khuôn mặt 512 chiều
+                  value:
+                    error:
+                      code: FACE_ALREADY_REGISTERED
+                      message: Khuôn mặt này đã được đăng ký cho sinh viên khác, vui lòng dùng ảnh của chính sinh viên.
+                      details:
+                        student_id: SV001
+                face_already_registered_hidden:
+                  summary: Không có quyền xem mã sinh viên bị trùng hoặc không xác định được mã
+                  value:
+                    error:
+                      code: FACE_ALREADY_REGISTERED
+                      message: Khuôn mặt này đã được đăng ký cho sinh viên khác, vui lòng dùng ảnh của chính sinh viên.
+                      details:
+                        student_id: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      description: JSON chỉ sửa thông tin, không cho sửa trực tiếp photo_path, photo_sha256 hoặc vector. multipart/form-data
+        với photo để thay ảnh và vector; kiểm tra trùng toàn hệ thống, loại trừ sinh viên hiện tại. Nếu trùng, giữ nguyên
+        dữ liệu cũ.
+      x-status: implemented
     delete:
       tags: [Students]
       summary: Xóa mềm sinh viên (cập nhật deleted_at và tăng seq)

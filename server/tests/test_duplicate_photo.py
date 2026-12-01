@@ -1,0 +1,340 @@
+import io
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from PIL import Image
+from werkzeug.datastructures import FileStorage
+from sqlalchemy.exc import IntegrityError
+
+from app.services.student_registration_service import (
+    StudentRegistrationService,
+    FaceAlreadyRegisteredError,
+    DuplicatePhotoError,
+    StudentRepository,
+    SHA256_UNIQUE_INDEX,
+    db,
+)
+
+from app.services.student_photo_service import (
+    StudentPhotoService,
+)
+
+
+@pytest.fixture
+def photo():
+    buffer = io.BytesIO()
+
+    Image.new(
+        "RGB", (100, 100), "blue"
+    ).save(buffer, format="JPEG")
+
+    buffer.seek(0)
+
+    return FileStorage(
+        stream=buffer,
+        filename="student.jpg",
+        content_type="image/jpeg",
+    )
+
+
+@pytest.fixture
+def setup_mocks(monkeypatch, tmp_path):
+    monkeypatch.setenv(
+        "STUDENT_PHOTO_DIR", str(tmp_path)
+    )
+
+    mocks = SimpleNamespace(
+        get_student=Mock(return_value=None),
+        find_hash=Mock(return_value=None),
+        find_face=Mock(return_value=None),
+        extract=Mock(
+            return_value=(
+                [0.1] * 192,
+                [0.1] * 512,
+            )
+        ),
+        create=Mock(),
+        update=Mock(),
+        rollback=Mock(),
+    )
+
+    monkeypatch.setattr(
+        StudentRepository,
+        "get_by_id",
+        mocks.get_student
+    )
+
+    monkeypatch.setattr(
+        StudentRepository,
+        "find_by_photo_sha256",
+        mocks.find_hash
+    )
+
+    monkeypatch.setattr(
+        StudentRepository,
+        "find_duplicate_face",
+        mocks.find_face
+    )
+
+    monkeypatch.setattr(
+        StudentRegistrationService,
+        "extract_face_embeddings",
+        mocks.extract
+    )
+
+    monkeypatch.setattr(
+        StudentRepository,
+        "create_student",
+        mocks.create
+    )
+
+    monkeypatch.setattr(
+        StudentRepository,
+        "update_student",
+        mocks.update
+    )
+
+    monkeypatch.setattr(
+        db.session,
+        "rollback",
+        mocks.rollback
+    )
+
+    return mocks
+
+
+def test_duplicate_photo_exception():
+    error = DuplicatePhotoError(
+        student_id="SV001"
+    )
+
+    assert isinstance(
+        error, FaceAlreadyRegisteredError
+    )
+
+    assert error.code == "FACE_ALREADY_REGISTERED"
+    assert error.student_id == "SV001"
+
+
+def test_duplicate_sha256(setup_mocks):
+    setup_mocks.find_hash.return_value = (
+        SimpleNamespace(student_id="SV001")
+    )
+
+    with pytest.raises(DuplicatePhotoError) as exc:
+        StudentRegistrationService \
+            ._ensure_photo_not_duplicate("a" * 64)
+
+    assert exc.value.student_id == "SV001"
+
+
+def test_non_duplicate_sha256(setup_mocks):
+    StudentRegistrationService \
+        ._ensure_photo_not_duplicate("a" * 64)
+
+    setup_mocks.find_hash.assert_called_once()
+
+
+def test_register_duplicate_photo(
+    photo, setup_mocks, tmp_path
+):
+    setup_mocks.find_hash.return_value = (
+        SimpleNamespace(student_id="SV001")
+    )
+
+    with pytest.raises(DuplicatePhotoError) as exc:
+        StudentRegistrationService.register_student(
+            {
+                "student_id": "SV002",
+                "full_name": "Sinh vien B",
+            },
+            photo,
+        )
+
+    assert exc.value.student_id == "SV001"
+
+    setup_mocks.extract.assert_not_called()
+    setup_mocks.create.assert_not_called()
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_update_duplicate_photo(
+    photo, setup_mocks, tmp_path
+):
+    old_photo = "a" * 32 + ".jpg"
+    old_path = tmp_path / old_photo
+    old_path.write_bytes(b"old-photo")
+
+    setup_mocks.get_student.return_value = (
+        SimpleNamespace(
+            student_id="SV002",
+            photo_path=old_photo,
+        )
+    )
+
+    setup_mocks.find_hash.return_value = (
+        SimpleNamespace(student_id="SV001")
+    )
+
+    with pytest.raises(DuplicatePhotoError) as exc:
+        StudentRegistrationService.update_student_photo(
+            "SV002", photo
+        )
+
+    assert exc.value.student_id == "SV001"
+
+    setup_mocks.extract.assert_not_called()
+    setup_mocks.update.assert_not_called()
+
+    assert old_path.read_bytes() == b"old-photo"
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+def test_exclude_current_student(setup_mocks):
+    digest = "a" * 64
+
+    StudentRegistrationService \
+        ._ensure_photo_not_duplicate(
+            digest,
+            exclude_student_id="SV001"
+        )
+
+    setup_mocks.find_hash.assert_called_once_with(
+        digest,
+        exclude_student_id="SV001"
+    )
+
+
+def test_register_saves_sha256(
+    photo, setup_mocks, tmp_path
+):
+    content = photo.stream.read()
+    photo.stream.seek(0)
+
+    expected_hash = (
+        StudentPhotoService.compute_sha256(content)
+    )
+
+    StudentRegistrationService.register_student(
+        {
+            "student_id": "SV001",
+            "full_name": "Sinh vien A",
+        },
+        photo,
+    )
+
+    saved_data = setup_mocks.create.call_args.args[0]
+
+    assert saved_data["photo_sha256"] == expected_hash
+
+    saved_path = tmp_path / saved_data["photo_path"]
+
+    assert saved_path.exists()
+
+    assert StudentPhotoService.compute_sha256(
+        saved_path.read_bytes()
+    ) == expected_hash
+
+
+def test_update_saves_sha256(
+    photo, setup_mocks, tmp_path
+):
+    setup_mocks.get_student.return_value = (
+        SimpleNamespace(
+            student_id="SV001",
+            photo_path=None,
+        )
+    )
+
+    content = photo.stream.read()
+    photo.stream.seek(0)
+
+    expected_hash = (
+        StudentPhotoService.compute_sha256(content)
+    )
+
+    StudentRegistrationService.update_student_photo(
+        "SV001", photo
+    )
+
+    saved_data = setup_mocks.update.call_args.args[1]
+
+    assert saved_data["photo_sha256"] == expected_hash
+
+    saved_path = tmp_path / saved_data["photo_path"]
+
+    assert saved_path.exists()
+
+    assert StudentPhotoService.compute_sha256(
+        saved_path.read_bytes()
+    ) == expected_hash
+
+
+def test_register_sha256_integrity_error(
+    photo, setup_mocks, tmp_path
+):
+    setup_mocks.find_hash.side_effect = [
+        None,
+        SimpleNamespace(student_id="SV001"),
+    ]
+
+    setup_mocks.create.side_effect = IntegrityError(
+        "INSERT",
+        {},
+        Exception(SHA256_UNIQUE_INDEX),
+    )
+
+    with pytest.raises(DuplicatePhotoError) as exc:
+        StudentRegistrationService.register_student(
+            {
+                "student_id": "SV002",
+                "full_name": "Sinh vien B",
+            },
+            photo,
+        )
+
+    assert exc.value.student_id == "SV001"
+
+    setup_mocks.rollback.assert_called_once()
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_update_sha256_integrity_error(
+    photo, setup_mocks, tmp_path
+):
+    old_photo = "a" * 32 + ".jpg"
+    old_path = tmp_path / old_photo
+    old_path.write_bytes(b"old-photo")
+
+    setup_mocks.get_student.return_value = (
+        SimpleNamespace(
+            student_id="SV002",
+            photo_path=old_photo,
+        )
+    )
+
+    setup_mocks.find_hash.side_effect = [
+        None,
+        SimpleNamespace(student_id="SV001"),
+    ]
+
+    setup_mocks.update.side_effect = IntegrityError(
+        "UPDATE",
+        {},
+        Exception(SHA256_UNIQUE_INDEX),
+    )
+
+    with pytest.raises(DuplicatePhotoError) as exc:
+        StudentRegistrationService.update_student_photo(
+            "SV002", photo
+        )
+
+    assert exc.value.student_id == "SV001"
+
+    setup_mocks.rollback.assert_called_once()
+
+    assert old_path.read_bytes() == b"old-photo"
+    assert len(list(tmp_path.iterdir())) == 1

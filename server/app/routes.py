@@ -35,7 +35,7 @@ from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
 from app.tasks import process_csv_import, send_attendance_report_task
 from app.permissions import PermissionDenied
-from datetime import date, datetime
+from datetime import datetime, timezone, timedelta
 import re
 import uuid
 
@@ -49,7 +49,8 @@ from app.services.face_matching_service import (
 
 from app.services.student_registration_service import (
     StudentRegistrationService,
-    StudentRegistrationError
+    StudentRegistrationError,
+    FaceAlreadyRegisteredError,
 )
 
 from app.services.student_photo_service import (
@@ -303,7 +304,8 @@ def auth_change_password():
         )
 
     g.current_admin.password = hash_password_sha256(new_password)
-
+    g.current_admin.is_first_login = 0
+    
     try:
         db.session.commit()
     except Exception:
@@ -621,6 +623,34 @@ def get_student_detail(student_id: str):
     return jsonify({"student": student.to_dict()}), 200
 
 
+def _face_already_registered_response(exc, admin):
+    db.session.rollback()
+
+    duplicate_id = exc.student_id
+    # Kiểm tra quyền trước khi tiết lộ mã sinh viên bị trùng.
+    if duplicate_id and admin.role != "SUPER_ADMIN":
+        accessible = (
+            db.session.query(Enrollment)
+            .join(Subject, Enrollment.subject_id == Subject.subject_id)
+            .filter(
+                Enrollment.student_id == duplicate_id,
+                Enrollment.deleted_at.is_(None),
+                Subject.instructor_id == admin.admin_id,
+                Subject.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if accessible is None:
+            duplicate_id = None
+
+    return error_response(
+        "FACE_ALREADY_REGISTERED",
+        str(exc),
+        409,
+        details={"student_id": duplicate_id},
+    )
+
+
 @api_bp.route("/students", methods=["POST"])
 def create_student():
     admin, err = _get_authenticated_admin()
@@ -714,12 +744,16 @@ def create_student():
 
             legacy_data.pop("photo_path", None)
             legacy_data.pop("face_embedding_512", None)
+            legacy_data.pop("photo_sha256", None)
             legacy_data.update(validated)
 
             student = StudentRepository.create_student(
                 legacy_data,
                 subject_id=subject_id
             )
+
+    except FaceAlreadyRegisteredError as exc:
+        return _face_already_registered_response(exc, admin)
 
     except PhotoValidationError as exc:
         db.session.rollback()
@@ -775,6 +809,11 @@ def create_student():
 
     except Exception:
         db.session.rollback()
+
+        current_app.logger.exception(
+            "Student registration failed"
+        )
+
         return error_response(
             "INTERNAL_ERROR",
             "Không thể đăng ký sinh viên.",
@@ -857,9 +896,9 @@ def update_student(student_id: str):
             protected_fields = {
                 "photo_path",
                 "face_embedding",
-                "face_embedding_512"
+                "face_embedding_512",
+                "photo_sha256",
             }
-
             if protected_fields.intersection(data):
                 return error_response(
                     "INVALID_REQUEST",
@@ -914,7 +953,10 @@ def update_student(student_id: str):
             "Face Service chưa sẵn sàng.",
             503
         )
-
+    
+    except FaceAlreadyRegisteredError as exc:
+        return _face_already_registered_response(exc, admin)
+    
     except (StudentRegistrationError, ValueError) as exc:
         db.session.rollback()
         return error_response(
@@ -1002,12 +1044,14 @@ def _handle_attendance_record(is_face_mode: bool = False):
     uuid_str = (data.get("uuid") or "").strip() or None
 
     # Tự động điền ngày giờ nếu client điểm danh bằng ảnh không truyền
-    now_utc = datetime.now(timezone.utc)
+    VN_TIMEZONE = timezone(timedelta(hours=7))
+
+    now_vn = datetime.now(VN_TIMEZONE)
     if is_face_checkin:
         if not checkin_time:
-            checkin_time = now_utc.strftime("%H:%M:%S")
+            checkin_time = now_vn.strftime("%H:%M:%S")
         if not checkin_date:
-            checkin_date = now_utc.strftime("%Y-%m-%d")
+            checkin_date = now_vn.strftime("%Y-%m-%d")
         if not uuid_str:
             uuid_str = str(uuid.uuid4())
 

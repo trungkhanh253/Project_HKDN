@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp" android:height="20dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="@color/student_page_icon">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M8.6,18.6L10,20l8,-8 -8,-8 -1.4,1.4L15.2,12z" />
+</vector>

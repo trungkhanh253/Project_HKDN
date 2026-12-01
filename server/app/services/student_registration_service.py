@@ -1,15 +1,47 @@
-from app.repositories.student_repository import StudentRepository
-from app.services.student_photo_service import StudentPhotoService
-from app.services.face_service_client import get_face_service_client
-from app import db
 import logging
+import os
 import re
+
+from sqlalchemy.exc import IntegrityError
+
+from app import db
+from app.repositories.student_repository import StudentRepository
+from app.services.face_service_client import get_face_service_client
+from app.services.student_photo_service import StudentPhotoService
+
+SHA256_UNIQUE_INDEX = "uq_students_photo_sha256_active"
+
 
 class StudentRegistrationError(ValueError):
     pass
 
 
+class FaceAlreadyRegisteredError(StudentRegistrationError):
+    code = "FACE_ALREADY_REGISTERED"
+
+    def __init__(self, student_id=None):
+        self.student_id = student_id
+
+        super().__init__(
+            "Khuôn mặt này đã được đăng ký cho sinh viên khác, "
+            "vui lòng dùng ảnh của chính sinh viên."
+        )
+
+
+class DuplicatePhotoError(FaceAlreadyRegisteredError):
+    pass
+
+
+class DuplicateFaceError(FaceAlreadyRegisteredError):
+    pass
+
+
 class StudentRegistrationService:
+
+    @staticmethod
+    def face_duplicate_threshold() -> float:
+        # Cosine similarity. Chỉnh lại theo model nhận diện đang dùng.
+        return float(os.getenv("FACE_DUPLICATE_THRESHOLD", "0.40"))
 
     @staticmethod
     def validate_student_data(data):
@@ -120,6 +152,46 @@ class StudentRegistrationService:
 
         return embedding_192, embedding_512
 
+    # ---------- Chống trùng ----------
+
+    @staticmethod
+    def _ensure_photo_not_duplicate(digest, exclude_student_id=None):
+        dup = StudentRepository.find_by_photo_sha256(
+            digest,
+            exclude_student_id=exclude_student_id,
+        )
+
+        if dup is not None:
+            raise DuplicatePhotoError(
+                student_id=dup.student_id
+            )
+
+    @classmethod
+    def _ensure_face_not_duplicate(cls, embedding_512, exclude_student_id=None):
+        dup = StudentRepository.find_duplicate_face(
+            embedding_512,
+            cls.face_duplicate_threshold(),
+            exclude_student_id=exclude_student_id,
+        )
+
+        if dup is not None:
+            raise DuplicateFaceError(student_id=dup.student_id)
+
+    @staticmethod
+    def _is_sha256_conflict(exc: IntegrityError) -> bool:
+        return SHA256_UNIQUE_INDEX in str(getattr(exc, "orig", exc))
+
+    @staticmethod
+    def _cleanup_photo(filename):
+        if not filename:
+            return
+        try:
+            StudentPhotoService.delete_photo(filename)
+        except Exception:
+            logging.exception("Failed to clean up student photo")
+
+    # ---------- Đăng ký ----------
+
     @classmethod
     def register_student(cls, data, photo):
         prepared = cls.prepare_registration(data, photo)
@@ -128,7 +200,6 @@ class StudentRegistrationService:
         student_id = student_data["student_id"]
         subject_id = student_data.pop("subject_id", None)
 
-        # Kiểm tra sinh viên đã tồn tại
         existing = StudentRepository.get_by_id(student_id)
 
         if existing:
@@ -136,50 +207,63 @@ class StudentRegistrationService:
                 f"Sinh viên '{student_id}' đã tồn tại."
             )
 
-        # Gọi Face Service thật để sinh cả hai vector
+        # 1. Trùng file ảnh (rẻ, kiểm tra trước khi gọi Face Service)
+        digest = StudentPhotoService.compute_sha256(prepared["image_bytes"])
+        cls._ensure_photo_not_duplicate(digest)
+
+        # 2. Sinh vector rồi kiểm tra trùng khuôn mặt
         embedding_192, embedding_512 = cls.extract_face_embeddings(
             prepared["image_bytes"],
             prepared["extension"]
         )
+        cls._ensure_face_not_duplicate(embedding_512)
 
         photo_filename = None
 
         try:
-            # Lưu ảnh sinh viên
             photo_filename = StudentPhotoService.save_photo(photo)
 
-            # Gán dữ liệu nhận diện
             student_data["photo_path"] = photo_filename
+            student_data["photo_sha256"] = digest
             student_data["face_embedding"] = embedding_192
             student_data["face_embedding_512"] = embedding_512
 
-            # Lưu database
             student = StudentRepository.create_student(
                 student_data,
                 subject_id=subject_id
             )
 
+        except IntegrityError as exc:
+            db.session.rollback()
+            cls._cleanup_photo(photo_filename)
+
+            if cls._is_sha256_conflict(exc):
+                duplicate = StudentRepository.find_by_photo_sha256(
+                    digest,
+                    exclude_student_id=student_id
+                )
+
+                raise DuplicatePhotoError(
+                    student_id=(
+                        duplicate.student_id
+                        if duplicate is not None
+                        else None
+                    )
+                ) from exc
+
+            raise
+
         except Exception:
             db.session.rollback()
-
-            if photo_filename:
-                try:
-                    StudentPhotoService.delete_photo(
-                        photo_filename
-                    )
-                except OSError:
-                    logging.exception(
-                        "Failed to clean up student photo"
-                    )
-
+            cls._cleanup_photo(photo_filename)
             raise
 
         return student
 
+    # ---------- Đổi ảnh ----------
 
     @classmethod
     def update_student_photo(cls, student_id, photo):
-        # Kiểm tra sinh viên tồn tại
         student = StudentRepository.get_by_id(student_id)
 
         if not student:
@@ -187,31 +271,30 @@ class StudentRegistrationService:
                 f"Sinh viên '{student_id}' không tồn tại."
             )
 
-        # Ghi nhớ ảnh cũ
         old_photo = student.photo_path
 
-        # Kiểm tra ảnh mới
         image_bytes, extension = (
             StudentPhotoService.validate_photo(photo)
         )
 
-        # Sinh lại cả hai vector từ ảnh mới
+        # 1. Trùng file ảnh, loại trừ chính sinh viên này
+        digest = StudentPhotoService.compute_sha256(image_bytes)
+        cls._ensure_photo_not_duplicate(digest, exclude_student_id=student_id)
+
+        # 2. Sinh vector rồi kiểm tra trùng khuôn mặt, loại trừ chính sinh viên này
         embedding_192, embedding_512 = (
-            cls.extract_face_embeddings(
-                image_bytes,
-                extension
-            )
+            cls.extract_face_embeddings(image_bytes, extension)
         )
+        cls._ensure_face_not_duplicate(embedding_512, exclude_student_id=student_id)
 
         new_photo = None
 
         try:
-            # Lưu ảnh mới
             new_photo = StudentPhotoService.save_photo(photo)
 
-            # Cập nhật ảnh và hai vector
             update_data = {
                 "photo_path": new_photo,
+                "photo_sha256": digest,
                 "face_embedding": embedding_192,
                 "face_embedding_512": embedding_512,
             }
@@ -226,35 +309,40 @@ class StudentRegistrationService:
                     "Không thể cập nhật ảnh sinh viên."
                 )
 
-        except Exception:
+        except IntegrityError as exc:
             db.session.rollback()
+            cls._cleanup_photo(new_photo)
 
-            # Xóa ảnh mới nếu cập nhật thất bại
-            if new_photo:
-                try:
-                    StudentPhotoService.delete_photo(new_photo)
-                except Exception:
-                    logging.exception(
-                        "Failed to clean up new student photo"
+            if cls._is_sha256_conflict(exc):
+                duplicate = StudentRepository.find_by_photo_sha256(
+                    digest,
+                    exclude_student_id=student_id
+                )
+
+                raise DuplicatePhotoError(
+                    student_id=(
+                        duplicate.student_id
+                        if duplicate is not None
+                        else None
                     )
+                ) from exc
 
             raise
 
-        # Chỉ xóa ảnh cũ sau khi DB cập nhật thành công.
-        # Chỉ xử lý tên ảnh do StudentPhotoService tạo.
+        except Exception:
+            db.session.rollback()
+            cls._cleanup_photo(new_photo)
+            raise
+
+        # Chỉ xóa ảnh cũ sau khi DB cập nhật thành công
         if (
             old_photo
             and old_photo != new_photo
-            and re.fullmatch(
-                r"[a-f0-9]{32}\.(jpg|png)",
-                old_photo
-            )
+            and re.fullmatch(r"[a-f0-9]{32}\.(jpg|png)", old_photo)
         ):
             try:
                 StudentPhotoService.delete_photo(old_photo)
             except Exception:
-                logging.exception(
-                    "Failed to delete old student photo"
-                )
+                logging.exception("Failed to delete old student photo")
 
         return updated
