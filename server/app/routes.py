@@ -1,4 +1,4 @@
-﻿import os
+import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -29,7 +29,7 @@ from app.auth import (
     require_auth,
 )
 from app.repositories.student_repository import StudentRepository
-from app.repositories.subject_repository import SubjectRepository
+from app.repositories.subject_repository import SubjectRepository, validate_semester_dates
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
@@ -1271,6 +1271,21 @@ def create_subject():
     if not subject_id or not subject_name:
         return error_response("VALIDATION_ERROR", "Trường subject_id và subject_name là bắt buộc.", 422)
 
+    try:
+        norm_start, norm_end = validate_semester_dates(
+            data.get("semester_start_date"),
+            data.get("semester_end_date"),
+            start_provided=True,
+            end_provided=True,
+        )
+    except ValueError as exc:
+        return error_response("VALIDATION_ERROR", str(exc), 422)
+
+    data["subject_id"] = subject_id
+    data["subject_name"] = subject_name
+    data["semester_start_date"] = norm_start
+    data["semester_end_date"] = norm_end
+
     # Phân quyền: nếu là giảng viên (ADMIN), tự động gán instructor_id là chính mình
     if admin.role != "SUPER_ADMIN":
         data["instructor_id"] = admin.admin_id
@@ -1325,6 +1340,25 @@ def update_subject(subject_id: str):
 
     if admin.role != "SUPER_ADMIN" and "instructor_id" in data:
         data["instructor_id"] = admin.admin_id
+
+    start_provided = "semester_start_date" in data
+    end_provided = "semester_end_date" in data
+    if start_provided or end_provided:
+        try:
+            norm_start, norm_end = validate_semester_dates(
+                data.get("semester_start_date"),
+                data.get("semester_end_date"),
+                existing_start=subject.semester_start_date,
+                existing_end=subject.semester_end_date,
+                start_provided=start_provided,
+                end_provided=end_provided,
+            )
+        except ValueError as exc:
+            return error_response("VALIDATION_ERROR", str(exc), 422)
+        if start_provided:
+            data["semester_start_date"] = norm_start
+        if end_provided:
+            data["semester_end_date"] = norm_end
 
     updated = SubjectRepository.update(subject_id, data)
     return jsonify(updated.to_dict()), 200
