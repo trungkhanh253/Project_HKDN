@@ -44,6 +44,7 @@ from app.services.face_matching_service import (
     FaceServiceUnavailableError,
     FaceNotDetectedError,
 )
+from app.validators import validate_student_fields
 
 api_bp = Blueprint("api_v1", __name__)
 
@@ -619,6 +620,15 @@ def create_student():
     if not student_id or not full_name:
         return error_response("VALIDATION_ERROR", "Trường student_id và full_name là bắt buộc.", 422)
 
+    validation_err = validate_student_fields(
+        full_name=full_name,
+        phone=data.get("phone"),
+        email=data.get("email"),
+        require_full_name=True,
+    )
+    if validation_err:
+        return error_response("VALIDATION_ERROR", validation_err, 422)
+
     # Phân quyền: nếu có subject_id và là giảng viên (ADMIN thường), kiểm tra môn có thuộc giảng viên này không
     if subject_id and admin.role != "SUPER_ADMIN":
         subj = Subject.query.filter_by(subject_id=subject_id, deleted_at=None).first()
@@ -667,6 +677,15 @@ def update_student(student_id: str):
         )
         if not enrolled_in_my_subjects:
             return error_response("FORBIDDEN", "Giảng viên chỉ được chỉnh sửa sinh viên thuộc lớp học phần mình phụ trách.", 403)
+
+    validation_err = validate_student_fields(
+        full_name=data.get("full_name") if "full_name" in data else None,
+        phone=data.get("phone") if "phone" in data else None,
+        email=data.get("email") if "email" in data else None,
+        require_full_name=("full_name" in data),
+    )
+    if validation_err:
+        return error_response("VALIDATION_ERROR", validation_err, 422)
 
     updated = StudentRepository.update_student(student_id, data)
     return jsonify({
