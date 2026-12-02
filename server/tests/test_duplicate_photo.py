@@ -6,6 +6,9 @@ import pytest
 from PIL import Image
 from werkzeug.datastructures import FileStorage
 from sqlalchemy.exc import IntegrityError
+from app.services.student_registration_service import (
+    StudentRegistrationError,
+)
 
 from app.services.student_registration_service import (
     StudentRegistrationService,
@@ -338,3 +341,106 @@ def test_update_sha256_integrity_error(
 
     assert old_path.read_bytes() == b"old-photo"
     assert len(list(tmp_path.iterdir())) == 1
+
+
+@pytest.mark.parametrize(
+    "password_hash",
+    [
+        "$checkin$test",
+        "pbkdf2_sha256$test",
+    ],
+)
+def test_validate_checkin_password(password_hash):
+    data = {
+        "student_id": "SV001",
+        "full_name": "Sinh vien A",
+        "checkin_password": password_hash,
+    }
+
+    result = StudentRegistrationService.validate_student_data(data)
+
+    assert result["checkin_password"] == password_hash
+
+
+@pytest.mark.parametrize(
+    "password_hash",
+    [
+        "123456",
+        "",
+        123456,
+        "pbkdf2:test",
+    ],
+)
+def test_reject_invalid_checkin_password(password_hash):
+    data = {
+        "student_id": "SV001",
+        "full_name": "Sinh vien A",
+        "checkin_password": password_hash,
+    }
+
+    with pytest.raises(
+        StudentRegistrationError,
+        match="checkin_password"
+    ):
+        StudentRegistrationService.validate_student_data(data)
+
+
+def test_optional_checkin_password():
+    data = {
+        "student_id": "SV001",
+        "full_name": "Sinh vien A",
+    }
+
+    result = StudentRegistrationService.validate_student_data(data)
+
+    assert "checkin_password" not in result
+
+
+def test_null_checkin_password():
+    data = {
+        "student_id": "SV001",
+        "full_name": "Sinh vien A",
+        "checkin_password": None,
+    }
+
+    result = StudentRegistrationService.validate_student_data(data)
+
+    assert result["checkin_password"] is None
+
+
+def test_register_saves_checkin_password(photo, setup_mocks):
+    password_hash = "$checkin$test"
+
+    StudentRegistrationService.register_student(
+        {
+            "student_id": "SV001",
+            "full_name": "Sinh vien A",
+            "checkin_password": password_hash,
+        },
+        photo,
+    )
+
+    saved_data = setup_mocks.create.call_args.args[0]
+
+    assert saved_data["checkin_password"] == password_hash
+
+    setup_mocks.create.assert_called_once()
+
+
+def test_register_rejects_plaintext_password(
+    photo, setup_mocks, tmp_path
+):
+    with pytest.raises(StudentRegistrationError):
+        StudentRegistrationService.register_student(
+            {
+                "student_id": "SV001",
+                "full_name": "Sinh vien A",
+                "checkin_password": "123456",
+            },
+            photo,
+        )
+
+    setup_mocks.create.assert_not_called()
+    setup_mocks.extract.assert_not_called()
+
+    assert list(tmp_path.iterdir()) == []

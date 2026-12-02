@@ -73,6 +73,23 @@ class StudentRegistrationService:
 
                 result[field] = value.strip() or None
 
+        # Kiểm tra và giữ lại hash mật khẩu điểm danh
+        if "checkin_password" in data:
+            password_hash = data["checkin_password"]
+
+            if password_hash is not None:
+                if (
+                    not isinstance(password_hash, str)
+                    or not password_hash.startswith(
+                        ("pbkdf2_sha256$", "$checkin$")
+                    )
+                ):
+                    raise StudentRegistrationError(
+                        "checkin_password phải là hash hợp lệ."
+                    )
+
+            result["checkin_password"] = password_hash
+
         return result
 
     @classmethod
