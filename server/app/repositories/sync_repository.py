@@ -1,3 +1,4 @@
+import base64
 import hashlib
 from datetime import timedelta
 import sqlalchemy as sa
@@ -734,6 +735,30 @@ class SyncRepository(BaseRepository):
 
                 obj.checkin_password = password_hash
 
+            # Task 17 & Bug Sync Avatar: Lưu ảnh thật vào server và tự động sinh vector 512
+            raw_photo_data = item.get("photo_base64") or item.get("image_base64") or item.get("avatar_base64")
+            if not raw_photo_data and item.get("photo_path") and str(item.get("photo_path")).startswith("data:image"):
+                raw_photo_data = item["photo_path"].split(",", 1)[-1]
+
+            if raw_photo_data:
+                try:
+                    from app.services.student_photo_service import StudentPhotoService
+                    # 1. Lưu file ảnh avatar chuẩn hóa vào server và cập nhật photo_path
+                    saved_filename = StudentPhotoService.save_photo_from_base64(raw_photo_data)
+                    obj.photo_path = saved_filename
+
+                    # 2. Đọc ảnh đã lưu để sinh vector 512
+                    photo_bytes = StudentPhotoService.read_photo(saved_filename)
+                    from app.services.face_service_client import get_face_service_client
+                    client = get_face_service_client()
+                    vec_512 = client.extract_embedding(photo_bytes)
+                    if vec_512 and len(vec_512) == 512:
+                        obj.face_embedding_512 = vec_512
+                except Exception:
+                    # Tiêu chí: "Không ghi đè vector 512 sai"
+                    # Nếu ảnh lỗi hoặc trích xuất thất bại, bỏ qua không ghi đè vector 512 rác
+                    pass
+            # Bảo mật: Không cho phép client trực tiếp gửi vector 512 lên ghi đè (chỉ server tự sinh từ ảnh)
 
         elif table_name == "enrollments":
             student_id = item.get("student_id") or getattr(obj, "student_id", None)
@@ -793,7 +818,7 @@ class SyncRepository(BaseRepository):
         )
 
         if is_student:
-            # Bảng students: giữ face_embedding và checkin_password (chỉ dạng hash)
+            # Bảng students: giữ face_embedding (192) và checkin_password (chỉ dạng hash)
             pwd = data.get("checkin_password")
             if pwd and isinstance(pwd, str) and (
                 pwd.startswith("pbkdf2_sha256$") or pwd.startswith("$checkin$") or pwd.startswith("pbkdf2:")
@@ -801,6 +826,25 @@ class SyncRepository(BaseRepository):
                 pass
             else:
                 data.pop("checkin_password", None)
+
+            # Task 17 & 18: Không trả face_embedding_512 về cho Android để tối ưu băng thông
+            data.pop("face_embedding_512", None)
+
+            # Đồng bộ avatar về cho Android: photo_base64 và photo_sha256
+            photo_path = getattr(row, "photo_path", None)
+            if photo_path:
+                try:
+                    from app.services.student_photo_service import StudentPhotoService
+                    photo_b64 = StudentPhotoService.read_photo_as_base64(photo_path)
+                    photo_raw = base64.b64decode(photo_b64)
+                    data["photo_base64"] = photo_b64
+                    data["photo_sha256"] = StudentPhotoService.compute_sha256(photo_raw)
+                except Exception:
+                    data["photo_base64"] = None
+                    data["photo_sha256"] = None
+            else:
+                data["photo_base64"] = None
+                data["photo_sha256"] = None
 
             # Các trường nhạy cảm khác vẫn pop
             for field in ("password", "reset_token", "expire_at"):
@@ -812,6 +856,7 @@ class SyncRepository(BaseRepository):
                 "expire_at",
                 "checkin_password",
                 "face_embedding",
+                "face_embedding_512",
             ):
                 data.pop(field, None)
 
