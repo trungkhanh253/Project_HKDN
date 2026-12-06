@@ -152,6 +152,8 @@ def test_face_attendance_success(api_gv, v1, setup_data):
     assert res.get("status") == "created"
     assert res.get("created") is True
     assert res.get("score") == 0.92
+    assert res.get("threshold") is not None
+    assert res.get("model") in ("r50", "mbf")
     assert res.get("checkin", {}).get("student_id") == stu_id
     assert res.get("checkin", {}).get("subject_id") == subj_id
 
@@ -177,7 +179,11 @@ def test_face_attendance_not_matching_does_not_save(api_gv, v1, setup_data):
 
     r = api_gv.post(f"{v1}/attendance/face", data=data, files=files, headers=headers, timeout=5)
     assert r.status_code == 422, f"Kỳ vọng 422 nhưng nhận {r.status_code}: {r.text}"
-    assert get_error_code(r.json()) == "FACE_VERIFICATION_FAILED"
+    err_body = r.json()
+    assert get_error_code(err_body) == "FACE_VERIFICATION_FAILED"
+    details = err_body.get("error", {}).get("details", {})
+    assert details.get("threshold") is not None
+    assert details.get("model") in ("r50", "mbf")
 
     # Kiểm tra database qua API GET /attendance: đảm bảo KHÔNG có bản ghi nào được lưu
     r_check = api_gv.get(f"{v1}/attendance", params={"subject_id": subj_id, "student_id": stu_id})
@@ -374,3 +380,46 @@ def test_manual_attendance_json_backwards_compatible(api_gv, v1, setup_data):
     assert r.status_code == 201
     assert r.json().get("created") is True
     assert r.json().get("checkin", {}).get("student_id") == stu_id
+
+
+# ---------------------------------------------------------------------------
+# [CA 10] Sinh viên chỉ có vector cũ (192 chiều, chưa có vector 512) -> 422 MISSING_VECTOR_512
+# ---------------------------------------------------------------------------
+def test_face_attendance_legacy_vector_without_512_returns_422(api_super, api_gv, v1, setup_data):
+    """Sinh viên chỉ có vector 192 chiều cũ (không có vector 512) -> trả 422 MISSING_VECTOR_512 và không lưu điểm danh."""
+    subj_id = setup_data["subject_id"]
+    legacy_sid = f"SV_LEG_{uuid.uuid4().hex[:6].upper()}"
+    checkin_uuid = str(uuid.uuid4())
+
+    r_stu = api_super.post(f"{v1}/sync/push", json={
+        "students": [{
+            "student_id": legacy_sid,
+            "full_name": "Sinh Vien Vector Cu",
+            "face_embedding": [0.1] * 192,
+            "uuid": str(uuid.uuid4()),
+            "updated_at": "2026-12-06T08:00:00Z",
+        }],
+        "enrollments": [{
+            "student_id": legacy_sid,
+            "subject_id": subj_id,
+            "enrollment_status": "ACTIVE",
+            "uuid": str(uuid.uuid4()),
+            "updated_at": "2026-12-06T08:00:00Z",
+        }],
+    }, timeout=5)
+    assert r_stu.status_code == 200
+
+    files = {"image": ("face.jpg", io.BytesIO(SAMPLE_JPEG), "image/jpeg")}
+    data = {
+        "student_id": legacy_sid,
+        "subject_id": subj_id,
+        "uuid": checkin_uuid,
+    }
+    r = api_gv.post(f"{v1}/attendance/face", data=data, files=files, timeout=5)
+    assert r.status_code == 422, f"Kỳ vọng 422 nhưng nhận {r.status_code}: {r.text}"
+    assert get_error_code(r.json()) == "MISSING_VECTOR_512"
+
+    r_check = api_gv.get(f"{v1}/attendance", params={"subject_id": subj_id, "student_id": legacy_sid})
+    assert r_check.status_code == 200
+    items = r_check.json().get("items", [])
+    assert not any(item.get("uuid") == checkin_uuid for item in items)

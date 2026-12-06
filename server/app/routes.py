@@ -1109,17 +1109,22 @@ def _handle_attendance_record(is_face_mode: bool = False):
         )
 
     # Nếu có điểm danh bằng ảnh, thực hiện xác thực khuôn mặt (Task 13, 14)
-    score = None
+    verify_outcome = None
     if is_face_checkin:
         try:
-            is_matched, score, message = FaceMatchingService.verify_face(student, image_file)
-            if not is_matched:
+            verify_outcome = FaceMatchingService.verify_face_with_model(student, image_file)
+            if not verify_outcome.matched:
                 # Không lưu điểm danh nếu xác thực thất bại
                 return error_response(
-                    "FACE_VERIFICATION_FAILED",
-                    message,
-                    422,
-                    details={"score": score, "threshold": 0.40},
+                    verify_outcome.status,
+                    verify_outcome.message,
+                    verify_outcome.http_status,
+                    details={
+                        "score": round(float(verify_outcome.score), 4),
+                        "threshold": round(float(verify_outcome.threshold), 4),
+                        "model": verify_outcome.model,
+                        "threshold_provisional": verify_outcome.threshold_provisional,
+                    },
                 )
         except FaceServiceUnavailableError as exc:
             # Lỗi service bên ngoài -> không lưu điểm danh
@@ -1150,8 +1155,11 @@ def _handle_attendance_record(is_face_mode: bool = False):
         ),
         "checkin": checkin.to_dict(),
     }
-    if score is not None:
-        res_data["score"] = round(score, 4)
+    if verify_outcome is not None:
+        res_data["score"] = round(float(verify_outcome.score), 4)
+        res_data["threshold"] = round(float(verify_outcome.threshold), 4)
+        res_data["model"] = verify_outcome.model
+        res_data["threshold_provisional"] = verify_outcome.threshold_provisional
 
     return jsonify(res_data), status_code
 
