@@ -51,10 +51,12 @@ def setup_mocks(monkeypatch, tmp_path):
         get_student=Mock(return_value=None),
         find_hash=Mock(return_value=None),
         find_face=Mock(return_value=None),
+        has_face_embeddings=Mock(return_value=False),
         extract=Mock(
             return_value=(
                 [0.1] * 192,
                 [0.1] * 512,
+                "mbf",
             )
         ),
         create=Mock(),
@@ -102,6 +104,12 @@ def setup_mocks(monkeypatch, tmp_path):
         db.session,
         "rollback",
         mocks.rollback
+    )
+
+    monkeypatch.setattr(
+        StudentRepository,
+        "has_face_embeddings",
+        mocks.has_face_embeddings,
     )
 
     return mocks
@@ -232,6 +240,10 @@ def test_register_saves_sha256(
 
     assert saved_data["photo_sha256"] == expected_hash
 
+    assert saved_data["face_embedding_512_model"] == "mbf"
+    assert len(saved_data["face_embedding"]) == 192
+    assert len(saved_data["face_embedding_512"]) == 512
+
     saved_path = tmp_path / saved_data["photo_path"]
 
     assert saved_path.exists()
@@ -265,6 +277,9 @@ def test_update_saves_sha256(
     saved_data = setup_mocks.update.call_args.args[1]
 
     assert saved_data["photo_sha256"] == expected_hash
+    assert saved_data["face_embedding_512_model"] == "mbf"
+    assert len(saved_data["face_embedding"]) == 192
+    assert len(saved_data["face_embedding_512"]) == 512
 
     saved_path = tmp_path / saved_data["photo_path"]
 
