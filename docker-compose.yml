@@ -1,0 +1,126 @@
+services:
+  postgres:
+    image: ankane/pgvector:v0.5.0
+    container_name: hkdn_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-attendance_server}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./SQL.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-attendance_server}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: always
+
+  redis:
+    image: redis:alpine
+    container_name: hkdn_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: always
+
+  face-service:
+    build: ./Face-service
+    container_name: face-recognition-service
+    env_file: .env
+    environment:
+      DETECTOR_BACKEND: ${FACE_SERVICE_DEFAULT_DETECTOR:-retinaface}
+      MATCH_THRESHOLD: ${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
+      VECTOR_TTL_SECONDS: ${FACE_SERVICE_TTL_SECONDS:-300}
+      API_KEY: ${FACE_SERVICE_API_KEY:-}
+    volumes:
+      - ./Face-service:/app
+      - ./Face-service/models:/srv/models:rw
+      - ./Face-service/data:/srv/data
+    ports:
+      - "8001:8000"
+    restart: always
+
+  api:
+    build: ./server
+    container_name: hkdn_api
+    env_file: .env
+    command: gunicorn -w 4 -k gevent "app:create_app()" --bind 0.0.0.0:5000
+    volumes:
+      - ./server:/app
+      - ./docs:/docs:ro
+    ports:
+      - "5000:5000"
+    environment:
+      - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is required}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
+      - SMTP_HOST=${SMTP_HOST:-smtp-relay.brevo.com}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - MAIL_FROM=${MAIL_FROM:-}
+      - RESET_TOKEN_TTL_SECONDS=${RESET_TOKEN_TTL_SECONDS:-120}
+      - FACE_SERVICE_URL=${FACE_SERVICE_URL:-http://face-service:8000}
+      - FACE_SERVICE_BASE_URL=${FACE_SERVICE_BASE_URL:-http://face-service:8000}
+      - FACE_SERVICE_EMBEDDINGS_PATH=${FACE_SERVICE_EMBEDDINGS_PATH:-/v1/embeddings}
+      - FACE_SERVICE_HEALTH_PATH=${FACE_SERVICE_HEALTH_PATH:-/health}
+      - FACE_SERVICE_DEFAULT_DETECTOR=${FACE_SERVICE_DEFAULT_DETECTOR:-retinaface}
+      - FACE_SERVICE_INCLUDE_192=${FACE_SERVICE_INCLUDE_192:-true}
+      - FACE_SERVICE_MATCH_THRESHOLD=${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
+      - FACE_SERVICE_TTL_SECONDS=${FACE_SERVICE_TTL_SECONDS:-300}
+      - FACE_SERVICE_TIMEOUT_SECONDS=${FACE_SERVICE_TIMEOUT_SECONDS:-15}
+      - FACE_SERVICE_CONNECT_TIMEOUT_SECONDS=${FACE_SERVICE_CONNECT_TIMEOUT_SECONDS:-5}
+      - FACE_SERVICE_API_KEY=${FACE_SERVICE_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: always
+
+  worker:
+    build: ./server
+    container_name: hkdn_worker
+    env_file: .env
+    command: python worker.py
+    volumes:
+      - ./server:/app
+      - ./docs:/docs:ro
+    environment:
+      - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is required}
+      - SMTP_HOST=${SMTP_HOST:-smtp-relay.brevo.com}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - MAIL_FROM=${MAIL_FROM:-}
+      - RESET_TOKEN_TTL_SECONDS=${RESET_TOKEN_TTL_SECONDS:-120}
+      - FACE_SERVICE_URL=${FACE_SERVICE_URL:-http://face-service:8000}
+      - FACE_SERVICE_BASE_URL=${FACE_SERVICE_BASE_URL:-http://face-service:8000}
+      - FACE_SERVICE_EMBEDDINGS_PATH=${FACE_SERVICE_EMBEDDINGS_PATH:-/v1/embeddings}
+      - FACE_SERVICE_HEALTH_PATH=${FACE_SERVICE_HEALTH_PATH:-/health}
+      - FACE_SERVICE_DEFAULT_DETECTOR=${FACE_SERVICE_DEFAULT_DETECTOR:-retinaface}
+      - FACE_SERVICE_INCLUDE_192=${FACE_SERVICE_INCLUDE_192:-true}
+      - FACE_SERVICE_MATCH_THRESHOLD=${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
+      - FACE_SERVICE_TTL_SECONDS=${FACE_SERVICE_TTL_SECONDS:-300}
+      - FACE_SERVICE_TIMEOUT_SECONDS=${FACE_SERVICE_TIMEOUT_SECONDS:-15}
+      - FACE_SERVICE_CONNECT_TIMEOUT_SECONDS=${FACE_SERVICE_CONNECT_TIMEOUT_SECONDS:-5}
+      - FACE_SERVICE_API_KEY=${FACE_SERVICE_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: always
+
+volumes:
+  pgdata:
