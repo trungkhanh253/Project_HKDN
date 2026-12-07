@@ -621,11 +621,30 @@ def list_students():
 
 
 @api_bp.route("/students/<string:student_id>", methods=["GET"])
+@require_auth
 def get_student_detail(student_id: str):
+    admin, err = _get_authenticated_admin()
+    if err:
+        return err
+
     student = StudentRepository.get_by_id(student_id)
     if not student:
         return error_response("STUDENT_NOT_FOUND", f"Không tìm thấy sinh viên với mã '{student_id}'.", 404)
-    return jsonify({"student": student.to_dict()}), 200
+
+    if admin.role != "SUPER_ADMIN":
+        accessible = (
+            filter_accessible(
+                Student.query.filter(
+                    Student.student_id == student_id,
+                    Student.deleted_at.is_(None),
+                ),
+                Student,
+            ).first()
+        )
+        if not accessible:
+            return error_response("FORBIDDEN", "Bạn không có quyền xem thông tin sinh viên này.", 403)
+
+    return jsonify({"student": student.to_public_dict()}), 200
 
 
 def _face_already_registered_response(exc, admin):

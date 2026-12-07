@@ -84,6 +84,24 @@ def test_bug_stu_sub_005_validate_enrollment_status():
             validate_enrollment_status(bad_status)
 
 
+def test_bug_stu_sub_003_student_public_dict_hides_sensitive_fields():
+    """BUG-STU-SUB-003: to_public_dict() phải ẩn hoàn toàn checkin_password, face_embedding, face_embedding_512."""
+    from app.models import Student
+
+    stu = Student(
+        student_id="T1DYUSO",
+        full_name="Nguyen Van Test",
+        checkin_password="pbkdf2_sha256$260000$salt$secret",
+        face_embedding=[0.1] * 192,
+        face_embedding_512=[0.2] * 512,
+    )
+    pub = stu.to_public_dict()
+    assert pub["student_id"] == "T1DYUSO"
+    assert "checkin_password" not in pub
+    assert "face_embedding" not in pub
+    assert "face_embedding_512" not in pub
+
+
 # ============================================================================
 # PHẦN 2: API INTEGRATION TESTS (Chạy trên Server Docker hkdn_api)
 # ============================================================================
@@ -174,4 +192,33 @@ def test_api_bug_stu_sub_005_rejects_invalid_enrollment_status(api, auth, v1):
         assert r_ok.status_code == 201, r_ok.text
     finally:
         api.delete(f"{v1}/subjects/{subject_id}", headers=auth, timeout=10)
+        api.delete(f"{v1}/students/{student_id}", headers=auth, timeout=10)
+
+
+@pytest.mark.api
+def test_api_bug_stu_sub_003_student_detail_requires_auth_and_hides_sensitive_fields(api, auth, v1):
+    """BUG-STU-SUB-003: GET /students/{id} không có token -> 401; có token -> 200 và KHÔNG trả trường nhạy cảm."""
+    student_id = f"STU_SEC_{uuid.uuid4().hex[:8].upper()}"
+
+    r_create = api.post(
+        f"{v1}/students",
+        headers=auth,
+        json={"student_id": student_id, "full_name": "Nguyen Van Bao Mat"},
+        timeout=10,
+    )
+    assert r_create.status_code in (200, 201), r_create.text
+
+    try:
+        # 1. Không truyền Authorization token -> bắt buộc 401
+        r_unauth = api.get(f"{v1}/students/{student_id}", timeout=10)
+        assert r_unauth.status_code == 401, f"Expected 401 without token, got {r_unauth.status_code}: {r_unauth.text}"
+
+        # 2. Có Authorization token -> 200 và tuyệt đối không chứa trường nhạy cảm
+        r_auth = api.get(f"{v1}/students/{student_id}", headers=auth, timeout=10)
+        assert r_auth.status_code == 200, r_auth.text
+        stu = r_auth.json().get("student", {})
+        assert stu.get("student_id") == student_id
+        for sensitive in ("checkin_password", "face_embedding", "face_embedding_512"):
+            assert sensitive not in stu, f"Lộ trường nhạy cảm '{sensitive}' trên GET /students/{{id}}"
+    finally:
         api.delete(f"{v1}/students/{student_id}", headers=auth, timeout=10)
