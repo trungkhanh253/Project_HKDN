@@ -5,7 +5,6 @@
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kiet2201}
       POSTGRES_DB: ${POSTGRES_DB:-attendance_server}
     ports:
       - "5432:5432"
@@ -35,8 +34,6 @@
     build: ./Face-service
     container_name: face-recognition-service
     env_file: .env
-    build: ./face-service
-    container_name: face-recognition-service
     environment:
       DETECTOR_BACKEND: ${FACE_SERVICE_DEFAULT_DETECTOR:-retinaface}
       MATCH_THRESHOLD: ${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
@@ -46,8 +43,6 @@
       - ./Face-service:/app
       - ./Face-service/models:/srv/models:rw
       - ./Face-service/data:/srv/data
-      - ./face-service/models:/srv/models:rw
-      - ./face-service/data:/srv/data
     ports:
       - "8001:8000"
     restart: always
@@ -64,7 +59,6 @@
       - "5000:5000"
     environment:
       - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required}
-      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-kiet2201}@postgres:5432/${POSTGRES_DB:-attendance_server}}
       - TEST_DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-kiet2201}@postgres:5432/attendance_test
       - TEST_BASE_URL=http://localhost:5000
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
@@ -104,7 +98,6 @@
       - ./docs:/docs:ro
     environment:
       - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required}
-      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-kiet2201}@postgres:5432/${POSTGRES_DB:-attendance_server}}
       - TEST_DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-kiet2201}@postgres:5432/attendance_test
       - TEST_BASE_URL=http://localhost:5000
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
