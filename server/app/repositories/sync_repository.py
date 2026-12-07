@@ -1,29 +1,27 @@
 import base64
-import hashlib
 import binascii
 import hashlib
 import logging
-from datetime import timedelta
-import sqlalchemy as sa
-from sqlalchemy.exc import IntegrityError, DataError
-from app import db
 import math
+import secrets
+from datetime import timedelta
 
-log = logging.getLogger(__name__)
+import sqlalchemy as sa
+from sqlalchemy.exc import DataError, IntegrityError
+
+from app import db
 from app.models import (
     Admin,
-    Subject,
-    Student,
-    Enrollment,
     CheckinHistory,
     EmailRecipient,
+    Enrollment,
+    Student,
+    Subject,
 )
+from app.permissions import PermissionDenied, filter_accessible, require_sync_batch_access
 from app.repositories.base_repository import BaseRepository
-from app.permissions import (
-    PermissionDenied,
-    require_sync_batch_access,
-)
-from app.permissions import filter_accessible
+
+log = logging.getLogger(__name__)
 
 # Thứ tự bảng từ cha -> con để đảm bảo khóa ngoại khi đồng bộ
 SYNC_TABLES = [
@@ -61,14 +59,12 @@ def _hash_password_if_needed(raw_password: str) -> str:
     return hashlib.sha256(raw_password.encode("utf-8")).hexdigest()
 
 
-def _format_checkin_password_on_push(val: str) -> str:
+def _format_checkin_password_on_push(val: str):
     if not val:
         return None
     val_str = str(val).strip()
     if val_str.startswith(("pbkdf2_sha256$", "$checkin$", "pbkdf2:")):
         return val_str
-    import secrets
-    import base64
     salt = secrets.token_hex(8)
     iterations = 260000
     derived = hashlib.pbkdf2_hmac("sha256", val_str.encode("utf-8"), salt.encode("utf-8"), iterations)
@@ -108,7 +104,6 @@ def _validate_embedding(emb):
         ) from exc
 
 
-
 class SyncRepository(BaseRepository):
     @staticmethod
     def pull_changes_by_seq(model_class, after_seq: int, limit: int = 100):
@@ -144,13 +139,9 @@ class SyncRepository(BaseRepository):
         limit = max(1, min(int(limit), 500))
         after_seq = max(0, int(after_seq))
 
-        # Thu thập các cặp (seq, table_name, record) có seq > after_seq
         candidates = []
         for table_name, model_cls in SYNC_TABLES:
-            query = model_cls.query.filter(
-                model_cls.seq > after_seq
-            )
-
+            query = model_cls.query.filter(model_cls.seq > after_seq)
             query = filter_accessible(query, model_cls)
 
             rows = (
@@ -196,9 +187,7 @@ class SyncRepository(BaseRepository):
 
         changes = {table_name: [] for table_name, _ in SYNC_TABLES}
         for _, table_name, row in selected:
-            changes[table_name].append(
-            SyncRepository._to_safe_dict(row)
-        )
+            changes[table_name].append(SyncRepository._to_safe_dict(row))
 
         return {
             "after_seq": after_seq,
@@ -242,8 +231,6 @@ class SyncRepository(BaseRepository):
                 ).first()
 
         elif table_name == "checkin_history":
-            # UUID đã được kiểm tra ở đầu hàm.
-            # Không sử dụng checkin_id từ Android để tìm bản ghi.
             return None
 
         elif table_name == "email_recipients":
@@ -259,68 +246,42 @@ class SyncRepository(BaseRepository):
 
         return None
 
-
     @staticmethod
     def _authorize_push_changes(changes):
-        from app.permissions import require_sync_batch_access
-
         normalized = []
 
         for table_name, item in changes:
             if not isinstance(item, dict):
-                raise ValueError(
-                    "Dữ liệu đồng bộ phải là JSON object."
-                )
+                raise ValueError("Dữ liệu đồng bộ phải là JSON object.")
 
             if table_name not in TABLE_NAME_ALIASES:
-                raise ValueError(
-                    f"Bảng '{table_name}' không hợp lệ."
-                )
+                raise ValueError(f"Bảng '{table_name}' không hợp lệ.")
 
-            canonical_name, model_cls = TABLE_NAME_ALIASES[
-                table_name
-            ]
+            canonical_name, model_cls = TABLE_NAME_ALIASES[table_name]
+            existing = SyncRepository._find_existing(canonical_name, model_cls, item)
 
-            existing = SyncRepository._find_existing(
-                canonical_name,
-                model_cls,
-                item
-            )
-
-
-            # Ngăn UUID trỏ tới một bản ghi nhưng
-            # khóa nghiệp vụ lại trỏ tới bản ghi khác.
             if existing is not None:
                 identity_fields = {
                     "admin": ("admin_id",),
                     "subjects": ("subject_id",),
                     "students": ("student_id",),
-                    "enrollments": (
-                        "student_id", "subject_id"
-                    ),
+                    "enrollments": ("student_id", "subject_id"),
                     "checkin_history": ("checkin_id",),
                     "email_recipients": ("email_id",),
                 }
 
-                for field in identity_fields.get(
-                    canonical_name, ()
-                ):
+                for field in identity_fields.get(canonical_name, ()):
                     supplied = item.get(field)
                     actual = getattr(existing, field)
 
                     if supplied is not None and supplied != actual:
                         raise PermissionDenied(
-                            f"Không được thay đổi {field} "
-                            f"của bản ghi hiện có."
+                            f"Không được thay đổi {field} của bản ghi hiện có."
                         )
 
-
-            normalized.append(
-                (canonical_name, item, existing)
-            )
+            normalized.append((canonical_name, item, existing))
 
         require_sync_batch_access(normalized)
-
 
     @staticmethod
     def _push_outbox_change_list(changes_list: list) -> dict:
@@ -343,10 +304,7 @@ class SyncRepository(BaseRepository):
             if not isinstance(change, dict):
                 raise ValueError("Thay đổi không hợp lệ.")
 
-            table_name = str(
-                change.get("table_name") or ""
-            ).strip().lower()
-
+            table_name = str(change.get("table_name") or "").strip().lower()
             item = dict(
                 change.get("payload")
                 if isinstance(change.get("payload"), dict)
@@ -356,18 +314,13 @@ class SyncRepository(BaseRepository):
             if change.get("uuid"):
                 item["uuid"] = str(change["uuid"])
 
-            if change.get("operation", "").upper() == "DELETE":
-                item["deleted_at"] = (
-                    change.get("updated_at") or "DELETE"
-                )
+            if str(change.get("operation") or "").upper() == "DELETE":
+                item["deleted_at"] = change.get("updated_at") or "DELETE"
 
             authorization_changes.append((table_name, item))
 
-        SyncRepository._authorize_push_changes(
-            authorization_changes
-        )
+        SyncRepository._authorize_push_changes(authorization_changes)
 
-        # Sắp xếp theo thứ tự bảng cha -> con để hạn chế lỗi khóa ngoại khi cùng lô
         indexed_changes = list(enumerate(changes_list))
 
         def _sort_key(pair):
@@ -377,7 +330,6 @@ class SyncRepository(BaseRepository):
             raw_tbl = str(chg.get("table_name") or "").strip().lower()
             canonical_tbl = TABLE_NAME_ALIASES.get(raw_tbl, (raw_tbl, None))[0]
             op = str(chg.get("operation") or "").strip().upper()
-            # Nếu là DELETE thì xóa bảng con trước, nếu INSERT/UPDATE thì bảng cha trước
             priority = TABLE_PRIORITY.get(canonical_tbl, 99)
             if op == "DELETE":
                 priority = 100 - priority
@@ -414,7 +366,10 @@ class SyncRepository(BaseRepository):
             now = BaseRepository.get_current_time()
             incoming_updated_at = BaseRepository.parse_datetime(merged_item.get("updated_at")) or now
             if operation == "DELETE":
-                incoming_deleted_at = BaseRepository.parse_datetime(merged_item.get("deleted_at")) or incoming_updated_at
+                incoming_deleted_at = (
+                    BaseRepository.parse_datetime(merged_item.get("deleted_at"))
+                    or incoming_updated_at
+                )
                 merged_item["deleted_at"] = incoming_deleted_at
             else:
                 incoming_deleted_at = BaseRepository.parse_datetime(merged_item.get("deleted_at"))
@@ -449,7 +404,6 @@ class SyncRepository(BaseRepository):
                             applied_counts[table_name] += 1
                     else:
                         if operation == "DELETE":
-                            # Bản ghi cần xóa chưa từng tồn tại trên Server -> coi như đã xử lý xong
                             skipped_counts[table_name] += 1
                         else:
                             new_obj = model_cls()
@@ -500,9 +454,6 @@ class SyncRepository(BaseRepository):
         """
         Xử lý đẩy dữ liệu (Upsert + Soft Delete) cho 6 bảng theo thứ tự cha -> con.
         Chiến lược xung đột: Last-Write-Wins (LWW) dựa trên updated_at.
-        Hỗ trợ đồng thời 2 định dạng:
-        1. Định dạng Outbox List từ Android SyncManager: {"device_id": ..., "changes": [{"uuid", "table_name", "operation", "payload", "updated_at"}]}
-        2. Định dạng Object gom theo bảng: {"students": [...], "subjects": [...]} (hoặc {"changes": {"students": [...]}})
         """
         if not isinstance(payload, dict):
             raise ValueError("Body JSON phải là một object.")
@@ -513,35 +464,21 @@ class SyncRepository(BaseRepository):
         changes_root = payload.get("changes") if isinstance(payload.get("changes"), dict) else payload
 
         allowed_tables = {name for name, _ in SYNC_TABLES}
-
         unknown_tables = set(changes_root) - allowed_tables
-
         if unknown_tables:
-            raise ValueError(
-                f"Bảng đồng bộ không hợp lệ: {sorted(unknown_tables)}"
-            )
+            raise ValueError(f"Bảng đồng bộ không hợp lệ: {sorted(unknown_tables)}")
 
         authorization_changes = []
-
         for table_name, _ in SYNC_TABLES:
             records = changes_root.get(table_name, [])
-
             if records is None:
                 continue
-
             if not isinstance(records, list):
-                raise ValueError(
-                    f"Trường '{table_name}' phải là danh sách."
-                )
-
+                raise ValueError(f"Trường '{table_name}' phải là danh sách.")
             for item in records:
-                authorization_changes.append(
-                    (table_name, item)
-                )
+                authorization_changes.append((table_name, item))
 
-        SyncRepository._authorize_push_changes(
-            authorization_changes
-        )
+        SyncRepository._authorize_push_changes(authorization_changes)
 
         applied_counts = {t: 0 for t, _ in SYNC_TABLES}
         skipped_counts = {t: 0 for t, _ in SYNC_TABLES}
@@ -567,11 +504,6 @@ class SyncRepository(BaseRepository):
                 existing = SyncRepository._find_existing(table_name, model_cls, item)
 
                 if existing is not None:
-                    # Nếu client đẩy lên một thực thể mới (khác UUID) cho cùng khóa tự nhiên -> cho phép khởi tạo lại
-                    is_new_uuid_entity = bool(
-                        item.get("uuid") and item.get("uuid") != existing.uuid
-                    )
-                    # Last-Write-Wins (LWW): nếu cùng thực thể mà client gửi updated_at cũ hơn trên server -> bỏ qua
                     if (
                         incoming_updated_at is not None
                         and existing.updated_at is not None
@@ -587,7 +519,6 @@ class SyncRepository(BaseRepository):
                         and existing.updated_at is not None
                         and incoming_updated_at == existing.updated_at
                     ):
-                        # Tránh trigger bump_sync_metadata hiểu nhầm NEW.updated_at = OLD.updated_at rồi ghi đè thành CURRENT_TIMESTAMP
                         incoming_updated_at = incoming_updated_at + timedelta(microseconds=1)
 
                     SyncRepository._apply_fields(
@@ -706,7 +637,6 @@ class SyncRepository(BaseRepository):
             if not student_id:
                 raise ValueError("Bảng 'students' yêu cầu bắt buộc: student_id.")
             obj.student_id = str(student_id)
-            
 
             raw_photo_data = SyncRepository._extract_raw_photo_base64(item)
 
@@ -714,13 +644,11 @@ class SyncRepository(BaseRepository):
                 "full_name",
                 "email",
                 "phone",
-                "photo_path",
                 "face_embedding",
             ):
                 if field in item:
                     setattr(obj, field, item[field])
 
-            # Chỉ cập nhật photo_path trực tiếp khi không có photo_base64 và không phải data URI rác
             if (
                 not raw_photo_data
                 and "photo_path" in item
@@ -732,53 +660,9 @@ class SyncRepository(BaseRepository):
                 obj.checkin_password = _format_checkin_password_on_push(item["checkin_password"])
 
             if "face_embedding" in item:
-                obj.face_embedding = _validate_embedding(
-                    item["face_embedding"]
-                )
+                obj.face_embedding = _validate_embedding(item["face_embedding"])
 
-            if "checkin_password" in item:
-                password_hash = item["checkin_password"]
-
-                if password_hash is not None:
-                    if (
-                        not isinstance(password_hash, str)
-                        or not password_hash.startswith(
-                            ("pbkdf2_sha256$", "$checkin$")
-                        )
-                    ):
-                        raise ValueError(
-                            "checkin_password phải là hash hợp lệ."
-                        )
-
-                obj.checkin_password = password_hash
-
-            # Task 17 & Bug Sync Avatar: Lưu ảnh thật vào server và tự động sinh vector 512
-            raw_photo_data = item.get("photo_base64") or item.get("image_base64") or item.get("avatar_base64")
-            if not raw_photo_data and item.get("photo_path") and str(item.get("photo_path")).startswith("data:image"):
-                raw_photo_data = item["photo_path"].split(",", 1)[-1]
-
-            if raw_photo_data:
-                try:
-                    from app.services.student_photo_service import StudentPhotoService
-                    # 1. Lưu file ảnh avatar chuẩn hóa vào server và cập nhật photo_path
-                    saved_filename = StudentPhotoService.save_photo_from_base64(raw_photo_data)
-                    obj.photo_path = saved_filename
-
-                    # 2. Đọc ảnh đã lưu để sinh vector 512
-                    photo_bytes = StudentPhotoService.read_photo(saved_filename)
-                    from app.services.face_service_client import get_face_service_client
-                    client = get_face_service_client()
-                    vec_512 = client.extract_embedding(photo_bytes)
-                    if vec_512 and len(vec_512) == 512:
-                        obj.face_embedding_512 = vec_512
-                except Exception:
-                    # Tiêu chí: "Không ghi đè vector 512 sai"
-                    # Nếu ảnh lỗi hoặc trích xuất thất bại, bỏ qua không ghi đè vector 512 rác
-                    pass
-            # Bảo mật: Không cho phép client trực tiếp gửi vector 512 lên ghi đè (chỉ server tự sinh từ ảnh)
-            # Task 16 & 17: Bảo mật nguồn vector tin cậy
             # Tuyệt đối KHÔNG tin face_embedding_512, face_embedding_512_model hay photo_sha256 từ client.
-            # Chỉ xử lý qua luồng ảnh offline + chống trùng chung + FaceServiceClient (MBF).
             if raw_photo_data:
                 SyncRepository._process_student_offline_photo(obj, raw_photo_data)
 
@@ -814,28 +698,7 @@ class SyncRepository(BaseRepository):
                 if field in item:
                     setattr(obj, field, item[field])
 
-
-    
     @staticmethod
-    def _to_safe_dict(row):
-        data = row.to_dict()
-
-        for field in (
-            "password",
-            "reset_token",
-            "expire_at",
-            "checkin_password",
-            "face_embedding",
-        ):
-            if isinstance(row, Student) and field in (
-                "checkin_password",
-                "face_embedding",
-            ):
-                continue
-
-            data.pop(field, None)
-        is_student = (
-            getattr(row, "__tablename__", None) == "students"
     def _extract_raw_photo_base64(item: dict):
         raw = item.get("photo_base64") or item.get("image_base64") or item.get("avatar_base64")
         if not raw and item.get("photo_path") and str(item.get("photo_path")).startswith("data:image"):
@@ -866,13 +729,12 @@ class SyncRepository(BaseRepository):
     ):
         """
         Chống trùng khuôn mặt theo CÙNG model (mbf vs mbf; không so sánh chéo với r50).
-        Tái sử dụng ngưỡng và ngoại lệ DuplicateFaceError (FACE_ALREADY_REGISTERED) của TV3.
         """
+        from app.repositories.student_repository import StudentRepository
         from app.services.student_registration_service import (
             DuplicateFaceError,
             StudentRegistrationService,
         )
-        from app.repositories.student_repository import StudentRepository
 
         threshold = StudentRegistrationService.face_duplicate_threshold()
         validated_vec = StudentRepository.validate_embedding(embedding_512, 512)
@@ -899,14 +761,14 @@ class SyncRepository(BaseRepository):
     @staticmethod
     def _process_student_offline_photo(obj, raw_photo_data: str):
         """
-        Luồng xử lý ảnh offline khi Sync Push (Task 17):
+        Luồng xử lý ảnh offline khi Sync Push:
         1. Giải mã & chuẩn hóa ảnh (JPEG <= 256KB, max 1024px) qua StudentPhotoService.
-        2. Tính SHA-256 & kiểm tra chống trùng ảnh chung (DuplicatePhotoError -> chặn ngay).
-        3. Bỏ qua trích xuất lại nếu ảnh giống hệt ảnh hiện có và đã có vector MBF (idempotent retry).
+        2. Tính SHA-256 & kiểm tra chống trùng ảnh chung (DuplicatePhotoError).
+        3. Bỏ qua trích xuất lại nếu ảnh giống hệt ảnh hiện có và đã có vector MBF.
         4. Gọi FaceServiceClient(model='mbf', include_192=True), validate model trả về == 'mbf'.
-        5. Chống trùng khuôn mặt cùng model MBF (DuplicateFaceError -> chặn ngay, không lưu ảnh).
+        5. Chống trùng khuôn mặt cùng model MBF (DuplicateFaceError).
         6. Lưu ảnh thật + photo_sha256 + face_embedding_512 (MBF) + face_embedding_512_model='mbf' + 192.
-        7. Nếu ảnh hỏng hoặc Face Service lỗi -> KHÔNG ghi đè vector 512 / model cũ (bảo toàn r50/mbf cũ).
+        7. Nếu ảnh hỏng hoặc Face Service lỗi -> KHÔNG ghi đè vector 512 / model cũ.
         """
         from app.services.face_service_client import (
             DEFAULT_FACE_MODEL,
@@ -919,7 +781,6 @@ class SyncRepository(BaseRepository):
         )
         from app.services.student_registration_service import FaceAlreadyRegisteredError
 
-        # 1. Giải mã Base64 & chuẩn hóa avatar
         try:
             compact_b64 = "".join(raw_photo_data.split())
             decoded_bytes = base64.b64decode(compact_b64, validate=True)
@@ -935,10 +796,8 @@ class SyncRepository(BaseRepository):
         digest = StudentPhotoService.compute_sha256(normalized_bytes)
         student_id = getattr(obj, "student_id", None)
 
-        # 2. Chống trùng ảnh SHA-256 dùng chung (không nuốt lỗi trùng!)
         SyncRepository._ensure_photo_not_duplicate(digest, exclude_student_id=student_id)
 
-        # 3. Kiểm tra retry/idempotency: cùng ảnh đã lưu + đã có MBF 512 thì không cần xử lý lại
         same_photo_saved = bool(
             getattr(obj, "photo_sha256", None) == digest and getattr(obj, "photo_path", None)
         )
@@ -949,7 +808,6 @@ class SyncRepository(BaseRepository):
         if same_photo_saved and already_has_mbf:
             return
 
-        # 4. Gọi FaceServiceClient trích xuất MBF 512 + 192
         extracted = None
         try:
             client = get_face_service_client()
@@ -961,7 +819,6 @@ class SyncRepository(BaseRepository):
                     include_192=True,
                 )
         except FaceServiceError as exc:
-            # Không ghi đè vector 512 & model cũ khi Face Service lỗi / không có mặt / trả sai model
             log.warning(
                 "Sync Push giữ nguyên vector 512/model cũ cho sinh viên %s do Face Service lỗi: %s",
                 student_id,
@@ -969,7 +826,6 @@ class SyncRepository(BaseRepository):
             )
             extracted = None
 
-        # 5. Nếu trích xuất MBF thành công -> kiểm tra chống trùng khuôn mặt cùng model MBF trước khi lưu
         if extracted is not None:
             vec_512 = extracted.get("embedding")
             returned_model = extracted.get("model")
@@ -980,7 +836,6 @@ class SyncRepository(BaseRepository):
                 and isinstance(vec_512, list)
                 and len(vec_512) == 512
             ):
-                # Không nuốt FaceAlreadyRegisteredError (DuplicateFaceError)
                 SyncRepository._ensure_face_not_duplicate_same_model(
                     vec_512,
                     returned_model,
@@ -997,8 +852,6 @@ class SyncRepository(BaseRepository):
                     obj.face_embedding = vec_192
                 return
 
-        # 6. Fallback an toàn khi Face Service chưa sẵn sàng / ảnh không trích xuất được mặt:
-        # Vẫn lưu avatar chuẩn hóa (không trùng SHA-256) nhưng tuyệt đối KHÔNG ghi đè vector 512 & model cũ
         if not same_photo_saved:
             try:
                 obj.photo_path = StudentPhotoService.save_photo_from_bytes(normalized_bytes)
@@ -1023,7 +876,6 @@ class SyncRepository(BaseRepository):
         )
 
         if is_student:
-            # Bảng students: giữ face_embedding (192) và checkin_password (chỉ dạng hash)
             pwd = data.get("checkin_password")
             if pwd and isinstance(pwd, str) and (
                 pwd.startswith("pbkdf2_sha256$") or pwd.startswith("$checkin$") or pwd.startswith("pbkdf2:")
@@ -1032,18 +884,14 @@ class SyncRepository(BaseRepository):
             else:
                 data.pop("checkin_password", None)
 
-            # Task 17 & 18: Không trả face_embedding_512 về cho Android để tối ưu băng thông
-            data.pop("face_embedding_512", None)
-            # Task 16, 17 & 18: Không trả face_embedding_512 & face_embedding_512_model về cho Android
-            # (giữ nguyên contract pull cũ cho đến khi TV7 chốt contract Android MBF mới)
             data.pop("face_embedding_512", None)
             data.pop("face_embedding_512_model", None)
 
-            # Đồng bộ avatar về cho Android: photo_base64 và photo_sha256
             photo_path = getattr(row, "photo_path", None)
             if photo_path:
                 try:
                     from app.services.student_photo_service import StudentPhotoService
+
                     photo_b64 = StudentPhotoService.read_photo_as_base64(photo_path)
                     photo_raw = base64.b64decode(photo_b64)
                     data["photo_base64"] = photo_b64
@@ -1055,7 +903,6 @@ class SyncRepository(BaseRepository):
                 data["photo_base64"] = None
                 data["photo_sha256"] = None
 
-            # Các trường nhạy cảm khác vẫn pop
             for field in ("password", "reset_token", "expire_at"):
                 data.pop(field, None)
         else:
@@ -1071,4 +918,3 @@ class SyncRepository(BaseRepository):
                 data.pop(field, None)
 
         return data
-
