@@ -1,4 +1,4 @@
-﻿from datetime import date
+from datetime import date
 import re
 
 from app import db

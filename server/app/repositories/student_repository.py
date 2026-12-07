@@ -1,4 +1,4 @@
-﻿from app import db
+from app import db
 from app.models import Student, Enrollment, Subject
 from app.repositories.base_repository import BaseRepository
 import sqlalchemy as sa

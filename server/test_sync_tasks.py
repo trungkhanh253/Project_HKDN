@@ -1,4 +1,4 @@
-﻿"""
+"""
 Script kiểm thử logic độc lập cho Task 16, 17, 18 (Module Đồng bộ).
 Chạy trực tiếp bằng lệnh: python test_sync_tasks.py
 """

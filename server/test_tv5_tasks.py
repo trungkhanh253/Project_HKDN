@@ -1,4 +1,4 @@
-﻿"""
+"""
 Script kiểm tra toàn diện 3 nhiệm vụ TV5 do Nhóm trưởng giao:
 1. API Sinh viên: POST, PUT, DELETE (xóa mềm), GET chi tiết, kèm tự động ghi danh môn học.
 2. API Điểm danh: POST /attendance (kiểm tra ghi danh, chống trùng uuid, phân quyền giảng viên), GET /attendance.

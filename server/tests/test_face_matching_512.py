@@ -1,4 +1,4 @@
-﻿"""
+"""
 Bộ kiểm thử tự động cho TV4 - Module xác thực & nhận diện khuôn mặt 512 chiều (Tasks 10, 11, 12).
 
 Kiểm tra toàn diện:

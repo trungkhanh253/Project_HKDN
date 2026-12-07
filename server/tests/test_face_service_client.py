@@ -1,4 +1,4 @@
-﻿import math
+import math
 import unittest
 try:
     import pytest

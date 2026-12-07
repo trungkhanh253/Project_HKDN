@@ -1,4 +1,4 @@
-﻿"""
+"""
 Script kiểm thử độc lập cho Task 4, 5, 6 (TV2 - FaceServiceClient MBF/R50).
 Chạy trực tiếp bằng lệnh: python test_face_service.py
 """

@@ -1,4 +1,4 @@
-﻿"""
+"""
 Module xác thực và nhận diện khuôn mặt 512 chiều (TV4 - Matching Service).
 
 Đồng bộ 100% công thức toán học (Cosine Similarity, L2-Normalization) và ngưỡng

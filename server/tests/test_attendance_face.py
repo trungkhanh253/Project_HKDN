@@ -1,4 +1,4 @@
-﻿"""
+"""
 test_attendance_face.py – Kiểm thử API điểm danh bằng hình ảnh khuôn mặt
 Nhiệm vụ TV5 (Nguyễn Minh Tuyên) - Task 13, 14, 15
 

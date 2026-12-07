@@ -1,4 +1,4 @@
-﻿import uuid
+import uuid
 import io
 import base64
 import hashlib
