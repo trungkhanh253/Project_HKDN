@@ -1,10 +1,21 @@
 import base64
+<<<<<<< HEAD
 import hashlib
+=======
+import binascii
+import hashlib
+import logging
+>>>>>>> origin/dtk
 from datetime import timedelta
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError, DataError
 from app import db
 import math
+<<<<<<< HEAD
+=======
+
+log = logging.getLogger(__name__)
+>>>>>>> origin/dtk
 from app.models import (
     Admin,
     Subject,
@@ -701,16 +712,37 @@ class SyncRepository(BaseRepository):
             if not student_id:
                 raise ValueError("Bảng 'students' yêu cầu bắt buộc: student_id.")
             obj.student_id = str(student_id)
+<<<<<<< HEAD
             
+=======
+
+            raw_photo_data = SyncRepository._extract_raw_photo_base64(item)
+
+>>>>>>> origin/dtk
             for field in (
                 "full_name",
                 "email",
                 "phone",
+<<<<<<< HEAD
                 "photo_path",
+=======
+>>>>>>> origin/dtk
                 "face_embedding",
             ):
                 if field in item:
                     setattr(obj, field, item[field])
+<<<<<<< HEAD
+=======
+
+            # Chỉ cập nhật photo_path trực tiếp khi không có photo_base64 và không phải data URI rác
+            if (
+                not raw_photo_data
+                and "photo_path" in item
+                and not (item["photo_path"] and str(item["photo_path"]).startswith("data:image"))
+            ):
+                obj.photo_path = item["photo_path"]
+
+>>>>>>> origin/dtk
             if "checkin_password" in item:
                 obj.checkin_password = _format_checkin_password_on_push(item["checkin_password"])
 
@@ -735,6 +767,7 @@ class SyncRepository(BaseRepository):
 
                 obj.checkin_password = password_hash
 
+<<<<<<< HEAD
             # Task 17 & Bug Sync Avatar: Lưu ảnh thật vào server và tự động sinh vector 512
             raw_photo_data = item.get("photo_base64") or item.get("image_base64") or item.get("avatar_base64")
             if not raw_photo_data and item.get("photo_path") and str(item.get("photo_path")).startswith("data:image"):
@@ -759,6 +792,13 @@ class SyncRepository(BaseRepository):
                     # Nếu ảnh lỗi hoặc trích xuất thất bại, bỏ qua không ghi đè vector 512 rác
                     pass
             # Bảo mật: Không cho phép client trực tiếp gửi vector 512 lên ghi đè (chỉ server tự sinh từ ảnh)
+=======
+            # Task 16 & 17: Bảo mật nguồn vector tin cậy
+            # Tuyệt đối KHÔNG tin face_embedding_512, face_embedding_512_model hay photo_sha256 từ client.
+            # Chỉ xử lý qua luồng ảnh offline + chống trùng chung + FaceServiceClient (MBF).
+            if raw_photo_data:
+                SyncRepository._process_student_offline_photo(obj, raw_photo_data)
+>>>>>>> origin/dtk
 
         elif table_name == "enrollments":
             student_id = item.get("student_id") or getattr(obj, "student_id", None)
@@ -795,6 +835,7 @@ class SyncRepository(BaseRepository):
 
     
     @staticmethod
+<<<<<<< HEAD
     def _to_safe_dict(row):
         data = row.to_dict()
 
@@ -814,6 +855,191 @@ class SyncRepository(BaseRepository):
             data.pop(field, None)
         is_student = (
             getattr(row, "__tablename__", None) == "students"
+=======
+    def _extract_raw_photo_base64(item: dict):
+        raw = item.get("photo_base64") or item.get("image_base64") or item.get("avatar_base64")
+        if not raw and item.get("photo_path") and str(item.get("photo_path")).startswith("data:image"):
+            raw = str(item["photo_path"])
+        if not isinstance(raw, str):
+            return None
+        text = raw.strip()
+        if not text:
+            return None
+        if text.startswith("data:image") and "," in text:
+            text = text.split(",", 1)[-1].strip()
+        return text or None
+
+    @staticmethod
+    def _ensure_photo_not_duplicate(digest: str, exclude_student_id: str = None):
+        from app.services.student_registration_service import StudentRegistrationService
+
+        StudentRegistrationService._ensure_photo_not_duplicate(
+            digest,
+            exclude_student_id=exclude_student_id,
+        )
+
+    @staticmethod
+    def _ensure_face_not_duplicate_same_model(
+        embedding_512,
+        model_name: str,
+        exclude_student_id: str = None,
+    ):
+        """
+        Chống trùng khuôn mặt theo CÙNG model (mbf vs mbf; không so sánh chéo với r50).
+        Tái sử dụng ngưỡng và ngoại lệ DuplicateFaceError (FACE_ALREADY_REGISTERED) của TV3.
+        """
+        from app.services.student_registration_service import (
+            DuplicateFaceError,
+            StudentRegistrationService,
+        )
+        from app.repositories.student_repository import StudentRepository
+
+        threshold = StudentRegistrationService.face_duplicate_threshold()
+        validated_vec = StudentRepository.validate_embedding(embedding_512, 512)
+        if validated_vec is None:
+            return
+
+        distance_col = Student.face_embedding_512.cosine_distance(validated_vec).label("distance")
+        query = db.session.query(Student, distance_col).filter(
+            Student.deleted_at.is_(None),
+            Student.face_embedding_512.isnot(None),
+            Student.face_embedding_512_model == model_name,
+        )
+        if exclude_student_id:
+            query = query.filter(Student.student_id != exclude_student_id)
+
+        result = query.order_by(distance_col.asc()).first()
+        if result is None or result.distance is None:
+            return
+
+        similarity = 1.0 - float(result.distance)
+        if similarity >= threshold:
+            raise DuplicateFaceError(student_id=result.Student.student_id)
+
+    @staticmethod
+    def _process_student_offline_photo(obj, raw_photo_data: str):
+        """
+        Luồng xử lý ảnh offline khi Sync Push (Task 17):
+        1. Giải mã & chuẩn hóa ảnh (JPEG <= 256KB, max 1024px) qua StudentPhotoService.
+        2. Tính SHA-256 & kiểm tra chống trùng ảnh chung (DuplicatePhotoError -> chặn ngay).
+        3. Bỏ qua trích xuất lại nếu ảnh giống hệt ảnh hiện có và đã có vector MBF (idempotent retry).
+        4. Gọi FaceServiceClient(model='mbf', include_192=True), validate model trả về == 'mbf'.
+        5. Chống trùng khuôn mặt cùng model MBF (DuplicateFaceError -> chặn ngay, không lưu ảnh).
+        6. Lưu ảnh thật + photo_sha256 + face_embedding_512 (MBF) + face_embedding_512_model='mbf' + 192.
+        7. Nếu ảnh hỏng hoặc Face Service lỗi -> KHÔNG ghi đè vector 512 / model cũ (bảo toàn r50/mbf cũ).
+        """
+        from app.services.face_service_client import (
+            DEFAULT_FACE_MODEL,
+            FaceServiceError,
+            get_face_service_client,
+        )
+        from app.services.student_photo_service import (
+            PhotoValidationError,
+            StudentPhotoService,
+        )
+        from app.services.student_registration_service import FaceAlreadyRegisteredError
+
+        # 1. Giải mã Base64 & chuẩn hóa avatar
+        try:
+            compact_b64 = "".join(raw_photo_data.split())
+            decoded_bytes = base64.b64decode(compact_b64, validate=True)
+            normalized_bytes = StudentPhotoService.normalize_avatar(decoded_bytes)
+        except (binascii.Error, ValueError, PhotoValidationError) as exc:
+            log.warning(
+                "Sync Push bỏ qua ảnh không hợp lệ cho sinh viên %s: %s",
+                getattr(obj, "student_id", None),
+                exc,
+            )
+            return
+
+        digest = StudentPhotoService.compute_sha256(normalized_bytes)
+        student_id = getattr(obj, "student_id", None)
+
+        # 2. Chống trùng ảnh SHA-256 dùng chung (không nuốt lỗi trùng!)
+        SyncRepository._ensure_photo_not_duplicate(digest, exclude_student_id=student_id)
+
+        # 3. Kiểm tra retry/idempotency: cùng ảnh đã lưu + đã có MBF 512 thì không cần xử lý lại
+        same_photo_saved = bool(
+            getattr(obj, "photo_sha256", None) == digest and getattr(obj, "photo_path", None)
+        )
+        already_has_mbf = bool(
+            getattr(obj, "face_embedding_512", None) is not None
+            and getattr(obj, "face_embedding_512_model", None) == DEFAULT_FACE_MODEL
+        )
+        if same_photo_saved and already_has_mbf:
+            return
+
+        # 4. Gọi FaceServiceClient trích xuất MBF 512 + 192
+        extracted = None
+        try:
+            client = get_face_service_client()
+            if not getattr(client, "mock", False):
+                extracted = client.extract_embeddings(
+                    normalized_bytes,
+                    filename=f"{student_id or 'student'}.jpg",
+                    model=DEFAULT_FACE_MODEL,
+                    include_192=True,
+                )
+        except FaceServiceError as exc:
+            # Không ghi đè vector 512 & model cũ khi Face Service lỗi / không có mặt / trả sai model
+            log.warning(
+                "Sync Push giữ nguyên vector 512/model cũ cho sinh viên %s do Face Service lỗi: %s",
+                student_id,
+                exc,
+            )
+            extracted = None
+
+        # 5. Nếu trích xuất MBF thành công -> kiểm tra chống trùng khuôn mặt cùng model MBF trước khi lưu
+        if extracted is not None:
+            vec_512 = extracted.get("embedding")
+            returned_model = extracted.get("model")
+            vec_192 = extracted.get("embedding_192")
+
+            if (
+                returned_model == DEFAULT_FACE_MODEL
+                and isinstance(vec_512, list)
+                and len(vec_512) == 512
+            ):
+                # Không nuốt FaceAlreadyRegisteredError (DuplicateFaceError)
+                SyncRepository._ensure_face_not_duplicate_same_model(
+                    vec_512,
+                    returned_model,
+                    exclude_student_id=student_id,
+                )
+
+                if not same_photo_saved:
+                    obj.photo_path = StudentPhotoService.save_photo_from_bytes(normalized_bytes)
+                    obj.photo_sha256 = digest
+
+                obj.face_embedding_512 = vec_512
+                obj.face_embedding_512_model = returned_model
+                if isinstance(vec_192, list) and len(vec_192) == 192:
+                    obj.face_embedding = vec_192
+                return
+
+        # 6. Fallback an toàn khi Face Service chưa sẵn sàng / ảnh không trích xuất được mặt:
+        # Vẫn lưu avatar chuẩn hóa (không trùng SHA-256) nhưng tuyệt đối KHÔNG ghi đè vector 512 & model cũ
+        if not same_photo_saved:
+            try:
+                obj.photo_path = StudentPhotoService.save_photo_from_bytes(normalized_bytes)
+                obj.photo_sha256 = digest
+            except FaceAlreadyRegisteredError:
+                raise
+            except Exception as exc:
+                log.warning(
+                    "Sync Push không thể lưu file avatar cho sinh viên %s: %s",
+                    student_id,
+                    exc,
+                )
+
+    @staticmethod
+    def _to_safe_dict(row):
+        data = row.to_dict()
+
+        is_student = (
+            isinstance(row, Student)
+            or getattr(row, "__tablename__", None) == "students"
+>>>>>>> origin/dtk
             or row.__class__.__name__ == "Student"
         )
 
@@ -827,8 +1053,15 @@ class SyncRepository(BaseRepository):
             else:
                 data.pop("checkin_password", None)
 
+<<<<<<< HEAD
             # Task 17 & 18: Không trả face_embedding_512 về cho Android để tối ưu băng thông
             data.pop("face_embedding_512", None)
+=======
+            # Task 16, 17 & 18: Không trả face_embedding_512 & face_embedding_512_model về cho Android
+            # (giữ nguyên contract pull cũ cho đến khi TV7 chốt contract Android MBF mới)
+            data.pop("face_embedding_512", None)
+            data.pop("face_embedding_512_model", None)
+>>>>>>> origin/dtk
 
             # Đồng bộ avatar về cho Android: photo_base64 và photo_sha256
             photo_path = getattr(row, "photo_path", None)
@@ -857,6 +1090,10 @@ class SyncRepository(BaseRepository):
                 "checkin_password",
                 "face_embedding",
                 "face_embedding_512",
+<<<<<<< HEAD
+=======
+                "face_embedding_512_model",
+>>>>>>> origin/dtk
             ):
                 data.pop(field, None)
 

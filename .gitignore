@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 ﻿.env
 *.env
 !*.env.example
@@ -6,3 +7,36 @@ Face-service/models/
 __pycache__/
 *.pyc
 .pytest_cache/
+=======
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+env/
+.env
+
+# Docker & IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Android & Build artifacts
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aar
+
+# OS generated
+.DS_Store
+Thumbs.db
+
+# Database backup files
+*.dump
+
+# Student uploaded photos
+/server/uploads/
+>>>>>>> origin/dtk

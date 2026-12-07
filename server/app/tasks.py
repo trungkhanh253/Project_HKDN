@@ -8,6 +8,10 @@ from app import create_app, db
 from app.models import Admin, Subject, Student, Enrollment, CheckinHistory, EmailRecipient
 from app.repositories.base_repository import BaseRepository
 from app.auth import hash_password_sha256
+<<<<<<< HEAD
+=======
+from app.validators import validate_student_fields
+>>>>>>> origin/dtk
 
 
 def process_csv_import(csv_content: str, import_type: str = None, default_subject_id: str = None) -> dict:
@@ -91,6 +95,20 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
                         errors.append(f"Dòng {line_num}: Thiếu student_id hoặc full_name.")
                         continue
 
+<<<<<<< HEAD
+=======
+                    validation_err = validate_student_fields(
+                        full_name=full_name,
+                        phone=row.get("phone") or None,
+                        email=row.get("email") or None,
+                        require_full_name=True,
+                    )
+                    if validation_err:
+                        skipped += 1
+                        errors.append(f"Dòng {line_num}: {validation_err}")
+                        continue
+
+>>>>>>> origin/dtk
                     if student_id in seen_keys:
                         skipped += 1
                         errors.append(f"Dòng {line_num}: Trùng mã sinh viên '{student_id}' ngay trong file CSV.")
