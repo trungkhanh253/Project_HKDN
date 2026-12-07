@@ -1,20 +1,16 @@
-<<<<<<< HEAD
-# API CONTRACT: FACE SERVICE (NHÓM 1 <-> NHÓM 3)
+﻿# API CONTRACT: FACE SERVICE (NHÓM 1 <-> NHÓM 3)
 *Phụ trách: Đỗ Thị Thanh Thủy (Thành viên 2 - Face Service)*
 *Bàn giao cho: TV3 (Đăng ký), TV4 (Matching), TV5 (Điểm danh)*
-=======
 # API CONTRACT: FACE SERVICE – MODEL MBF & R50 (NHÓM 1 <-> NHÓM 3)
 
 * **Phụ trách:** Đỗ Thị Thanh Thủy (TV2 – Face Service Client)
 * **Bàn giao cho:** TV1 (Schema/Migration), TV3 (Đăng ký & chống trùng), TV4 (Face Matching), TV5 (API điểm danh), TV6 (Đồng bộ Server), TV8 (Deploy & Docker)
 * **Phiên bản:** v2.0 – Hỗ trợ đa model (`mbf` / `r50`) và vector `512` / `192`
 * **Ngày cập nhật:** 05/12/2026
->>>>>>> origin/dtk
 
 ---
 
 ## 1. Mục tiêu
-<<<<<<< HEAD
 Thống nhất chuẩn giao tiếp giữa Backend Server (Nhóm 1) và Dịch vụ Nhận diện khuôn mặt (Face Service - Nhóm 3) để trích xuất vector đặc trưng 512 chiều phục vụ nhận diện và điểm danh online.
 
 ---
@@ -93,7 +89,6 @@ embedding_512 = client.extract_embedding(image_bytes)
 # 2. TV4 (Matching): So sánh 2 vector 512
 is_same_person = client.is_match(embedding_1, embedding_2, threshold=0.60)
 similarity_score = client.compute_similarity(embedding_1, embedding_2)
-=======
 Thống nhất chuẩn giao tiếp giữa Backend Server (Nhóm 1) và Face Service (Nhóm 3) trong giai đoạn nâng cấp sang model **MBF (`w600k_mbf` – 512 chiều)**, đồng thời giữ tương thích với dữ liệu vector **R50 (`w600k_r50` – 512 chiều)** cũ và **MobileFaceNet (192 chiều)** cho luồng Android offline.
 
 ---
@@ -235,18 +230,14 @@ is_same = client.is_match(res_verify["embedding"], stored_512, threshold=thresho
 
 # 3. Tương thích ngược (nếu caller cũ chỉ cần list 512 float):
 vec_512 = client.extract_embedding(image_bytes, filename="face.jpg", model="mbf")
->>>>>>> origin/dtk
 ```
 
 ---
 
-<<<<<<< HEAD
 ## 5. Lưu ý quan trọng về tương thích
 * **Vector 192 chiều:** Sinh ra từ MobileFaceNet trên app Android (Nhóm 2) dành riêng cho luồng Offline.
 * **Vector 512 chiều:** Sinh ra từ Face Service (Nhóm 3) dành riêng cho luồng Online trên Server.
 * **Tuyệt đối không so sánh trực tiếp vector 192 với vector 512!**
-=======
 ## 6. Ghi chú phối hợp Nhóm 3 & TV8 (Blocker hiện tại cần kiểm tra)
 * Bản `Face-service/app/main.py` hiện có trong repo (commit `db2bce2`) mới chỉ tải `w600k_r50.onnx`, **chưa có tham số query `model=mbf/r50` và chưa trả trường `model` trong `EmbeddingResponse`**.
 * Khi TV8 hoàn thành Task 22 (cập nhật source mới của Nhóm 3 có `model=mbf/r50` và trả `"model": "mbf"|"r50"` trong response), `FaceServiceClient` sẽ chạy khớp 100% ở chế độ strict validation.
->>>>>>> origin/dtk

@@ -1,8 +1,5 @@
-<<<<<<< HEAD
-﻿import os
-=======
+﻿﻿import os
 import os
->>>>>>> origin/dtk
 import redis
 from rq import Queue
 from rq.job import Job
@@ -33,11 +30,8 @@ from app.auth import (
     require_auth,
 )
 from app.repositories.student_repository import StudentRepository
-<<<<<<< HEAD
 from app.repositories.subject_repository import SubjectRepository
-=======
 from app.repositories.subject_repository import SubjectRepository, validate_semester_dates
->>>>>>> origin/dtk
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
@@ -54,10 +48,7 @@ from app.services.face_matching_service import (
     FaceServiceUnavailableError,
     FaceNotDetectedError,
 )
-<<<<<<< HEAD
-=======
 from app.validators import validate_student_fields
->>>>>>> origin/dtk
 
 from app.services.student_registration_service import (
     StudentRegistrationService,
@@ -702,8 +693,6 @@ def create_student():
     student_id = validated["student_id"]
     subject_id = validated.get("subject_id")
 
-<<<<<<< HEAD
-=======
     validation_err = validate_student_fields(
         full_name=validated.get("full_name"),
         phone=validated.get("phone"),
@@ -713,7 +702,6 @@ def create_student():
     if validation_err:
         return error_response("VALIDATION_ERROR", validation_err, 422)
 
->>>>>>> origin/dtk
     # Giang vien phai dang ky sinh vien vao mon minh phu trach
     if admin.role != "SUPER_ADMIN" and not subject_id:
         return error_response(
@@ -930,8 +918,6 @@ def update_student(student_id: str):
                     400
                 )
 
-<<<<<<< HEAD
-=======
             validation_err = validate_student_fields(
                 full_name=data.get("full_name") if "full_name" in data else None,
                 phone=data.get("phone") if "phone" in data else None,
@@ -941,7 +927,6 @@ def update_student(student_id: str):
             if validation_err:
                 return error_response("VALIDATION_ERROR", validation_err, 422)
 
->>>>>>> origin/dtk
             updated = StudentRepository.update_student(
                 student_id,
                 data
@@ -1126,7 +1111,6 @@ def _handle_attendance_record(is_face_mode: bool = False):
         )
 
     # Nếu có điểm danh bằng ảnh, thực hiện xác thực khuôn mặt (Task 13, 14)
-<<<<<<< HEAD
     score = None
     if is_face_checkin:
         try:
@@ -1138,7 +1122,6 @@ def _handle_attendance_record(is_face_mode: bool = False):
                     message,
                     422,
                     details={"score": score, "threshold": 0.40},
-=======
     verify_outcome = None
     if is_face_checkin:
         try:
@@ -1155,7 +1138,6 @@ def _handle_attendance_record(is_face_mode: bool = False):
                         "model": verify_outcome.model,
                         "threshold_provisional": verify_outcome.threshold_provisional,
                     },
->>>>>>> origin/dtk
                 )
         except FaceServiceUnavailableError as exc:
             # Lỗi service bên ngoài -> không lưu điểm danh
@@ -1186,16 +1168,13 @@ def _handle_attendance_record(is_face_mode: bool = False):
         ),
         "checkin": checkin.to_dict(),
     }
-<<<<<<< HEAD
     if score is not None:
         res_data["score"] = round(score, 4)
-=======
     if verify_outcome is not None:
         res_data["score"] = round(float(verify_outcome.score), 4)
         res_data["threshold"] = round(float(verify_outcome.threshold), 4)
         res_data["model"] = verify_outcome.model
         res_data["threshold_provisional"] = verify_outcome.threshold_provisional
->>>>>>> origin/dtk
 
     return jsonify(res_data), status_code
 
@@ -1334,8 +1313,6 @@ def create_subject():
     if not subject_id or not subject_name:
         return error_response("VALIDATION_ERROR", "Trường subject_id và subject_name là bắt buộc.", 422)
 
-<<<<<<< HEAD
-=======
     try:
         norm_start, norm_end = validate_semester_dates(
             data.get("semester_start_date"),
@@ -1351,7 +1328,6 @@ def create_subject():
     data["semester_start_date"] = norm_start
     data["semester_end_date"] = norm_end
 
->>>>>>> origin/dtk
     # Phân quyền: nếu là giảng viên (ADMIN), tự động gán instructor_id là chính mình
     if admin.role != "SUPER_ADMIN":
         data["instructor_id"] = admin.admin_id
@@ -1407,8 +1383,6 @@ def update_subject(subject_id: str):
     if admin.role != "SUPER_ADMIN" and "instructor_id" in data:
         data["instructor_id"] = admin.admin_id
 
-<<<<<<< HEAD
-=======
     start_provided = "semester_start_date" in data
     end_provided = "semester_end_date" in data
     if start_provided or end_provided:
@@ -1428,7 +1402,6 @@ def update_subject(subject_id: str):
         if end_provided:
             data["semester_end_date"] = norm_end
 
->>>>>>> origin/dtk
     updated = SubjectRepository.update(subject_id, data)
     return jsonify(updated.to_dict()), 200
 

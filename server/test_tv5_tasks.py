@@ -1,4 +1,4 @@
-"""
+﻿"""
 Script kiểm tra toàn diện 3 nhiệm vụ TV5 do Nhóm trưởng giao:
 1. API Sinh viên: POST, PUT, DELETE (xóa mềm), GET chi tiết, kèm tự động ghi danh môn học.
 2. API Điểm danh: POST /attendance (kiểm tra ghi danh, chống trùng uuid, phân quyền giảng viên), GET /attendance.
@@ -72,11 +72,8 @@ def run_tests():
         headers=headers_gv,
         json={
             "student_id": stu_test_id,
-<<<<<<< HEAD
             "full_name": "Nguyen Van Test TV5",
-=======
             "full_name": "Nguyen Van Test",
->>>>>>> origin/dtk
             "email": f"{stu_test_id.lower()}@hkdn.edu.vn",
             "phone": "0988776655",
             "subject_id": test_subj_id,
@@ -94,11 +91,8 @@ def run_tests():
     r_put_stu = requests.put(
         f"{API_V1}/students/{stu_test_id}",
         headers=headers_gv,
-<<<<<<< HEAD
         json={"full_name": "Nguyen Van Test TV5 (Đã Cập Nhật)", "phone": "0911223344"},
-=======
         json={"full_name": "Nguyen Van Test Da Cap Nhat", "phone": "0911223344"},
->>>>>>> origin/dtk
         timeout=5,
     )
     assert r_put_stu.status_code == 200 and r_put_stu.json()["student"]["phone"] == "0911223344"

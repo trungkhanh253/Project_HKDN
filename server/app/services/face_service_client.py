@@ -1,5 +1,4 @@
-<<<<<<< HEAD
-import os
+﻿import os
 import json
 import math
 import hashlib
@@ -7,7 +6,6 @@ import uuid
 import mimetypes
 import urllib.request
 import urllib.error
-=======
 import hashlib
 import json
 import math
@@ -35,29 +33,24 @@ MODEL_ALIASES = {
     "arcface_r50": "r50",
     "insightface_512": "r50",
 }
->>>>>>> origin/dtk
 
 
 class FaceServiceError(Exception):
     """Base exception cho Face Service."""
-<<<<<<< HEAD
     pass
 
 
 class FaceServiceUnavailableError(FaceServiceError):
     """Lỗi khi không thể kết nối tới Face Service (sập mạng, connection refused)."""
     pass
-=======
 
 
 class FaceServiceUnavailableError(FaceServiceError):
     """Lỗi khi không thể kết nối tới Face Service (thiếu URL, sập mạng, HTTP 5xx)."""
->>>>>>> origin/dtk
 
 
 class FaceServiceTimeoutError(FaceServiceError):
     """Lỗi khi Face Service xử lý quá thời gian quy định."""
-<<<<<<< HEAD
     pass
 
 
@@ -69,7 +62,6 @@ class InvalidImageFormatError(FaceServiceError):
 class NoFaceDetectedError(FaceServiceError):
     """Không phát hiện khuôn mặt trong ảnh."""
     pass
-=======
 
 
 class FaceServiceAuthError(FaceServiceError):
@@ -90,20 +82,15 @@ class FaceServiceModelMismatchError(FaceServiceError):
 
 class NoFaceDetectedError(FaceServiceError):
     """Không phát hiện khuôn mặt hợp lệ trong ảnh."""
->>>>>>> origin/dtk
 
 
 class MultipleFacesDetectedError(FaceServiceError):
     """Phát hiện nhiều hơn 1 khuôn mặt trong ảnh."""
-<<<<<<< HEAD
     pass
-=======
->>>>>>> origin/dtk
 
 
 class FaceServiceClient:
     """
-<<<<<<< HEAD
     Client kết nối tới Face Service (Nhóm 3) để trích xuất vector khuôn mặt 512 chiều.
     Hỗ trợ chế độ MOCK để các thành viên khác (TV3, TV4, TV5) phát triển song song.
     """
@@ -155,7 +142,6 @@ class FaceServiceClient:
             raise FaceServiceUnavailableError("Cần Face Service thật để sinh hai vector.")
 
         return self._call_remote_service(image_bytes, filename, include_192=True)
-=======
     Client kết nối tới Face Service (Nhóm 3) để trích xuất vector khuôn mặt:
     - Vector 512 chiều theo model chỉ định (`mbf` hoặc `r50`).
     - Vector 192 chiều (MobileFaceNet) khi `include_192=True`.
@@ -502,19 +488,16 @@ class FaceServiceClient:
             raise FaceServiceError(f"Face Service từ chối xử lý ảnh (HTTP 422): {error_msg}")
 
         raise FaceServiceError(f"Face Service trả về mã lỗi HTTP {status_code}: {error_msg}")
->>>>>>> origin/dtk
 
     def _call_remote_service(
         self,
         image_bytes: bytes,
         filename: str,
-<<<<<<< HEAD
         include_192: bool = False
     ):
         url = f"{self.base_url}/v1/embeddings"
         if include_192:
             url += "?include_192=true"
-=======
         *,
         model: str,
         include_192: bool = False,
@@ -533,15 +516,11 @@ class FaceServiceClient:
             query_params["detector"] = detector.strip().lower()
 
         url = f"{self.base_url}{self.embeddings_path}?{urllib.parse.urlencode(query_params)}"
->>>>>>> origin/dtk
 
         content_type = mimetypes.guess_type(filename)[0] or "image/jpeg"
         boundary = f"----WebKitFormBoundary{uuid.uuid4().hex}"
 
-<<<<<<< HEAD
         # Đóng gói multipart/form-data
-=======
->>>>>>> origin/dtk
         body = (
             f"--{boundary}\r\n"
             f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
@@ -564,7 +543,6 @@ class FaceServiceClient:
 
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as response:
-<<<<<<< HEAD
                 status_code = response.status
                 raw_data = response.read().decode("utf-8")
                 data = json.loads(raw_data)
@@ -629,7 +607,6 @@ class FaceServiceClient:
         # Mở rộng digest thành 512 số float
         raw_values = []
         for i in range(self.VECTOR_DIMENSION):
-=======
                 raw_data = response.read().decode("utf-8")
         except urllib.error.HTTPError as e:
             error_body = e.read().decode("utf-8", errors="ignore")
@@ -719,12 +696,10 @@ class FaceServiceClient:
         digest = hashlib.sha256(salt.encode("utf-8") + b":" + image_bytes).digest()
         raw_values = []
         for i in range(dim):
->>>>>>> origin/dtk
             byte_idx = (i * 3) % len(digest)
             val = (digest[byte_idx] - 128) / 128.0 + (i % 7 - 3) * 0.05
             raw_values.append(val)
 
-<<<<<<< HEAD
         # Chuẩn hóa L2 norm (để phục vụ Cosine Similarity)
         norm = math.sqrt(sum(x * x for x in raw_values))
         if norm == 0:
@@ -736,7 +711,6 @@ class FaceServiceClient:
     def compute_similarity(vector_a: list[float], vector_b: list[float]) -> float:
         """
         Tính độ tương đồng Cosine giữa 2 vector 512 chiều.
-=======
         norm = math.sqrt(sum(x * x for x in raw_values)) or 1.0
         return [round(x / norm, 6) for x in raw_values]
 
@@ -772,7 +746,6 @@ class FaceServiceClient:
     def compute_similarity(vector_a: List[float], vector_b: List[float]) -> float:
         """
         Tính độ tương đồng Cosine giữa 2 vector cùng chiều.
->>>>>>> origin/dtk
         :return: Giá trị trong khoảng [-1.0, 1.0], càng gần 1.0 thì càng giống nhau.
         """
         if not vector_a or not vector_b or len(vector_a) != len(vector_b):
@@ -789,7 +762,6 @@ class FaceServiceClient:
         return round(float(similarity), 4)
 
     @classmethod
-<<<<<<< HEAD
     def is_match(cls, vector_a: list[float], vector_b: list[float], threshold: float = None) -> bool:
         """
         Xác thực xem 2 vector có phải của cùng 1 người hay không dựa trên ngưỡng threshold.
@@ -801,7 +773,6 @@ class FaceServiceClient:
 
 # Singleton instance để tái sử dụng
 _default_client = None
-=======
     def is_match(
         cls,
         vector_a: List[float],
@@ -821,7 +792,6 @@ _default_client = None
 
 # Singleton instance để tái sử dụng
 _default_client: Optional[FaceServiceClient] = None
->>>>>>> origin/dtk
 
 
 def get_face_service_client() -> FaceServiceClient:
@@ -829,12 +799,9 @@ def get_face_service_client() -> FaceServiceClient:
     if _default_client is None:
         _default_client = FaceServiceClient()
     return _default_client
-<<<<<<< HEAD
-=======
 
 
 def reset_face_service_client() -> None:
     """Reset singleton (phục vụ unit test khi đổi biến môi trường)."""
     global _default_client
     _default_client = None
->>>>>>> origin/dtk

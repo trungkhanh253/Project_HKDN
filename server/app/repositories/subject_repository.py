@@ -1,16 +1,11 @@
-<<<<<<< HEAD
-=======
-from datetime import date
+﻿from datetime import date
 import re
 
->>>>>>> origin/dtk
 from app import db
 from app.models import Subject, Student, Enrollment
 from app.repositories.base_repository import BaseRepository
 import sqlalchemy as sa
 
-<<<<<<< HEAD
-=======
 
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
 _DMY_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
@@ -123,7 +118,6 @@ def validate_semester_dates(
     return norm_start, norm_end
 
 
->>>>>>> origin/dtk
 class SubjectRepository(BaseRepository):
     @staticmethod
     def get_by_id(subject_id: str, include_deleted: bool = False):
@@ -171,15 +165,12 @@ class SubjectRepository(BaseRepository):
 
     @staticmethod
     def create(subject_data: dict):
-<<<<<<< HEAD
-=======
         norm_start, norm_end = validate_semester_dates(
             subject_data.get("semester_start_date"),
             subject_data.get("semester_end_date"),
             start_provided=True,
             end_provided=True,
         )
->>>>>>> origin/dtk
         subject = Subject(
             subject_id=subject_data['subject_id'],
             subject_name=subject_data['subject_name'],
@@ -188,13 +179,10 @@ class SubjectRepository(BaseRepository):
             instructor_id=subject_data.get('instructor_id'),
             subject_status=subject_data.get('subject_status', 'ACTIVE'),
             created_at=subject_data.get('created_at'),
-<<<<<<< HEAD
             semester_start_date=subject_data.get('semester_start_date'),
             semester_end_date=subject_data.get('semester_end_date'),
-=======
             semester_start_date=norm_start,
             semester_end_date=norm_end,
->>>>>>> origin/dtk
             uuid=subject_data.get('uuid', BaseRepository.generate_uuid()),
             updated_at=BaseRepository.get_current_time()
         )
@@ -207,8 +195,6 @@ class SubjectRepository(BaseRepository):
         subject = SubjectRepository.get_by_id(subject_id)
         if not subject:
             return None
-<<<<<<< HEAD
-=======
 
         start_provided = "semester_start_date" in update_data
         end_provided = "semester_end_date" in update_data
@@ -226,17 +212,13 @@ class SubjectRepository(BaseRepository):
             if end_provided:
                 subject.semester_end_date = norm_end
 
->>>>>>> origin/dtk
         allowed_fields = [
             "subject_name",
             "time_slot",
             "instructor_id",
             "subject_status",
-<<<<<<< HEAD
             "semester_start_date",
             "semester_end_date",
-=======
->>>>>>> origin/dtk
         ]
         for field in allowed_fields:
             if field in update_data and update_data[field] is not None:

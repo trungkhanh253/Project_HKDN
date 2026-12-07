@@ -1,4 +1,4 @@
-"""
+﻿"""
 test_attendance_face.py – Kiểm thử API điểm danh bằng hình ảnh khuôn mặt
 Nhiệm vụ TV5 (Nguyễn Minh Tuyên) - Task 13, 14, 15
 
@@ -152,11 +152,8 @@ def test_face_attendance_success(api_gv, v1, setup_data):
     assert res.get("status") == "created"
     assert res.get("created") is True
     assert res.get("score") == 0.92
-<<<<<<< HEAD
-=======
     assert res.get("threshold") is not None
     assert res.get("model") in ("r50", "mbf")
->>>>>>> origin/dtk
     assert res.get("checkin", {}).get("student_id") == stu_id
     assert res.get("checkin", {}).get("subject_id") == subj_id
 
@@ -182,15 +179,12 @@ def test_face_attendance_not_matching_does_not_save(api_gv, v1, setup_data):
 
     r = api_gv.post(f"{v1}/attendance/face", data=data, files=files, headers=headers, timeout=5)
     assert r.status_code == 422, f"Kỳ vọng 422 nhưng nhận {r.status_code}: {r.text}"
-<<<<<<< HEAD
     assert get_error_code(r.json()) == "FACE_VERIFICATION_FAILED"
-=======
     err_body = r.json()
     assert get_error_code(err_body) == "FACE_VERIFICATION_FAILED"
     details = err_body.get("error", {}).get("details", {})
     assert details.get("threshold") is not None
     assert details.get("model") in ("r50", "mbf")
->>>>>>> origin/dtk
 
     # Kiểm tra database qua API GET /attendance: đảm bảo KHÔNG có bản ghi nào được lưu
     r_check = api_gv.get(f"{v1}/attendance", params={"subject_id": subj_id, "student_id": stu_id})
@@ -387,8 +381,6 @@ def test_manual_attendance_json_backwards_compatible(api_gv, v1, setup_data):
     assert r.status_code == 201
     assert r.json().get("created") is True
     assert r.json().get("checkin", {}).get("student_id") == stu_id
-<<<<<<< HEAD
-=======
 
 
 # ---------------------------------------------------------------------------
@@ -432,4 +424,3 @@ def test_face_attendance_legacy_vector_without_512_returns_422(api_super, api_gv
     assert r_check.status_code == 200
     items = r_check.json().get("items", [])
     assert not any(item.get("uuid") == checkin_uuid for item in items)
->>>>>>> origin/dtk

@@ -1,4 +1,4 @@
-import io
+﻿import io
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -35,10 +35,7 @@ def test_update_photo_database_failure(tmp_path, monkeypatch):
         photo_path=old_photo,
         face_embedding=[0.1] * 192,
         face_embedding_512=[0.1] * 512,
-<<<<<<< HEAD
-=======
         face_embedding_512_model="r50",
->>>>>>> origin/dtk
     )
 
     # Tao anh moi hop le
@@ -67,12 +64,10 @@ def test_update_photo_database_failure(tmp_path, monkeypatch):
             f"{module}.StudentRepository.find_by_photo_sha256",
             return_value=None
         ),
-<<<<<<< HEAD
         patch(
             f"{module}.StudentRepository.find_duplicate_face",
             return_value=None
         ),    
-=======
                 patch(
             f"{module}.StudentRepository.find_duplicate_face",
             return_value=None
@@ -81,18 +76,14 @@ def test_update_photo_database_failure(tmp_path, monkeypatch):
             f"{module}.StudentRepository.has_face_embeddings",
             return_value=False
         ),
->>>>>>> origin/dtk
         patch.object(
             StudentRegistrationService,
             "extract_face_embeddings",
             return_value=(
                 [0.2] * 192,
-<<<<<<< HEAD
                 [0.2] * 512
-=======
                 [0.2] * 512,
                 "mbf",
->>>>>>> origin/dtk
             )
         ),
         patch(
@@ -119,12 +110,9 @@ def test_update_photo_database_failure(tmp_path, monkeypatch):
 
         update_data = mock_update.call_args.args[1]
         new_photo = update_data["photo_path"]
-<<<<<<< HEAD
-=======
         assert update_data["face_embedding_512_model"] == "mbf"
         assert update_data["face_embedding"] == [0.2] * 192
         assert update_data["face_embedding_512"] == [0.2] * 512
->>>>>>> origin/dtk
 
         # Anh moi phai bi xoa
         assert new_photo != old_photo
@@ -140,9 +128,6 @@ def test_update_photo_database_failure(tmp_path, monkeypatch):
     # Du lieu nhan dien cu khong thay doi
     assert student.photo_path == old_photo
     assert student.face_embedding == [0.1] * 192
-<<<<<<< HEAD
     assert student.face_embedding_512 == [0.1] * 512
-=======
     assert student.face_embedding_512 == [0.1] * 512
     assert student.face_embedding_512_model == "r50"
->>>>>>> origin/dtk

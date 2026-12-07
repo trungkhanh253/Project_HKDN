@@ -1,23 +1,17 @@
-services:
+﻿services:
   postgres:
     image: ankane/pgvector:v0.5.0
     container_name: hkdn_postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-<<<<<<< HEAD
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-=======
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kiet2201}
->>>>>>> origin/dtk
       POSTGRES_DB: ${POSTGRES_DB:-attendance_server}
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-<<<<<<< HEAD
       - ./SQL.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
-=======
->>>>>>> origin/dtk
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-attendance_server}"]
       interval: 5s
@@ -38,28 +32,22 @@ services:
     restart: always
 
   face-service:
-<<<<<<< HEAD
     build: ./Face-service
     container_name: face-recognition-service
     env_file: .env
-=======
     build: ./face-service
     container_name: face-recognition-service
->>>>>>> origin/dtk
     environment:
       DETECTOR_BACKEND: ${FACE_SERVICE_DEFAULT_DETECTOR:-retinaface}
       MATCH_THRESHOLD: ${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
       VECTOR_TTL_SECONDS: ${FACE_SERVICE_TTL_SECONDS:-300}
       API_KEY: ${FACE_SERVICE_API_KEY:-}
     volumes:
-<<<<<<< HEAD
       - ./Face-service:/app
       - ./Face-service/models:/srv/models:rw
       - ./Face-service/data:/srv/data
-=======
       - ./face-service/models:/srv/models:rw
       - ./face-service/data:/srv/data
->>>>>>> origin/dtk
     ports:
       - "8001:8000"
     restart: always
@@ -75,13 +63,10 @@ services:
     ports:
       - "5000:5000"
     environment:
-<<<<<<< HEAD
       - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required}
-=======
       - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-kiet2201}@postgres:5432/${POSTGRES_DB:-attendance_server}}
       - TEST_DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-kiet2201}@postgres:5432/attendance_test
       - TEST_BASE_URL=http://localhost:5000
->>>>>>> origin/dtk
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is required}
       - CORS_ORIGINS=${CORS_ORIGINS:-}
@@ -118,13 +103,10 @@ services:
       - ./server:/app
       - ./docs:/docs:ro
     environment:
-<<<<<<< HEAD
       - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required}
-=======
       - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-kiet2201}@postgres:5432/${POSTGRES_DB:-attendance_server}}
       - TEST_DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-kiet2201}@postgres:5432/attendance_test
       - TEST_BASE_URL=http://localhost:5000
->>>>>>> origin/dtk
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is required}
       - SMTP_HOST=${SMTP_HOST:-smtp-relay.brevo.com}

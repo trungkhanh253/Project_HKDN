@@ -1,4 +1,4 @@
-from app import db
+﻿from app import db
 from app.models import Student, Enrollment, Subject
 from app.repositories.base_repository import BaseRepository
 import sqlalchemy as sa
@@ -86,12 +86,9 @@ class StudentRepository(BaseRepository):
     @staticmethod
     def validate_student_embeddings(data: dict):
         """
-<<<<<<< HEAD
         Kiểm tra các vector được truyền vào khi tạo hoặc cập nhật sinh viên.
-=======
         Kiểm tra vector và model identity khi tạo
         hoặc cập nhật sinh viên.
->>>>>>> origin/dtk
         """
         data = data.copy()
 
@@ -108,8 +105,6 @@ class StudentRepository(BaseRepository):
                     data["face_embedding_512"], 512
                 )
             )
-<<<<<<< HEAD
-=======
 
             if data["face_embedding_512"] is None:
                 data["face_embedding_512_model"] = None
@@ -126,7 +121,6 @@ class StudentRepository(BaseRepository):
                 "Không được cập nhật model khi thiếu vector 512D."
             )
 
->>>>>>> origin/dtk
         return data
 
 
@@ -155,13 +149,10 @@ class StudentRepository(BaseRepository):
                     "face_embedding_512",
                     existing.face_embedding_512
                 )
-<<<<<<< HEAD
-=======
                 existing.face_embedding_512_model = data.get(
                     "face_embedding_512_model",
                     existing.face_embedding_512_model
                 )
->>>>>>> origin/dtk
                 existing.photo_sha256 = data.get("photo_sha256", existing.photo_sha256)
                 existing.updated_at = now
                 student = existing
@@ -177,10 +168,7 @@ class StudentRepository(BaseRepository):
                 checkin_password=data.get("checkin_password"),
                 face_embedding=data.get("face_embedding"),
                 face_embedding_512=data.get("face_embedding_512"),
-<<<<<<< HEAD
-=======
                 face_embedding_512_model=data.get("face_embedding_512_model"),
->>>>>>> origin/dtk
                 photo_sha256=data.get("photo_sha256"),
                 uuid=data.get("uuid", BaseRepository.generate_uuid()),
                 updated_at=now,
@@ -220,9 +208,7 @@ class StudentRepository(BaseRepository):
         
         data = StudentRepository.validate_student_embeddings(data)
         now = BaseRepository.get_current_time()
-<<<<<<< HEAD
         for field in ("full_name", "email", "phone", "photo_path", "checkin_password", "face_embedding", "face_embedding_512", "photo_sha256",):
-=======
         for field in (
             "full_name",
             "email",
@@ -234,7 +220,6 @@ class StudentRepository(BaseRepository):
             "face_embedding_512_model",
             "photo_sha256",
         ):
->>>>>>> origin/dtk
             if field in data:
                 setattr(student, field, data[field])
 
@@ -337,7 +322,6 @@ class StudentRepository(BaseRepository):
         return query.first()
 
     @staticmethod
-<<<<<<< HEAD
     def find_duplicate_face(embedding_512, threshold: float, exclude_student_id: str = None):
         """
         Tìm sinh viên giống nhất theo cosine similarity (vector 512).
@@ -365,7 +349,6 @@ class StudentRepository(BaseRepository):
 
         similarity = 1.0 - float(result.distance)   # cosine similarity = 1 - cosine distance
         return result.Student if similarity >= threshold else None
-=======
     def find_duplicate_face(
         embedding_512,
         threshold: float,
@@ -443,4 +426,3 @@ class StudentRepository(BaseRepository):
             )
 
         return query.first() is not None
->>>>>>> origin/dtk

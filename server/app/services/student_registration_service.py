@@ -1,4 +1,4 @@
-import logging
+﻿import logging
 import os
 import re
 
@@ -149,13 +149,10 @@ class StudentRegistrationService:
 
         embeddings = client.extract_embeddings(
             image_bytes,
-<<<<<<< HEAD
             filename=f"student{extension}"
-=======
             filename=f"student{extension}",
             model="mbf",
             include_192=True,
->>>>>>> origin/dtk
         )
 
         embedding_192 = StudentRepository.validate_embedding(
@@ -168,26 +165,20 @@ class StudentRegistrationService:
             512
         )
 
-<<<<<<< HEAD
-=======
         embedding_model = embeddings.get("model")
 
->>>>>>> origin/dtk
         if embedding_192 is None or embedding_512 is None:
             raise StudentRegistrationError(
                 "Face Service không trả về đầy đủ hai vector."
             )
 
-<<<<<<< HEAD
         return embedding_192, embedding_512
-=======
         if embedding_model != "mbf":
             raise StudentRegistrationError(
                 "Face Service không trả về đúng model MBF."
             )
 
         return embedding_192, embedding_512, embedding_model
->>>>>>> origin/dtk
 
     # ---------- Chống trùng ----------
 
@@ -204,7 +195,6 @@ class StudentRegistrationService:
             )
 
     @classmethod
-<<<<<<< HEAD
     def _ensure_face_not_duplicate(cls, embedding_512, exclude_student_id=None):
         dup = StudentRepository.find_duplicate_face(
             embedding_512,
@@ -214,7 +204,6 @@ class StudentRegistrationService:
 
         if dup is not None:
             raise DuplicateFaceError(student_id=dup.student_id)
-=======
     def _ensure_face_not_duplicate(
         cls,
         embedding_512,
@@ -236,7 +225,6 @@ class StudentRegistrationService:
             raise DuplicateFaceError(
                 student_id=dup.student_id
             )
->>>>>>> origin/dtk
 
     @staticmethod
     def _is_sha256_conflict(exc: IntegrityError) -> bool:
@@ -273,13 +261,11 @@ class StudentRegistrationService:
         cls._ensure_photo_not_duplicate(digest)
 
         # 2. Sinh vector rồi kiểm tra trùng khuôn mặt
-<<<<<<< HEAD
         embedding_192, embedding_512 = cls.extract_face_embeddings(
             prepared["image_bytes"],
             prepared["extension"]
         )
         cls._ensure_face_not_duplicate(embedding_512)
-=======
         embedding_192, embedding_512, embedding_model = cls.extract_face_embeddings(
             prepared["image_bytes"],
             prepared["extension"]
@@ -292,7 +278,6 @@ class StudentRegistrationService:
             prepared["image_bytes"],
             prepared["extension"],
         )
->>>>>>> origin/dtk
 
         photo_filename = None
 
@@ -303,10 +288,7 @@ class StudentRegistrationService:
             student_data["photo_sha256"] = digest
             student_data["face_embedding"] = embedding_192
             student_data["face_embedding_512"] = embedding_512
-<<<<<<< HEAD
-=======
             student_data["face_embedding_512_model"] = embedding_model
->>>>>>> origin/dtk
 
             student = StudentRepository.create_student(
                 student_data,
@@ -362,12 +344,10 @@ class StudentRegistrationService:
         cls._ensure_photo_not_duplicate(digest, exclude_student_id=student_id)
 
         # 2. Sinh vector rồi kiểm tra trùng khuôn mặt, loại trừ chính sinh viên này
-<<<<<<< HEAD
         embedding_192, embedding_512 = (
             cls.extract_face_embeddings(image_bytes, extension)
         )
         cls._ensure_face_not_duplicate(embedding_512, exclude_student_id=student_id)
-=======
         embedding_192, embedding_512, embedding_model = (
             cls.extract_face_embeddings(image_bytes, extension)
         )
@@ -383,7 +363,6 @@ class StudentRegistrationService:
             extension,
             exclude_student_id=student_id,
         )
->>>>>>> origin/dtk
 
         new_photo = None
 
@@ -395,10 +374,7 @@ class StudentRegistrationService:
                 "photo_sha256": digest,
                 "face_embedding": embedding_192,
                 "face_embedding_512": embedding_512,
-<<<<<<< HEAD
-=======
                 "face_embedding_512_model": embedding_model,
->>>>>>> origin/dtk
             }
 
             updated = StudentRepository.update_student(
@@ -447,9 +423,7 @@ class StudentRegistrationService:
             except Exception:
                 logging.exception("Failed to delete old student photo")
 
-<<<<<<< HEAD
         return updated
-=======
         return updated
 
     @classmethod
@@ -492,4 +466,3 @@ class StudentRegistrationService:
             model="r50",
             exclude_student_id=exclude_student_id,
         )
->>>>>>> origin/dtk

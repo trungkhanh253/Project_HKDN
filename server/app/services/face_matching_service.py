@@ -1,5 +1,4 @@
-"""
-<<<<<<< HEAD
+﻿"""
 Module xác thực và nhận diện khuôn mặt 512 chiều (TV4 - Matching Service).
 
 Đồng bộ 100% công thức toán học (Cosine Similarity, L2-Normalization) và ngưỡng
@@ -11,7 +10,6 @@ Hỗ trợ cả 2 chế độ:
   kiểm tra phân quyền giảng viên (RBAC) và trạng thái ghi danh (Enrollment).
 
 Bảo mật: Tuyệt đối KHÔNG ghi log mảng vector sinh trắc học hoặc dữ liệu ảnh thô.
-=======
 Module xác thực và nhận diện khuôn mặt 512 chiều đa model MBF / R50 (TV4 - Face Matching).
 
 Quy tắc cốt lõi (Phase C - Tích hợp MBF 512D):
@@ -22,7 +20,6 @@ Quy tắc cốt lõi (Phase C - Tích hợp MBF 512D):
    (`include_192=False`), kiểm tra chặt `response['model'] == student_model`, và áp dụng ngưỡng theo từng model
    (`mbf`: 0.40 tạm thời; `r50`: 0.40).
 5. Bảo mật: Tuyệt đối KHÔNG ghi log mảng vector sinh trắc học hoặc dữ liệu ảnh thô.
->>>>>>> origin/dtk
 """
 from __future__ import annotations
 
@@ -39,8 +36,6 @@ from flask import g, has_app_context, has_request_context, request
 
 from app import db
 from app.models import Enrollment, Student, Subject
-<<<<<<< HEAD
-=======
 from app.services import face_service_client as fsc
 from app.services.face_service_client import (
     FaceServiceError,
@@ -50,12 +45,10 @@ from app.services.face_service_client import (
     MultipleFacesDetectedError,
     NoFaceDetectedError,
 )
->>>>>>> origin/dtk
 
 log = logging.getLogger("face_matching_512")
 
 EMBEDDING_DIM_512 = 512
-<<<<<<< HEAD
 DEFAULT_MATCH_THRESHOLD_512 = 0.40
 DEFAULT_MIN_MARGIN_512 = 0.05
 
@@ -64,7 +57,6 @@ STATUS_MATCHED = "MATCHED"
 STATUS_FACE_MISMATCH = "FACE_MISMATCH"
 STATUS_AMBIGUOUS_MATCH = "AMBIGUOUS_MATCH"
 STATUS_MISSING_VECTOR_512 = "MISSING_VECTOR_512"
-=======
 SUPPORTED_MODELS_512 = ("mbf", "r50")
 DEFAULT_FACE_MODEL_512 = "mbf"
 
@@ -93,7 +85,6 @@ STATUS_AMBIGUOUS_MATCH = "AMBIGUOUS_MATCH"
 STATUS_MISSING_VECTOR_512 = "MISSING_VECTOR_512"
 STATUS_MISSING_MODEL_512 = "MISSING_MODEL_512"
 STATUS_MODEL_MISMATCH = "MODEL_MISMATCH"
->>>>>>> origin/dtk
 STATUS_INVALID_IMAGE_OR_VECTOR = "INVALID_IMAGE_OR_VECTOR"
 STATUS_SUBJECT_NOT_FOUND = "SUBJECT_NOT_FOUND"
 STATUS_STUDENT_NOT_FOUND = "STUDENT_NOT_FOUND"
@@ -109,13 +100,11 @@ class InvalidFaceVectorError(ValueError):
         self.reason_code = reason_code
 
 
-<<<<<<< HEAD
 class FaceServiceUnavailableError(Exception):
     """Lỗi khi không thể kết nối tới Face Service hoặc dịch vụ quá tải / timeout (HTTP 503)."""
 
 
 class FaceNotDetectedError(Exception):
-=======
 class InvalidFaceModelError(ValueError):
     """Ngoại lệ khi tên model không hợp lệ hoặc thiếu định danh model."""
 
@@ -136,7 +125,6 @@ class CrossModelComparisonError(ValueError):
 
 
 class FaceNotDetectedError(FaceServiceError):
->>>>>>> origin/dtk
     """Không phát hiện được khuôn mặt hợp lệ hoặc ảnh đầu vào lỗi (HTTP 422)."""
 
 
@@ -149,39 +137,30 @@ class CandidateScore:
     similarity: float
     distance: float
     matched: bool
-<<<<<<< HEAD
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-=======
     model: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         data: Dict[str, Any] = {
->>>>>>> origin/dtk
             "student_id": self.student_id,
             "full_name": self.full_name,
             "similarity": round(float(self.similarity), 4),
             "distance": round(float(self.distance), 4),
             "matched": bool(self.matched),
         }
-<<<<<<< HEAD
-=======
         if self.model is not None:
             data["model"] = self.model
         return data
->>>>>>> origin/dtk
 
 
 @dataclass(frozen=True)
 class FaceMatchResult:
-<<<<<<< HEAD
     """
     DTO kết quả chuẩn bàn giao cho TV5 (API Điểm danh).
     """
-=======
     """DTO kết quả chuẩn cho xác thực 1:1 và nhận diện 1:N theo model."""
->>>>>>> origin/dtk
 
     status: str
     matched: bool
@@ -193,10 +172,7 @@ class FaceMatchResult:
     threshold: float
     http_status: int
     message: str
-<<<<<<< HEAD
-=======
     model: Optional[str] = None
->>>>>>> origin/dtk
     margin: Optional[float] = None
     candidates: List[CandidateScore] = field(default_factory=list)
 
@@ -208,10 +184,7 @@ class FaceMatchResult:
             "mode": self.mode,
             "subject_id": self.subject_id,
             "student_id": self.student_id,
-<<<<<<< HEAD
-=======
             "model": self.model,
->>>>>>> origin/dtk
             "similarity": round(float(self.similarity), 4) if self.similarity is not None else None,
             "distance": round(float(self.distance), 4) if self.distance is not None else None,
             "threshold": round(float(self.threshold), 4),
@@ -224,7 +197,6 @@ class FaceMatchResult:
         return data
 
 
-<<<<<<< HEAD
 # =====================================================================
 # 1. CẤU HÌNH NGƯỠNG & HÀM TOÁN HỌC (ĐỒNG NHẤT VỚI NHÓM 3 FACE-SERVICE)
 # =====================================================================
@@ -233,7 +205,6 @@ def get_match_threshold_512(override: Optional[float] = None) -> float:
     """
     Lấy ngưỡng Cosine Similarity cho vector 512 chiều.
     Mặc định: 0.40 (theo TASK_4_REPORT.md & app/config.py của Nhóm 3).
-=======
 @dataclass(frozen=True)
 class FaceVerifyOutcome:
     """
@@ -318,15 +289,12 @@ def get_match_threshold_512(
     Lấy ngưỡng Cosine Similarity theo từng model (`mbf` hoặc `r50`).
     - `r50`: mặc định `0.40` (`FACE_SERVICE_THRESHOLD_R50` / `MATCH_THRESHOLD`).
     - `mbf`: mặc định tạm thời `0.40` (`FACE_SERVICE_THRESHOLD_MBF` / `MBF_MATCH_THRESHOLD`).
->>>>>>> origin/dtk
     """
     if override is not None:
         thr = float(override)
     else:
-<<<<<<< HEAD
         raw = os.getenv("FACE_MATCH_THRESHOLD_512") or os.getenv("MATCH_THRESHOLD")
         thr = float(raw) if raw is not None and str(raw).strip() != "" else DEFAULT_MATCH_THRESHOLD_512
-=======
         norm_model = normalize_face_model(model, allow_none=True)
         raw_env = None
 
@@ -355,7 +323,6 @@ def get_match_threshold_512(
             thr = DEFAULT_THRESHOLD_R50
         else:
             thr = DEFAULT_MATCH_THRESHOLD_512
->>>>>>> origin/dtk
 
     if not np.isfinite(thr) or thr <= -1.0 or thr > 1.0:
         raise ValueError("Ngưỡng matching 512 phải nằm trong khoảng (-1.0, 1.0].")
@@ -363,13 +330,10 @@ def get_match_threshold_512(
 
 
 def get_min_margin_512(override: Optional[float] = None) -> float:
-<<<<<<< HEAD
     """
     Lấy biên độ chênh lệch tối thiểu giữa Top-1 và Top-2 trong nhận diện 1:N.
     """
-=======
     """Lấy biên độ chênh lệch tối thiểu giữa Top-1 và Top-2 trong nhận diện 1:N."""
->>>>>>> origin/dtk
     if override is not None:
         margin = float(override)
     else:
@@ -388,27 +352,21 @@ def l2_normalize(v: np.ndarray, eps: float = 1e-12) -> np.ndarray:
 def ensure_vector_512(raw_input: Any) -> np.ndarray:
     """
     Chuẩn hóa và kiểm định nghiêm ngặt đầu vào vector 512 chiều.
-<<<<<<< HEAD
     Hỗ trợ đa định dạng từ TV2 (FaceServiceClient) và TV1 (pgvector / SQLAlchemy):
     - `list[float]`, `tuple[float, ...]`, `np.ndarray`
     - Chuỗi JSON `"[0.012, -0.034, ...]"`
     - `bytes` / `memoryview` (BLOB 512 float32 = 2048 bytes, little-endian)
     - `dict` response từ `POST /v1/embeddings` của Nhóm 3:
       `{"dim": 512, "embedding": [...], "face": {"det_score": ..., "face_count": ...}}`
-=======
     Hỗ trợ: `list[float]`, `tuple`, `np.ndarray`, chuỗi JSON, `bytes` BLOB (2048 bytes),
     hoặc `dict` response từ `POST /v1/embeddings`.
->>>>>>> origin/dtk
     """
     if raw_input is None:
         raise InvalidFaceVectorError("Không có dữ liệu vector khuôn mặt (None).", "EMPTY_VECTOR")
 
     vec_source = raw_input
 
-<<<<<<< HEAD
     # Nếu TV2 truyền trực tiếp dict response của Face-service (/v1/embeddings)
-=======
->>>>>>> origin/dtk
     if isinstance(raw_input, Mapping):
         if raw_input.get("success") is False or "error" in raw_input or "detail" in raw_input:
             err_code = str(raw_input.get("code") or "FACE_SERVICE_REJECTED")
@@ -417,15 +375,12 @@ def ensure_vector_512(raw_input: Any) -> np.ndarray:
                 err_code,
             )
 
-<<<<<<< HEAD
-=======
         if "model" in raw_input and raw_input["model"] is not None:
             try:
                 normalize_face_model(raw_input["model"], allow_none=False)
             except InvalidFaceModelError as exc:
                 raise InvalidFaceVectorError(str(exc), exc.reason_code) from exc
 
->>>>>>> origin/dtk
         face_meta = raw_input.get("face")
         if isinstance(face_meta, Mapping):
             face_count = face_meta.get("face_count")
@@ -518,13 +473,11 @@ def ensure_vector_512(raw_input: Any) -> np.ndarray:
     return arr
 
 
-<<<<<<< HEAD
 def cosine_similarity(a: Any, b: Any) -> float:
     """
     Tính Cosine Similarity ∈ [-1.0, 1.0] giữa hai vector 512 chiều.
     Khớp công thức trong Face-service/app/matching.py.
     """
-=======
 def ensure_vector_and_model_512(
     raw_input: Any,
     explicit_model: Optional[str] = None,
@@ -575,7 +528,6 @@ def cosine_similarity(
     if norm_ma is not None and norm_mb is not None and norm_ma != norm_mb:
         raise CrossModelComparisonError(norm_ma, norm_mb)
 
->>>>>>> origin/dtk
     va = ensure_vector_512(a)
     vb = ensure_vector_512(b)
     na = float(np.linalg.norm(va))
@@ -586,11 +538,9 @@ def cosine_similarity(
     return float(np.clip(sim, -1.0, 1.0))
 
 
-<<<<<<< HEAD
 def cosine_distance(a: Any, b: Any) -> float:
     """Khoảng cách Cosine = 1.0 - cosine_similarity ∈ [0.0, 2.0]."""
     return 1.0 - cosine_similarity(a, b)
-=======
 def cosine_distance(
     a: Any,
     b: Any,
@@ -600,17 +550,13 @@ def cosine_distance(
 ) -> float:
     """Khoảng cách Cosine = 1.0 - cosine_similarity ∈ [0.0, 2.0]."""
     return 1.0 - cosine_similarity(a, b, model_a=model_a, model_b=model_b)
->>>>>>> origin/dtk
 
 
 def batch_cosine_similarity(query: Any, gallery: Union[np.ndarray, Sequence[Any]]) -> np.ndarray:
     """
     Tính Cosine Similarity của 1 vector truy vấn (512,) với N vector trong gallery (N, 512)
-<<<<<<< HEAD
     bằng một phép nhân ma trận giống Face-service/app/matching.py.
-=======
     cùng không gian model bằng phép nhân ma trận.
->>>>>>> origin/dtk
     """
     q = ensure_vector_512(query)
     if isinstance(gallery, np.ndarray):
@@ -634,11 +580,9 @@ def batch_cosine_similarity(query: Any, gallery: Union[np.ndarray, Sequence[Any]
     return np.clip(sims, -1.0, 1.0).astype(np.float32)
 
 
-<<<<<<< HEAD
 def is_match(similarity: float, threshold: Optional[float] = None) -> bool:
     """Kiểm tra điểm similarity có đạt ngưỡng hay không (similarity >= threshold)."""
     thr = get_match_threshold_512(threshold)
-=======
 def is_match(
     similarity: float,
     threshold: Optional[float] = None,
@@ -647,12 +591,10 @@ def is_match(
 ) -> bool:
     """Kiểm tra điểm similarity có đạt ngưỡng của model tương ứng hay không."""
     thr = get_match_threshold_512(override=threshold, model=model)
->>>>>>> origin/dtk
     return float(similarity) >= thr
 
 
 # =====================================================================
-<<<<<<< HEAD
 # 2. TRUY XUẤT VECTOR 512 TỪ MODEL & KIỂM TRA PHÂN QUYỀN (RBAC)
 # =====================================================================
 
@@ -681,7 +623,6 @@ def extract_student_stored_vector_512(student: Any) -> Optional[np.ndarray]:
 
 def _resolve_admin(explicit_admin: Any = None) -> Any:
     """Lấy thông tin admin từ tham số truyền vào hoặc từ `flask.g.current_admin`."""
-=======
 # 2. TRUY XUẤT VECTOR 512 + MODEL TỪ STUDENT & KIỂM TRA PHÂN QUYỀN
 # =====================================================================
 
@@ -733,7 +674,6 @@ def extract_student_stored_vector_512(student: Any) -> Optional[np.ndarray]:
 
 
 def _resolve_admin(explicit_admin: Any = None) -> Any:
->>>>>>> origin/dtk
     if explicit_admin is not None:
         return explicit_admin
     if has_app_context():
@@ -744,17 +684,14 @@ def _resolve_admin(explicit_admin: Any = None) -> Any:
 def _verify_subject_and_permission(
     subject_id: str,
     admin: Any = None,
-<<<<<<< HEAD
 ) -> Tuple[Optional[Subject], Optional[FaceMatchResult]]:
     """
     Kiểm tra môn học tồn tại và quyền truy cập của giảng viên / SUPER_ADMIN.
     """
     threshold = get_match_threshold_512()
-=======
     model: Optional[str] = None,
 ) -> Tuple[Optional[Subject], Optional[FaceMatchResult]]:
     threshold = get_match_threshold_512(model=model)
->>>>>>> origin/dtk
     if not subject_id or not str(subject_id).strip():
         return None, FaceMatchResult(
             status=STATUS_SUBJECT_NOT_FOUND,
@@ -767,10 +704,7 @@ def _verify_subject_and_permission(
             threshold=threshold,
             http_status=404,
             message="Thiếu mã môn học (subject_id).",
-<<<<<<< HEAD
-=======
             model=model,
->>>>>>> origin/dtk
         )
 
     subject = Subject.query.filter_by(subject_id=subject_id, deleted_at=None).first()
@@ -786,10 +720,7 @@ def _verify_subject_and_permission(
             threshold=threshold,
             http_status=404,
             message=f"Không tìm thấy môn học '{subject_id}'.",
-<<<<<<< HEAD
-=======
             model=model,
->>>>>>> origin/dtk
         )
 
     resolved_admin = _resolve_admin(admin)
@@ -813,21 +744,15 @@ def _verify_subject_and_permission(
                 threshold=threshold,
                 http_status=403,
                 message="Giảng viên không có quyền xác thực điểm danh trên môn học này.",
-<<<<<<< HEAD
-=======
                 model=model,
->>>>>>> origin/dtk
             )
 
     return subject, None
 
 
 # =====================================================================
-<<<<<<< HEAD
 # 3. NGHIỆP VỤ XÁC THỰC 1:1 VÀ NHẬN DIỆN 1:N TRONG PHẠM VI MÔN HỌC
-=======
 # 3. XÁC THỰC 1:1 VÀ NHẬN DIỆN 1:N CÓ KIỂM TRA CHẶT MODEL IDENTITY
->>>>>>> origin/dtk
 # =====================================================================
 
 def verify_student_face_512(
@@ -836,7 +761,6 @@ def verify_student_face_512(
     subject_id: Optional[str] = None,
     admin: Any = None,
     threshold: Optional[float] = None,
-<<<<<<< HEAD
 ) -> FaceMatchResult:
     """
     Xác thực khuôn mặt 1:1 cho một sinh viên đã biết `student_id`.
@@ -852,7 +776,6 @@ def verify_student_face_512(
     try:
         query_vec = ensure_vector_512(query_embedding_512)
     except InvalidFaceVectorError as exc:
-=======
     query_model: Optional[str] = None,
 ) -> FaceMatchResult:
     """
@@ -903,7 +826,6 @@ def verify_student_face_512(
         )
     except InvalidFaceVectorError as exc:
         thr_err = get_match_threshold_512(override=threshold)
->>>>>>> origin/dtk
         log.warning(
             "Vector truy vấn 1:1 không hợp lệ (subject_id=%s, student_id=%s, reason=%s)",
             subject_id,
@@ -918,20 +840,14 @@ def verify_student_face_512(
             student_id=clean_student_id or None,
             similarity=None,
             distance=None,
-<<<<<<< HEAD
             threshold=thr,
-=======
             threshold=thr_err,
->>>>>>> origin/dtk
             http_status=422,
             message=str(exc),
         )
 
-<<<<<<< HEAD
-=======
     thr = get_match_threshold_512(override=threshold, model=resolved_query_model)
 
->>>>>>> origin/dtk
     if not clean_student_id:
         return FaceMatchResult(
             status=STATUS_STUDENT_NOT_FOUND,
@@ -944,13 +860,11 @@ def verify_student_face_512(
             threshold=thr,
             http_status=404,
             message="Thiếu mã sinh viên (student_id).",
-<<<<<<< HEAD
         )
 
     # 2. Kiểm tra môn học và phân quyền nếu có subject_id
     if subject_id is not None:
         _, err_result = _verify_subject_and_permission(subject_id, admin=admin)
-=======
             model=resolved_query_model,
         )
 
@@ -960,7 +874,6 @@ def verify_student_face_512(
             admin=admin,
             model=resolved_query_model,
         )
->>>>>>> origin/dtk
         if err_result is not None:
             return FaceMatchResult(
                 status=err_result.status,
@@ -973,15 +886,12 @@ def verify_student_face_512(
                 threshold=thr,
                 http_status=err_result.http_status,
                 message=err_result.message,
-<<<<<<< HEAD
             )
 
     # 3. Kiểm tra sinh viên tồn tại và chưa bị xóa mềm
-=======
                 model=resolved_query_model,
             )
 
->>>>>>> origin/dtk
     student = Student.query.filter_by(student_id=clean_student_id, deleted_at=None).first()
     if student is None:
         return FaceMatchResult(
@@ -995,15 +905,12 @@ def verify_student_face_512(
             threshold=thr,
             http_status=404,
             message=f"Không tìm thấy sinh viên '{clean_student_id}'.",
-<<<<<<< HEAD
         )
 
     # 4. Kiểm tra sinh viên đã ghi danh vào môn học (nếu có subject_id)
-=======
             model=resolved_query_model,
         )
 
->>>>>>> origin/dtk
     if subject_id is not None:
         enrollment = Enrollment.query.filter_by(
             student_id=clean_student_id,
@@ -1022,7 +929,6 @@ def verify_student_face_512(
                 threshold=thr,
                 http_status=422,
                 message=f"Sinh viên '{clean_student_id}' không thuộc danh sách lớp học phần '{subject_id}'.",
-<<<<<<< HEAD
             )
 
     # 5. Kiểm tra vector 512 chiều đã lưu của sinh viên
@@ -1033,13 +939,11 @@ def verify_student_face_512(
             subject_id,
             clean_student_id,
         )
-=======
                 model=resolved_query_model,
             )
 
     stored_vec, student_model, stored_err = extract_student_stored_vector_and_model_512(student)
     if stored_err == STATUS_MISSING_VECTOR_512:
->>>>>>> origin/dtk
         return FaceMatchResult(
             status=STATUS_MISSING_VECTOR_512,
             matched=False,
@@ -1051,7 +955,6 @@ def verify_student_face_512(
             threshold=thr,
             http_status=422,
             message=f"Sinh viên '{clean_student_id}' chưa đăng ký dữ liệu khuôn mặt 512 chiều trên Server.",
-<<<<<<< HEAD
         )
 
     # 6. So khớp Cosine Similarity
@@ -1073,7 +976,6 @@ def verify_student_face_512(
         status,
         sim,
         thr,
-=======
             model=None,
         )
 
@@ -1141,7 +1043,6 @@ def verify_student_face_512(
         status,
         sim,
         effective_thr,
->>>>>>> origin/dtk
     )
 
     candidate = CandidateScore(
@@ -1150,10 +1051,7 @@ def verify_student_face_512(
         similarity=sim,
         distance=dist,
         matched=matched,
-<<<<<<< HEAD
-=======
         model=student_model,
->>>>>>> origin/dtk
     )
 
     return FaceMatchResult(
@@ -1164,16 +1062,13 @@ def verify_student_face_512(
         student_id=clean_student_id,
         similarity=sim,
         distance=dist,
-<<<<<<< HEAD
         threshold=thr,
         http_status=http_code,
         message=msg,
-=======
         threshold=effective_thr,
         http_status=http_code,
         message=msg,
         model=student_model,
->>>>>>> origin/dtk
         candidates=[candidate],
     )
 
@@ -1185,7 +1080,6 @@ def identify_student_face_512(
     threshold: Optional[float] = None,
     min_margin: Optional[float] = None,
     top_k: int = 5,
-<<<<<<< HEAD
 ) -> FaceMatchResult:
     """
     Nhận diện khuôn mặt 1:N trong phạm vi các sinh viên đã ghi danh vào môn học `subject_id`.
@@ -1202,7 +1096,6 @@ def identify_student_face_512(
     try:
         query_vec = ensure_vector_512(query_embedding_512)
     except InvalidFaceVectorError as exc:
-=======
     query_model: Optional[str] = None,
 ) -> FaceMatchResult:
     """
@@ -1253,7 +1146,6 @@ def identify_student_face_512(
         )
     except InvalidFaceVectorError as exc:
         thr_err = get_match_threshold_512(override=threshold)
->>>>>>> origin/dtk
         log.warning(
             "Vector truy vấn 1:N không hợp lệ (subject_id=%s, reason=%s)",
             subject_id,
@@ -1267,19 +1159,14 @@ def identify_student_face_512(
             student_id=None,
             similarity=None,
             distance=None,
-<<<<<<< HEAD
             threshold=thr,
-=======
             threshold=thr_err,
->>>>>>> origin/dtk
             http_status=422,
             message=str(exc),
         )
 
-<<<<<<< HEAD
     # 2. Kiểm tra môn học và quyền giảng viên
     _, err_result = _verify_subject_and_permission(subject_id, admin=admin)
-=======
     thr = get_match_threshold_512(override=threshold, model=resolved_query_model)
 
     _, err_result = _verify_subject_and_permission(
@@ -1287,7 +1174,6 @@ def identify_student_face_512(
         admin=admin,
         model=resolved_query_model,
     )
->>>>>>> origin/dtk
     if err_result is not None:
         return FaceMatchResult(
             status=err_result.status,
@@ -1300,15 +1186,12 @@ def identify_student_face_512(
             threshold=thr,
             http_status=err_result.http_status,
             message=err_result.message,
-<<<<<<< HEAD
         )
 
     # 3. Truy vấn danh sách sinh viên đang ghi danh hợp lệ trong môn học
-=======
             model=resolved_query_model,
         )
 
->>>>>>> origin/dtk
     enrolled_students: List[Student] = (
         db.session.query(Student)
         .join(Enrollment, Enrollment.student_id == Student.student_id)
@@ -1333,7 +1216,6 @@ def identify_student_face_512(
             threshold=thr,
             http_status=422,
             message=f"Môn học '{subject_id}' hiện chưa có sinh viên nào ghi danh.",
-<<<<<<< HEAD
         )
 
     # 4. Lọc các sinh viên đã có vector 512 hợp lệ và gom theo student_id
@@ -1347,7 +1229,6 @@ def identify_student_face_512(
             gallery_vectors.append(vec)
 
     if not gallery_vectors:
-=======
             model=resolved_query_model,
         )
 
@@ -1401,7 +1282,6 @@ def identify_student_face_512(
                 message=f"Các hồ sơ vector 512 trong môn '{subject_id}' chưa xác định model ('mbf'/'r50').",
                 model=resolved_query_model,
             )
->>>>>>> origin/dtk
         return FaceMatchResult(
             status=STATUS_MISSING_VECTOR_512,
             matched=False,
@@ -1412,17 +1292,14 @@ def identify_student_face_512(
             distance=None,
             threshold=thr,
             http_status=422,
-<<<<<<< HEAD
             message=f"Chưa có sinh viên nào trong môn '{subject_id}' có dữ liệu khuôn mặt 512 chiều trên Server.",
         )
 
     # 5. Tính batch_cosine_similarity và gom nhóm Max-Pooling theo student_id
-=======
             message=f"Chưa có sinh viên nào trong môn '{subject_id}' có dữ liệu khuôn mặt 512 chiều ({resolved_query_model}).",
             model=resolved_query_model,
         )
 
->>>>>>> origin/dtk
     sims = batch_cosine_similarity(query_vec, np.vstack(gallery_vectors))
     best_by_student: Dict[str, Tuple[Student, float]] = {}
     for stu, score in zip(valid_students, sims):
@@ -1439,12 +1316,9 @@ def identify_student_face_512(
             full_name=getattr(stu, "full_name", None),
             similarity=score,
             distance=1.0 - score,
-<<<<<<< HEAD
             matched=is_match(score, thr),
-=======
             matched=is_match(score, thr, model=resolved_query_model),
             model=resolved_query_model,
->>>>>>> origin/dtk
         )
         for stu, score in ranked[:k]
     ]
@@ -1454,18 +1328,15 @@ def identify_student_face_512(
     second_sim = ranked[1][1] if len(ranked) > 1 else None
     margin = (best_sim - second_sim) if second_sim is not None else None
 
-<<<<<<< HEAD
     if not is_match(best_sim, thr):
         log.info(
             "Kết quả matching 1:N: subject_id=%s, status=FACE_MISMATCH, best_similarity=%.4f, threshold=%.4f",
             subject_id,
-=======
     if not is_match(best_sim, thr, model=resolved_query_model):
         log.info(
             "Kết quả matching 1:N: subject_id=%s, model=%s, status=FACE_MISMATCH, best_similarity=%.4f, threshold=%.4f",
             subject_id,
             resolved_query_model,
->>>>>>> origin/dtk
             best_sim,
             thr,
         )
@@ -1474,25 +1345,18 @@ def identify_student_face_512(
             matched=False,
             mode="1:N",
             subject_id=subject_id,
-<<<<<<< HEAD
             student_id=None,  # Không tiết lộ student_id dưới ngưỡng
-=======
             student_id=None,
->>>>>>> origin/dtk
             similarity=best_sim,
             distance=best_dist,
             threshold=thr,
             http_status=422,
             message="Không tìm thấy sinh viên nào trong lớp khớp với khuôn mặt vừa chụp.",
-<<<<<<< HEAD
-=======
             model=resolved_query_model,
->>>>>>> origin/dtk
             margin=margin,
             candidates=[],
         )
 
-<<<<<<< HEAD
     # Kiểm tra nhập nhằng nếu ứng viên thứ 2 cũng vượt ngưỡng và quá sát ứng viên thứ 1
     if second_sim is not None and is_match(second_sim, thr) and margin is not None and margin < margin_req:
         log.warning(
@@ -1501,7 +1365,6 @@ def identify_student_face_512(
             best_sim,
             second_sim,
             margin,
-=======
     if (
         second_sim is not None
         and is_match(second_sim, thr, model=resolved_query_model)
@@ -1514,7 +1377,6 @@ def identify_student_face_512(
             resolved_query_model,
             best_sim,
             second_sim,
->>>>>>> origin/dtk
         )
         return FaceMatchResult(
             status=STATUS_AMBIGUOUS_MATCH,
@@ -1526,28 +1388,22 @@ def identify_student_face_512(
             distance=best_dist,
             threshold=thr,
             http_status=422,
-<<<<<<< HEAD
             message="Khuôn mặt có độ tương đồng sát nhau giữa nhiều sinh viên. Vui lòng chụp lại rõ nét hơn hoặc chọn mã sinh viên để xác thực 1:1.",
-=======
             message=(
                 "Khuôn mặt có độ tương đồng sát nhau giữa nhiều sinh viên. "
                 "Vui lòng chụp lại rõ nét hơn hoặc chọn mã sinh viên để xác thực 1:1."
             ),
             model=resolved_query_model,
->>>>>>> origin/dtk
             margin=margin,
             candidates=top_candidates[:2],
         )
 
     log.info(
-<<<<<<< HEAD
         "Kết quả matching 1:N: subject_id=%s, matched_student_id=%s, status=MATCHED, similarity=%.4f, threshold=%.4f",
         subject_id,
-=======
         "Kết quả matching 1:N: subject_id=%s, model=%s, matched_student_id=%s, status=MATCHED, similarity=%.4f, threshold=%.4f",
         subject_id,
         resolved_query_model,
->>>>>>> origin/dtk
         best_student.student_id,
         best_sim,
         thr,
@@ -1562,12 +1418,9 @@ def identify_student_face_512(
         distance=best_dist,
         threshold=thr,
         http_status=200,
-<<<<<<< HEAD
         message=f"Nhận diện thành công sinh viên '{best_student.student_id}'.",
-=======
         message=f"Nhận diện thành công sinh viên '{best_student.student_id}' (model={resolved_query_model}).",
         model=resolved_query_model,
->>>>>>> origin/dtk
         margin=margin,
         candidates=top_candidates,
     )
@@ -1580,19 +1433,16 @@ def match_face_for_attendance(
     admin: Any = None,
     threshold: Optional[float] = None,
     min_margin: Optional[float] = None,
-<<<<<<< HEAD
 ) -> FaceMatchResult:
     """
     Hàm giao diện chính (Single Entry Point) bàn giao cho TV5 (API Điểm danh).
     - Nếu có truyền `student_id`: Chạy xác thực 1:1 (`verify_student_face_512`).
     - Nếu không truyền `student_id`: Chạy nhận diện 1:N trong phạm vi môn `subject_id` (`identify_student_face_512`).
-=======
     query_model: Optional[str] = None,
 ) -> FaceMatchResult:
     """
     Cổng tích hợp thống nhất cho xác thực 1:1 (có `student_id`) hoặc nhận diện 1:N (`student_id=None`)
     theo đúng model identity (`'mbf'` hoặc `'r50'`).
->>>>>>> origin/dtk
     """
     if student_id is not None and str(student_id).strip() != "":
         return verify_student_face_512(
@@ -1601,10 +1451,7 @@ def match_face_for_attendance(
             subject_id=subject_id,
             admin=admin,
             threshold=threshold,
-<<<<<<< HEAD
-=======
             query_model=query_model,
->>>>>>> origin/dtk
         )
 
     return identify_student_face_512(
@@ -1613,43 +1460,31 @@ def match_face_for_attendance(
         admin=admin,
         threshold=threshold,
         min_margin=min_margin,
-<<<<<<< HEAD
-=======
         query_model=query_model,
->>>>>>> origin/dtk
     )
 
 
 # =====================================================================
-<<<<<<< HEAD
 # 4. CLASS ADAPTER TƯƠNG THÍCH TRỰC TIẾP VỚI API ĐIỂM DANH CỦA TV5
-=======
 # 4. FACEMATCHINGSERVICE TÍCH HỢP FACESERVICECLIENT (TV2) & BÀN GIAO TV5
->>>>>>> origin/dtk
 # =====================================================================
 
 class FaceMatchingService:
     """
-<<<<<<< HEAD
     Adapter tương thích 100% với `POST /attendance/face` và `test_attendance_face.py` của TV5,
     sử dụng lõi thuật toán Cosine Similarity 512 chiều (ngưỡng chuẩn 0.40 của Nhóm 3) ở trên.
-=======
     Interface xác thực khuôn mặt bằng ảnh dành cho TV5 (`POST /attendance/face`):
     - `verify_face_with_model(...) -> FaceVerifyOutcome`: Trả đầy đủ `matched`, `score`,
       `threshold` theo model, `model` (`'mbf'`/`'r50'`), `status`, `http_status`, `message`.
     - `verify_face(...) -> Tuple[bool, float, str]`: Tương thích ngược 100% với `routes.py` hiện tại.
->>>>>>> origin/dtk
     """
 
     _mock_handler = None
 
     @classmethod
     def set_mock_handler(cls, handler):
-<<<<<<< HEAD
         """Đặt hàm mock cho kiểm thử tự động: handler(student, image_data) -> (is_matched, score, message)."""
-=======
         """Đặt hàm mock cho unit test: handler(student, image_data) -> (is_matched, score, message) hoặc FaceVerifyOutcome."""
->>>>>>> origin/dtk
         cls._mock_handler = handler
 
     @classmethod
@@ -1657,10 +1492,8 @@ class FaceMatchingService:
         cls._mock_handler = None
 
     @staticmethod
-<<<<<<< HEAD
     def _cosine_similarity(vec1: Sequence[float], vec2: Sequence[float]) -> float:
         """Tính Cosine Similarity an toàn (hỗ trợ 512-d chuẩn hóa bằng NumPy)."""
-=======
     def get_threshold_for_model(model: Optional[str] = None) -> float:
         """Trả về ngưỡng Cosine Similarity tương ứng với model (`mbf` hoặc `r50`)."""
         return get_match_threshold_512(model=model)
@@ -1668,7 +1501,6 @@ class FaceMatchingService:
     @staticmethod
     def _cosine_similarity(vec1: Sequence[float], vec2: Sequence[float]) -> float:
         """Hàm tiện ích tương thích ngược tính Cosine Similarity an toàn."""
->>>>>>> origin/dtk
         if vec1 is None or vec2 is None:
             return 0.0
         a = np.asarray(vec1, dtype=np.float32).ravel()
@@ -1681,7 +1513,6 @@ class FaceMatchingService:
             return 0.0
         return float(np.clip(np.dot(a, b) / (na * nb), -1.0, 1.0))
 
-<<<<<<< HEAD
     @classmethod
     def verify_face(
         cls,
@@ -1750,10 +1581,8 @@ class FaceMatchingService:
             return ok, round(sim, 4), msg
 
         # 4. Đọc dữ liệu ảnh nhị phân
-=======
     @staticmethod
     def _read_and_validate_image_bytes(image_data: Any) -> bytes:
->>>>>>> origin/dtk
         if isinstance(image_data, io.BytesIO):
             image_bytes = image_data.getvalue()
         elif isinstance(image_data, (bytes, bytearray)):
@@ -1778,7 +1607,6 @@ class FaceMatchingService:
         if not (is_jpeg or is_png or is_webp):
             raise FaceNotDetectedError("Định dạng tệp ảnh không hợp lệ (chỉ hỗ trợ JPEG, PNG, WebP).")
 
-<<<<<<< HEAD
         # 5. Kiểm tra vector đã đăng ký của sinh viên (ưu tiên chuẩn 512 chiều)
         stored_512 = extract_student_stored_vector_512(student)
 
@@ -1840,7 +1668,6 @@ class FaceMatchingService:
         log.info(
             "FaceMatchingService.verify_face: student_id=%s, matched=%s, similarity=%.4f, threshold=%.4f",
             getattr(student, "student_id", "unknown"),
-=======
         return image_bytes
 
     @staticmethod
@@ -2149,15 +1976,12 @@ class FaceMatchingService:
             "FaceMatchingService.verify_face_with_model: student_id=%s, model=%s, matched=%s, similarity=%.4f, threshold=%.4f",
             getattr(student, "student_id", "unknown"),
             student_model,
->>>>>>> origin/dtk
             ok,
             sim,
             thr,
         )
-<<<<<<< HEAD
         return ok, round(sim, 4), msg
 
-=======
         return FaceVerifyOutcome(
             matched=ok,
             score=round(sim, 4),
@@ -2188,4 +2012,3 @@ class FaceMatchingService:
             face_service_client=face_service_client,
         )
         return outcome.matched, outcome.score, outcome.message
->>>>>>> origin/dtk

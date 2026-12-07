@@ -1,5 +1,4 @@
-"""
-<<<<<<< HEAD
+﻿"""
 Bộ kiểm thử tự động cho TV4 - Module xác thực & nhận diện khuôn mặt 512 chiều (Tasks 10, 11, 12).
 
 Kiểm tra toàn diện:
@@ -11,7 +10,6 @@ Kiểm tra toàn diện:
 6. Chặn vector/ảnh không hợp lệ (`INVALID_IMAGE_OR_VECTOR`): None, vector 192 chiều cũ, NaN/Inf, zero-vector, nhiều mặt/không có mặt từ Face-service.
 7. Lọc xóa mềm (`Student.deleted_at` & `Enrollment.deleted_at`) và phân quyền giảng viên (`FORBIDDEN` vs `SUPER_ADMIN`).
 8. Bảo mật Zero-Biometric Logging: Không ghi mảng số thực của vector sinh trắc vào log.
-=======
 Bộ kiểm thử tự động cho TV4 - Module Face Matching đa model MBF / R50 512D (Tasks 10, 11, 12).
 
 Kiểm tra toàn diện theo Checklist nghiệm thu Phase C (05/12 - 06/12/2026):
@@ -23,7 +21,6 @@ Kiểm tra toàn diện theo Checklist nghiệm thu Phase C (05/12 - 06/12/2026)
    - Không có mặt / Nhiều mặt / Ảnh hỏng -> `FaceNotDetectedError` (HTTP 422)
    - Timeout / Mất kết nối / Sai API key / Service trả sai model hoặc thiếu model -> `FaceServiceUnavailableError` (HTTP 503)
 6. Phân quyền giảng viên (`403 FORBIDDEN`), lọc bản ghi xóa mềm và bảo mật Zero-Biometric Logging (`caplog`).
->>>>>>> origin/dtk
 """
 from __future__ import annotations
 
@@ -39,14 +36,11 @@ import pytest
 
 
 def _ensure_stub_app_modules_if_needed():
-<<<<<<< HEAD
     """
     Cho phép chạy bộ unit test độc lập ngay cả trên môi trường Python local chưa cài
     đầy đủ pgvector/flask_sqlalchemy (hoặc chạy trực tiếp trong container Docker).
     """
-=======
     """Hỗ trợ chạy pytest độc lập trên môi trường local chưa cài pgvector/flask_sqlalchemy."""
->>>>>>> origin/dtk
     try:
         import app.models  # noqa: F401
         return
@@ -61,7 +55,6 @@ def _ensure_stub_app_modules_if_needed():
         flask_stub.request = SimpleNamespace(headers={}, form={})
         sys.modules["flask"] = flask_stub
 
-<<<<<<< HEAD
     app_pkg = types.ModuleType("app")
     app_pkg.__path__ = ["app"]
     app_pkg.db = MagicMock()
@@ -101,7 +94,6 @@ def _ensure_stub_app_modules_if_needed():
     models_mod.Subject = FakeSubject
     models_mod.Student = FakeStudent
     models_mod.Enrollment = FakeEnrollment
-=======
     # Đảm bảo package `app` trỏ đúng vào thư mục `server/app` thật để import `app.services.*` thật
     import os
     app_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "app"))
@@ -114,7 +106,6 @@ def _ensure_stub_app_modules_if_needed():
     models_mod.Subject = MagicMock()
     models_mod.Student = MagicMock()
     models_mod.Enrollment = MagicMock()
->>>>>>> origin/dtk
     sys.modules["app.models"] = models_mod
 
 
@@ -126,7 +117,6 @@ from app.services.face_matching_service import (  # noqa: E402
     EMBEDDING_DIM_512,
     STATUS_AMBIGUOUS_MATCH,
     STATUS_FACE_MISMATCH,
-<<<<<<< HEAD
     STATUS_FORBIDDEN,
     STATUS_INVALID_IMAGE_OR_VECTOR,
     STATUS_MATCHED,
@@ -149,7 +139,6 @@ from app.services.face_matching_service import (  # noqa: E402
 
 def _make_basis_vector(index: int, scale: float = 1.0) -> np.ndarray:
     """Tạo vector 512 chiều trực giao tại vị trí `index`."""
-=======
     STATUS_FACE_VERIFICATION_FAILED,
     STATUS_FORBIDDEN,
     STATUS_INVALID_IMAGE_OR_VECTOR,
@@ -186,14 +175,12 @@ SAMPLE_JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00H\x00H\x00\x00" 
 
 
 def _make_basis_vector(index: int, scale: float = 1.0) -> np.ndarray:
->>>>>>> origin/dtk
     vec = np.zeros((EMBEDDING_DIM_512,), dtype=np.float32)
     vec[index % EMBEDDING_DIM_512] = float(scale)
     return vec
 
 
 def _make_vector_with_similarity(base_vec: np.ndarray, target_sim: float, orth_index: int = 1) -> np.ndarray:
-<<<<<<< HEAD
     """
     Tạo vector 512 chiều có Cosine Similarity chính xác bằng `target_sim` so với `base_vec`.
     v = target_sim * u + sqrt(1 - target_sim^2) * u_orth
@@ -201,10 +188,8 @@ def _make_vector_with_similarity(base_vec: np.ndarray, target_sim: float, orth_i
     u = l2_normalize(base_vec)
     orth = _make_basis_vector(orth_index)
     # Đảm bảo orth vuông góc với u
-=======
     u = l2_normalize(base_vec)
     orth = _make_basis_vector(orth_index)
->>>>>>> origin/dtk
     orth = orth - float(np.dot(orth, u)) * u
     orth = l2_normalize(orth)
     sim = float(np.clip(target_sim, -1.0, 1.0))
@@ -214,13 +199,10 @@ def _make_vector_with_similarity(base_vec: np.ndarray, target_sim: float, orth_i
 
 @pytest.fixture
 def mock_db_env(monkeypatch):
-<<<<<<< HEAD
     """
     Thiết lập dữ liệu giả lập trong bộ nhớ cho Subject, Student, Enrollment
     để kiểm thử toàn bộ luồng nghiệp vụ 1:1 và 1:N của TV4.
     """
-=======
->>>>>>> origin/dtk
     subjects = {}
     students = {}
     enrollments = []
@@ -235,9 +217,7 @@ def mock_db_env(monkeypatch):
         subjects[subject_id] = subj
         return subj
 
-<<<<<<< HEAD
     def add_student(student_id: str, vec_512=None, full_name: str = None, deleted_at=None):
-=======
     def add_student(
         student_id: str,
         vec_512=None,
@@ -245,15 +225,11 @@ def mock_db_env(monkeypatch):
         full_name: str = None,
         deleted_at=None,
     ):
->>>>>>> origin/dtk
         stu = SimpleNamespace(
             student_id=student_id,
             full_name=full_name or f"Sinh viên {student_id}",
             face_embedding_512=vec_512,
-<<<<<<< HEAD
-=======
             face_embedding_512_model=model_512,
->>>>>>> origin/dtk
             face_embedding=None,
             deleted_at=deleted_at,
         )
@@ -327,7 +303,6 @@ def mock_db_env(monkeypatch):
         ),
     )
 
-<<<<<<< HEAD
     # Mock db.session.query(Student).join(Enrollment, ...).filter(...).order_by(...).all()
     current_subject_holder = {"subject_id": None}
     orig_verify = fms._verify_subject_and_permission
@@ -339,7 +314,6 @@ def mock_db_env(monkeypatch):
     monkeypatch.setattr(fms, "_verify_subject_and_permission", wrapped_verify)
 
     def fake_session_query(model):
-=======
     current_subject_holder = {"subject_id": None}
     orig_verify = fms._verify_subject_and_permission
 
@@ -350,7 +324,6 @@ def mock_db_env(monkeypatch):
     monkeypatch.setattr(fms, "_verify_subject_and_permission", wrapped_verify)
 
     def fake_session_query(model_cls):
->>>>>>> origin/dtk
         q = MagicMock()
         q.join.return_value = q
         q.filter.return_value = q
@@ -387,7 +360,6 @@ def mock_db_env(monkeypatch):
 
 
 # =====================================================================
-<<<<<<< HEAD
 # 1. TEST TOÁN HỌC & BỘ CHUẨN HÓA ĐẦU VÀO (TASK 10 & TASK 11)
 # =====================================================================
 
@@ -440,7 +412,6 @@ def test_ensure_vector_512_supports_multiple_formats():
         "face": {"bbox": [10, 10, 100, 100], "det_score": 0.998, "face_count": 1},
     }
     assert np.allclose(ensure_vector_512(face_service_resp), raw_vec)
-=======
 # 1. TEST MODEL IDENTITY & THRESHOLD THEO MODEL (TASK 10)
 # =====================================================================
 
@@ -483,7 +454,6 @@ def test_cross_model_cosine_similarity_is_strictly_blocked():
 
     assert cosine_similarity(v, v, model_a="mbf", model_b="mbf") == pytest.approx(1.0)
     assert cosine_similarity(v, v, model_a="r50", model_b="r50") == pytest.approx(1.0)
->>>>>>> origin/dtk
 
 
 @pytest.mark.parametrize(
@@ -491,7 +461,6 @@ def test_cross_model_cosine_similarity_is_strictly_blocked():
     [
         None,
         [],
-<<<<<<< HEAD
         [0.1] * 192,  # Vector 192 chiều MobileFaceNet cũ truyền nhầm
         [0.1] * 511,
         [0.1] * 513,
@@ -508,7 +477,6 @@ def test_cross_model_cosine_similarity_is_strictly_blocked():
 )
 def test_ensure_vector_512_rejects_invalid_inputs(bad_input):
     """Mọi dữ liệu ảnh/vector lỗi đều phải bị chặn với InvalidFaceVectorError."""
-=======
         [0.1] * 192,  # Chặn nhầm vector 192D MobileFaceNet
         [0.1] * 511,
         [0.0] * 512,  # Zero vector
@@ -520,12 +488,10 @@ def test_ensure_vector_512_rejects_invalid_inputs(bad_input):
     ],
 )
 def test_ensure_vector_512_rejects_invalid_inputs(bad_input):
->>>>>>> origin/dtk
     with pytest.raises(InvalidFaceVectorError):
         ensure_vector_512(bad_input)
 
 
-<<<<<<< HEAD
 # =====================================================================
 # 2. TEST XÁC THỰC 1:1 (VERIFY_STUDENT_FACE_512)
 # =====================================================================
@@ -737,7 +703,6 @@ def test_tv5_face_matching_service_adapter_compatibility():
 
     assert issubclass(FaceServiceUnavailableError, Exception)
 
-=======
 def test_ensure_vector_512_supports_valid_formats():
     raw_vec = _make_basis_vector(4, scale=2.0)
     assert np.allclose(ensure_vector_512(raw_vec.tolist()), raw_vec)
@@ -1004,4 +969,3 @@ def test_zero_biometric_logging(mock_db_env, caplog):
     )
     assert "0.7391824" not in caplog.text
     assert "0.5123456" not in caplog.text
->>>>>>> origin/dtk

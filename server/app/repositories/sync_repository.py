@@ -1,21 +1,15 @@
-import base64
-<<<<<<< HEAD
+﻿import base64
 import hashlib
-=======
 import binascii
 import hashlib
 import logging
->>>>>>> origin/dtk
 from datetime import timedelta
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError, DataError
 from app import db
 import math
-<<<<<<< HEAD
-=======
 
 log = logging.getLogger(__name__)
->>>>>>> origin/dtk
 from app.models import (
     Admin,
     Subject,
@@ -712,27 +706,19 @@ class SyncRepository(BaseRepository):
             if not student_id:
                 raise ValueError("Bảng 'students' yêu cầu bắt buộc: student_id.")
             obj.student_id = str(student_id)
-<<<<<<< HEAD
             
-=======
 
             raw_photo_data = SyncRepository._extract_raw_photo_base64(item)
 
->>>>>>> origin/dtk
             for field in (
                 "full_name",
                 "email",
                 "phone",
-<<<<<<< HEAD
                 "photo_path",
-=======
->>>>>>> origin/dtk
                 "face_embedding",
             ):
                 if field in item:
                     setattr(obj, field, item[field])
-<<<<<<< HEAD
-=======
 
             # Chỉ cập nhật photo_path trực tiếp khi không có photo_base64 và không phải data URI rác
             if (
@@ -742,7 +728,6 @@ class SyncRepository(BaseRepository):
             ):
                 obj.photo_path = item["photo_path"]
 
->>>>>>> origin/dtk
             if "checkin_password" in item:
                 obj.checkin_password = _format_checkin_password_on_push(item["checkin_password"])
 
@@ -767,7 +752,6 @@ class SyncRepository(BaseRepository):
 
                 obj.checkin_password = password_hash
 
-<<<<<<< HEAD
             # Task 17 & Bug Sync Avatar: Lưu ảnh thật vào server và tự động sinh vector 512
             raw_photo_data = item.get("photo_base64") or item.get("image_base64") or item.get("avatar_base64")
             if not raw_photo_data and item.get("photo_path") and str(item.get("photo_path")).startswith("data:image"):
@@ -792,13 +776,11 @@ class SyncRepository(BaseRepository):
                     # Nếu ảnh lỗi hoặc trích xuất thất bại, bỏ qua không ghi đè vector 512 rác
                     pass
             # Bảo mật: Không cho phép client trực tiếp gửi vector 512 lên ghi đè (chỉ server tự sinh từ ảnh)
-=======
             # Task 16 & 17: Bảo mật nguồn vector tin cậy
             # Tuyệt đối KHÔNG tin face_embedding_512, face_embedding_512_model hay photo_sha256 từ client.
             # Chỉ xử lý qua luồng ảnh offline + chống trùng chung + FaceServiceClient (MBF).
             if raw_photo_data:
                 SyncRepository._process_student_offline_photo(obj, raw_photo_data)
->>>>>>> origin/dtk
 
         elif table_name == "enrollments":
             student_id = item.get("student_id") or getattr(obj, "student_id", None)
@@ -835,7 +817,6 @@ class SyncRepository(BaseRepository):
 
     
     @staticmethod
-<<<<<<< HEAD
     def _to_safe_dict(row):
         data = row.to_dict()
 
@@ -855,7 +836,6 @@ class SyncRepository(BaseRepository):
             data.pop(field, None)
         is_student = (
             getattr(row, "__tablename__", None) == "students"
-=======
     def _extract_raw_photo_base64(item: dict):
         raw = item.get("photo_base64") or item.get("image_base64") or item.get("avatar_base64")
         if not raw and item.get("photo_path") and str(item.get("photo_path")).startswith("data:image"):
@@ -1039,7 +1019,6 @@ class SyncRepository(BaseRepository):
         is_student = (
             isinstance(row, Student)
             or getattr(row, "__tablename__", None) == "students"
->>>>>>> origin/dtk
             or row.__class__.__name__ == "Student"
         )
 
@@ -1053,15 +1032,12 @@ class SyncRepository(BaseRepository):
             else:
                 data.pop("checkin_password", None)
 
-<<<<<<< HEAD
             # Task 17 & 18: Không trả face_embedding_512 về cho Android để tối ưu băng thông
             data.pop("face_embedding_512", None)
-=======
             # Task 16, 17 & 18: Không trả face_embedding_512 & face_embedding_512_model về cho Android
             # (giữ nguyên contract pull cũ cho đến khi TV7 chốt contract Android MBF mới)
             data.pop("face_embedding_512", None)
             data.pop("face_embedding_512_model", None)
->>>>>>> origin/dtk
 
             # Đồng bộ avatar về cho Android: photo_base64 và photo_sha256
             photo_path = getattr(row, "photo_path", None)
@@ -1090,10 +1066,7 @@ class SyncRepository(BaseRepository):
                 "checkin_password",
                 "face_embedding",
                 "face_embedding_512",
-<<<<<<< HEAD
-=======
                 "face_embedding_512_model",
->>>>>>> origin/dtk
             ):
                 data.pop(field, None)
 

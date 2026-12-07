@@ -1,5 +1,4 @@
-"""
-<<<<<<< HEAD
+﻿"""
 Script kiểm thử logic độc lập cho Task 16, 17, 18 (Module Đồng bộ).
 Chạy trực tiếp bằng lệnh: python test_sync_tasks.py
 """
@@ -84,7 +83,6 @@ def run_sync_unit_tests():
     print("\n" + "=" * 65)
     print(" KẾT QUẢ: TẤT CẢ CÁC BÀI TEST TASK 16, 17, 18 ĐỀU ĐẠT 100%! ")
     print("=" * 65)
-=======
 Script kiểm thử độc lập cho Task 16, 17, 18 (TV6 - Đồng bộ Server MBF + Model Identity).
 Chạy trực tiếp bằng lệnh: python test_sync_tasks.py
 (Không cần Docker hay cài thêm thư viện ngoài; chạy được trực tiếp trên Python host).
@@ -429,7 +427,6 @@ def run_sync_unit_tests():
     print("\n" + "=" * 70)
     print(" KẾT QUẢ: TẤT CẢ CÁC BÀI TEST TASK 16, 17, 18 (LINH - TV6) ĐẠT 100%! ")
     print("=" * 70)
->>>>>>> origin/dtk
 
 
 if __name__ == "__main__":

@@ -1,12 +1,10 @@
-"""
-<<<<<<< HEAD
+﻿"""
 Script kiểm thử độc lập cho Task 5 & Task 6 (FaceServiceClient).
 Chạy trực tiếp bằng lệnh: python test_face_service.py
 """
 import sys
 import os
 import math
-=======
 Script kiểm thử độc lập cho Task 4, 5, 6 (TV2 - FaceServiceClient MBF/R50).
 Chạy trực tiếp bằng lệnh: python test_face_service.py
 """
@@ -19,13 +17,11 @@ import sys
 import urllib.error
 import urllib.parse
 from unittest.mock import patch
->>>>>>> origin/dtk
 
 # Thêm server/app vào sys.path để import trực tiếp services mà không phụ thuộc app/__init__.py
 app_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app")
 sys.path.insert(0, app_dir)
 
-<<<<<<< HEAD
 try:
     from services.face_service_client import (
         FaceServiceClient,
@@ -45,7 +41,6 @@ except ImportError:
         FaceServiceTimeoutError,
         FaceServiceUnavailableError,
         get_face_service_client,
-=======
 from services.face_service_client import (
     DEFAULT_FACE_MODEL,
     SUPPORTED_MODELS,
@@ -91,12 +86,10 @@ def _err(code: int, payload) -> urllib.error.HTTPError:
         "Error",
         {},
         io.BytesIO(json.dumps(payload).encode("utf-8")),
->>>>>>> origin/dtk
     )
 
 
 def run_all_tests():
-<<<<<<< HEAD
     print("=" * 65)
     print(" BẮT ĐẦU KIỂM THỬ TASK 5 & TASK 6 (FACE SERVICE CLIENT)")
     print("=" * 65)
@@ -161,7 +154,6 @@ def run_all_tests():
     print("\n" + "=" * 65)
     print(" KẾT QUẢ: TẤT CẢ CÁC BÀI TEST TASK 5 & 6 ĐỀU ĐẠT 100%! ")
     print("=" * 65)
-=======
     print("=" * 70)
     print(" BẮT ĐẦU KIỂM THỬ TASK 4, 5, 6 (TV2 - FACE SERVICE CLIENT MBF/R50)")
     print("=" * 70)
@@ -288,7 +280,6 @@ def run_all_tests():
     print("\n" + "=" * 70)
     print(" KẾT QUẢ: TẤT CẢ CÁC BÀI TEST TASK 4, 5, 6 (THÙY - TV2) ĐẠT 100%! ")
     print("=" * 70)
->>>>>>> origin/dtk
 
 
 if __name__ == "__main__":

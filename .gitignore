@@ -1,5 +1,4 @@
-<<<<<<< HEAD
-﻿.env
+﻿﻿.env
 *.env
 !*.env.example
 models/
@@ -7,7 +6,6 @@ Face-service/models/
 __pycache__/
 *.pyc
 .pytest_cache/
-=======
 # Python
 __pycache__/
 *.py[cod]
@@ -39,4 +37,3 @@ Thumbs.db
 
 # Student uploaded photos
 /server/uploads/
->>>>>>> origin/dtk

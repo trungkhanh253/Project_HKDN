@@ -1,5 +1,4 @@
-<<<<<<< HEAD
-import uuid
+﻿import uuid
 import io
 import base64
 import hashlib
@@ -9,7 +8,6 @@ from PIL import Image
 pytestmark = pytest.mark.api
 
 
-=======
 """
 Bộ kiểm thử Task 16, 17, 18 (TV6 - Đồng bộ Server MBF 512D + Model Identity + Avatar):
 - Phần 1 (Unit Tests): Chạy nhanh không cần Docker/DB, kiểm tra toàn bộ logic SyncRepository.
@@ -374,7 +372,6 @@ def test_unit_pull_safe_dict_strips_512_and_512_model():
 # PHẦN 2: LIVE API INTEGRATION TESTS (Chạy khi có Server Docker hkdn_api)
 # ============================================================================
 
->>>>>>> origin/dtk
 @pytest.fixture
 def api_auth(api, auth):
     session = api
@@ -387,7 +384,6 @@ def api_auth(api, auth):
         session.headers.update(old_headers)
 
 
-<<<<<<< HEAD
 def _create_test_image_b64(width=200, height=200, color="blue"):
     buf = io.BytesIO()
     img = Image.new("RGB", (width, height), color=color)
@@ -396,8 +392,6 @@ def _create_test_image_b64(width=200, height=200, color="blue"):
     return base64.b64encode(raw).decode("ascii"), raw
 
 
-=======
->>>>>>> origin/dtk
 def _get_students_from_pull(pull_data):
     changes = pull_data.get("changes", [])
     if isinstance(changes, list):
@@ -407,7 +401,6 @@ def _get_students_from_pull(pull_data):
     return []
 
 
-<<<<<<< HEAD
 def test_sync_push_saves_real_photo_and_generates_512(api_auth, v1):
     """Task 17 & Bug Avatar: Khi push sinh viên có ảnh hợp lệ, server lưu ảnh thật và tự động sinh 512."""
     stu_uuid = str(uuid.uuid4())
@@ -416,7 +409,6 @@ def test_sync_push_saves_real_photo_and_generates_512(api_auth, v1):
     photo_b64, photo_raw = _create_test_image_b64()
 
     # 1. Push sinh viên kèm photo_base64
-=======
 @pytest.mark.api
 def test_sync_push_and_pull_avatar_never_leaks_512_or_model(api_auth, v1):
     """Task 17 & 18: Push ảnh offline -> Pull trả photo_base64 + photo_sha256, tuyệt đối không lộ 512/model."""
@@ -430,7 +422,6 @@ def test_sync_push_and_pull_avatar_never_leaks_512_or_model(api_auth, v1):
     r_init = api_auth.get(f"{v1}/sync/status")
     base_seq = r_init.json().get("latest_seq", 0)
 
->>>>>>> origin/dtk
     r_push = api_auth.post(
         f"{v1}/sync/push",
         json={
@@ -438,13 +429,11 @@ def test_sync_push_and_pull_avatar_never_leaks_512_or_model(api_auth, v1):
                 {
                     "uuid": stu_uuid,
                     "student_id": student_id,
-<<<<<<< HEAD
                     "full_name": "Sinh Vien Co Anh That",
                     "face_embedding": vector_192,
                     "photo_base64": photo_b64,
                     "checkin_password": "pbkdf2_sha256$260000$test$validhash",
                     "updated_at": "2026-11-28T10:00:00Z",
-=======
                     "full_name": "Sinh Vien Sync MBF",
                     "face_embedding": vector_192,
                     "face_embedding_512": [0.99] * 512,
@@ -452,13 +441,11 @@ def test_sync_push_and_pull_avatar_never_leaks_512_or_model(api_auth, v1):
                     "photo_base64": photo_b64,
                     "checkin_password": "pbkdf2_sha256$260000$test$validhash",
                     "updated_at": "2026-12-06T10:00:00Z",
->>>>>>> origin/dtk
                 }
             ]
         },
     )
     assert r_push.status_code == 200, f"Push thất bại: {r_push.text}"
-<<<<<<< HEAD
     push_res = r_push.json()
     assert stu_uuid in push_res.get("synced_uuids", [])
 
@@ -560,7 +547,6 @@ def test_sync_idempotency_push_duplicate_ignored(api_auth, v1):
     student_id = f"SV_IDEM_{uuid.uuid4().hex[:8].upper()}"
 
     payload = {
-=======
     assert stu_uuid in r_push.json().get("synced_uuids", [])
 
     r_pull = api_auth.get(f"{v1}/sync/pull?since_seq={base_seq}")
@@ -583,12 +569,10 @@ def test_sync_retry_idempotency_and_lww_conflict(api_auth, v1):
     student_id = f"SV_LWW_{uuid.uuid4().hex[:8].upper()}"
 
     payload_new = {
->>>>>>> origin/dtk
         "students": [
             {
                 "uuid": stu_uuid,
                 "student_id": student_id,
-<<<<<<< HEAD
                 "full_name": "Sinh Vien Idempotent",
                 "face_embedding": [0.02] * 192,
                 "updated_at": "2026-11-28T13:00:00Z",
@@ -605,7 +589,6 @@ def test_sync_retry_idempotency_and_lww_conflict(api_auth, v1):
     r2 = api_auth.post(f"{v1}/sync/push", json=payload)
     assert r2.status_code == 200
     assert stu_uuid in r2.json().get("synced_uuids", [])
-=======
                 "full_name": "Ten Moi Hon",
                 "face_embedding": _unit_vec(192, 0.2),
                 "updated_at": "2026-12-06T12:00:00Z",
@@ -644,4 +627,3 @@ def test_sync_requires_auth_access_control(api, v1):
     assert r_push.status_code == 401
     r_pull = api.get(f"{v1}/sync/pull?since_seq=0", timeout=10)
     assert r_pull.status_code == 401
->>>>>>> origin/dtk

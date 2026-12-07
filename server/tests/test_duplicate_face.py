@@ -1,4 +1,4 @@
-
+﻿
 import io
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -14,10 +14,7 @@ from app.services.student_registration_service import (
     FaceAlreadyRegisteredError,
     DuplicateFaceError,
     DuplicatePhotoError,
-<<<<<<< HEAD
-=======
     StudentRegistrationError,
->>>>>>> origin/dtk
 )
 
 from app import routes
@@ -51,18 +48,12 @@ def mock_repository(monkeypatch):
         get_student=Mock(return_value=None),
         find_hash=Mock(return_value=None),
         find_face=Mock(return_value=None),
-<<<<<<< HEAD
-=======
         has_face_embeddings=Mock(return_value=False),
->>>>>>> origin/dtk
         extract=Mock(
             return_value=(
                 [0.1] * 192,
                 [0.1] * 512,
-<<<<<<< HEAD
-=======
                 "mbf",
->>>>>>> origin/dtk
             )
         ),
         create=Mock(),
@@ -104,14 +95,11 @@ def mock_repository(monkeypatch):
         "extract_face_embeddings",
         mocks.extract,
     )
-<<<<<<< HEAD
-=======
     monkeypatch.setattr(
         StudentRepository,
         "has_face_embeddings",
         mocks.has_face_embeddings,
     )
->>>>>>> origin/dtk
 
     return mocks
 
@@ -140,12 +128,9 @@ def test_duplicate_face_detected(
     with pytest.raises(DuplicateFaceError) as exc:
         StudentRegistrationService \
             ._ensure_face_not_duplicate(
-<<<<<<< HEAD
                 embedding_512
-=======
                 embedding_512,
                 model="mbf",
->>>>>>> origin/dtk
             )
 
     assert exc.value.student_id == "SV001"
@@ -157,12 +142,9 @@ def test_non_duplicate_face(
 ):
     StudentRegistrationService \
         ._ensure_face_not_duplicate(
-<<<<<<< HEAD
             embedding_512
-=======
             embedding_512,
             model="mbf",
->>>>>>> origin/dtk
         )
 
     mock_repository.find_face.assert_called_once()
@@ -171,12 +153,10 @@ def test_non_duplicate_face(
 def test_exclude_current_student(
     embedding_512,
     mock_repository,
-<<<<<<< HEAD
 ):
     StudentRegistrationService \
         ._ensure_face_not_duplicate(
             embedding_512,
-=======
     monkeypatch,
 ):
     monkeypatch.setattr(
@@ -193,20 +173,16 @@ def test_exclude_current_student(
         ._ensure_face_not_duplicate(
             embedding_512,
             model="mbf",
->>>>>>> origin/dtk
             exclude_student_id="SV001",
         )
 
     mock_repository.find_face.assert_called_once_with(
         embedding_512,
-<<<<<<< HEAD
         StudentRegistrationService.face_duplicate_threshold(),
         exclude_student_id="SV001",
-=======
         0.40,
         exclude_student_id="SV001",
         model="mbf",
->>>>>>> origin/dtk
     )
 
 
@@ -228,11 +204,9 @@ def test_threshold_passed_to_repository(
     embedding_512,
     mock_repository,
 ):
-<<<<<<< HEAD
     monkeypatch.setenv(
         "FACE_DUPLICATE_THRESHOLD",
         "0.40",
-=======
     mock_client = Mock()
     mock_client.get_threshold.return_value = 0.40
 
@@ -240,16 +214,13 @@ def test_threshold_passed_to_repository(
         "app.services.student_registration_service."
         "get_face_service_client",
         Mock(return_value=mock_client),
->>>>>>> origin/dtk
     )
 
     StudentRegistrationService \
         ._ensure_face_not_duplicate(
-<<<<<<< HEAD
             embedding_512
         )
 
-=======
             embedding_512,
             model="mbf",
         )
@@ -258,20 +229,16 @@ def test_threshold_passed_to_repository(
         "mbf"
     )
 
->>>>>>> origin/dtk
     mock_repository.find_face.assert_called_once_with(
         embedding_512,
         0.40,
         exclude_student_id=None,
-<<<<<<< HEAD
     )
 
 
-=======
         model="mbf",
     )
 
->>>>>>> origin/dtk
 def test_register_duplicate_face(
     photo,
     mock_repository,
@@ -516,8 +483,6 @@ def test_duplicate_student_id_hidden(
 
         assert error["code"] == "FACE_ALREADY_REGISTERED"
         assert error["details"]["student_id"] is None
-<<<<<<< HEAD
-=======
 
 def test_extract_mbf_with_192(monkeypatch):
     mock_client = Mock()
@@ -810,4 +775,3 @@ def test_register_rejects_r50_failure(
     mock_repository.create.assert_not_called()
 
     assert list(tmp_path.iterdir()) == []
->>>>>>> origin/dtk

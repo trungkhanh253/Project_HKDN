@@ -1,5 +1,4 @@
-<<<<<<< HEAD
-import math
+﻿import math
 import unittest
 try:
     import pytest
@@ -76,7 +75,6 @@ class TestFaceServiceClient(unittest.TestCase):
         client_1 = get_face_service_client()
         client_2 = get_face_service_client()
         self.assertIs(client_1, client_2)
-=======
 import io
 import json
 import math
@@ -517,7 +515,6 @@ class TestFaceServiceRealIntegration(unittest.TestCase):
         img_bytes = self.sample_path.read_bytes()
         with self.assertRaises((FaceServiceTimeoutError, FaceServiceUnavailableError)):
             client.extract_embeddings(img_bytes, filename="AnhChinhDien.jpg", model="mbf", include_192=False)
->>>>>>> origin/dtk
 
 
 if __name__ == "__main__":

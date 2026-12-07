@@ -1,6 +1,5 @@
 ﻿........................................................................ [ 59%]
 xX....FF....................F...ssssss...ssssssss                        [100%]
-================================== FAILURES ===================================
 ______________________ test_cors_rejects_unknown_origin _______________________
 tests\test_security.py:235: in test_cors_rejects_unknown_origin
     assert "Access-Control-Allow-Origin" not in r.headers
@@ -17,7 +16,6 @@ tests\test_sync_edge_cases.py:164: in test_unknown_route_returns_json_error
     assert r.status_code == 404
 E   assert 405 == 404
 E    +  where 405 = <Response [405]>.status_code
-============================== warnings summary ===============================
 ..\..\AppData\Local\Programs\Python\Python312\Lib\site-packages\anyio\pytest_plugin.py:14
   C:\Users\Dat\AppData\Local\Programs\Python\Python312\Lib\site-packages\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
   The CallSpec2 alias will be removed in pytest 10.
@@ -26,8 +24,6 @@ E    +  where 405 = <Response [405]>.status_code
     from _pytest.python import CallSpec2
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-=================================== XPASSES ===================================
-=========================== short test summary info ===========================
 SKIPPED [1] tests\test_sync_rbac.py:195: Missing RBAC test environment: TEST_ADMIN_A_EMAIL, TEST_ADMIN_A_PASSWORD, TEST_ADMIN_A_ID, TEST_ADMIN_B_EMAIL, TEST_ADMIN_B_PASSWORD, TEST_ADMIN_B_ID
 SKIPPED [1] tests\test_sync_rbac.py:200: Missing RBAC test environment: TEST_ADMIN_A_EMAIL, TEST_ADMIN_A_PASSWORD, TEST_ADMIN_A_ID, TEST_ADMIN_B_EMAIL, TEST_ADMIN_B_PASSWORD, TEST_ADMIN_B_ID
 SKIPPED [1] tests\test_sync_rbac.py:205: Missing RBAC test environment: TEST_ADMIN_A_EMAIL, TEST_ADMIN_A_PASSWORD, TEST_ADMIN_A_ID, TEST_ADMIN_B_EMAIL, TEST_ADMIN_B_PASSWORD, TEST_ADMIN_B_ID
