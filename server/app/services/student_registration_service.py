@@ -149,7 +149,6 @@ class StudentRegistrationService:
 
         embeddings = client.extract_embeddings(
             image_bytes,
-            filename=f"student{extension}"
             filename=f"student{extension}",
             model="mbf",
             include_192=True,
