@@ -149,7 +149,9 @@ class StudentRegistrationService:
 
         embeddings = client.extract_embeddings(
             image_bytes,
-            filename=f"student{extension}"
+            filename=f"student{extension}",
+            model="mbf",
+            include_192=True,
         )
 
         embedding_192 = StudentRepository.validate_embedding(
@@ -162,12 +164,19 @@ class StudentRegistrationService:
             512
         )
 
+        embedding_model = embeddings.get("model")
+
         if embedding_192 is None or embedding_512 is None:
             raise StudentRegistrationError(
                 "Face Service không trả về đầy đủ hai vector."
             )
 
-        return embedding_192, embedding_512
+        if embedding_model != "mbf":
+            raise StudentRegistrationError(
+                "Face Service không trả về đúng model MBF."
+            )
+
+        return embedding_192, embedding_512, embedding_model
 
     # ---------- Chống trùng ----------
 
@@ -184,15 +193,27 @@ class StudentRegistrationService:
             )
 
     @classmethod
-    def _ensure_face_not_duplicate(cls, embedding_512, exclude_student_id=None):
+    def _ensure_face_not_duplicate(
+        cls,
+        embedding_512,
+        model,
+        exclude_student_id=None,
+    ):
+        client = get_face_service_client()
+
+        threshold = client.get_threshold(model)
+
         dup = StudentRepository.find_duplicate_face(
             embedding_512,
-            cls.face_duplicate_threshold(),
+            threshold,
             exclude_student_id=exclude_student_id,
+            model=model,
         )
 
         if dup is not None:
-            raise DuplicateFaceError(student_id=dup.student_id)
+            raise DuplicateFaceError(
+                student_id=dup.student_id
+            )
 
     @staticmethod
     def _is_sha256_conflict(exc: IntegrityError) -> bool:
@@ -229,11 +250,18 @@ class StudentRegistrationService:
         cls._ensure_photo_not_duplicate(digest)
 
         # 2. Sinh vector rồi kiểm tra trùng khuôn mặt
-        embedding_192, embedding_512 = cls.extract_face_embeddings(
+        embedding_192, embedding_512, embedding_model = cls.extract_face_embeddings(
             prepared["image_bytes"],
             prepared["extension"]
         )
-        cls._ensure_face_not_duplicate(embedding_512)
+        cls._ensure_face_not_duplicate(
+            embedding_512,
+            model=embedding_model,
+        )
+        cls._ensure_legacy_face_not_duplicate(
+            prepared["image_bytes"],
+            prepared["extension"],
+        )
 
         photo_filename = None
 
@@ -244,6 +272,7 @@ class StudentRegistrationService:
             student_data["photo_sha256"] = digest
             student_data["face_embedding"] = embedding_192
             student_data["face_embedding_512"] = embedding_512
+            student_data["face_embedding_512_model"] = embedding_model
 
             student = StudentRepository.create_student(
                 student_data,
@@ -299,10 +328,21 @@ class StudentRegistrationService:
         cls._ensure_photo_not_duplicate(digest, exclude_student_id=student_id)
 
         # 2. Sinh vector rồi kiểm tra trùng khuôn mặt, loại trừ chính sinh viên này
-        embedding_192, embedding_512 = (
+        embedding_192, embedding_512, embedding_model = (
             cls.extract_face_embeddings(image_bytes, extension)
         )
-        cls._ensure_face_not_duplicate(embedding_512, exclude_student_id=student_id)
+
+        cls._ensure_face_not_duplicate(
+            embedding_512,
+            model=embedding_model,
+            exclude_student_id=student_id,
+        )
+
+        cls._ensure_legacy_face_not_duplicate(
+            image_bytes,
+            extension,
+            exclude_student_id=student_id,
+        )
 
         new_photo = None
 
@@ -314,6 +354,7 @@ class StudentRegistrationService:
                 "photo_sha256": digest,
                 "face_embedding": embedding_192,
                 "face_embedding_512": embedding_512,
+                "face_embedding_512_model": embedding_model,
             }
 
             updated = StudentRepository.update_student(
@@ -363,3 +404,44 @@ class StudentRegistrationService:
                 logging.exception("Failed to delete old student photo")
 
         return updated
+
+    @classmethod
+    def _ensure_legacy_face_not_duplicate(
+        cls,
+        image_bytes,
+        extension,
+        exclude_student_id=None,
+    ):
+        if not StudentRepository.has_face_embeddings(
+            model="r50",
+            exclude_student_id=exclude_student_id,
+        ):
+            return
+
+        client = get_face_service_client()
+
+        embeddings = client.extract_embeddings(
+            image_bytes,
+            filename=f"student{extension}",
+            model="r50",
+            include_192=False,
+        )
+
+        embedding_r50 = StudentRepository.validate_embedding(
+            embeddings.get("embedding"),
+            512,
+        )
+
+        if (
+            embedding_r50 is None
+            or embeddings.get("model") != "r50"
+        ):
+            raise StudentRegistrationError(
+                "Không thể kiểm tra trùng khuôn mặt R50."
+            )
+
+        cls._ensure_face_not_duplicate(
+            embedding_r50,
+            model="r50",
+            exclude_student_id=exclude_student_id,
+        )

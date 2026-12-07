@@ -154,6 +154,12 @@ class Student(db.Model, SyncMetadataMixin):
                 "photo_sha256 IS NOT NULL AND deleted_at IS NULL"
             ),
         ),
+
+        db.CheckConstraint(
+            "face_embedding_512_model IS NULL OR "
+            "face_embedding_512_model IN ('r50', 'mbf')",
+            name="ck_students_face_embedding_512_model",
+        ),
     )
     student_id = db.Column(db.String(255), primary_key=True)
     full_name = db.Column(db.String(255), nullable=True)
@@ -163,6 +169,7 @@ class Student(db.Model, SyncMetadataMixin):
     checkin_password = db.Column(db.String(255), nullable=True)
     face_embedding = db.Column(Vector(192), nullable=True)
     face_embedding_512 = db.Column(Vector(512), nullable=True)
+    face_embedding_512_model = db.Column(db.String(16), nullable=True)
     photo_sha256 = db.Column(db.String(64), nullable=True, index=True)
 
     def to_dict(self):

@@ -88,14 +88,40 @@ CREATE TABLE students (
     phone VARCHAR(50),
     photo_path TEXT,
     checkin_password VARCHAR(255),
+
     face_embedding VECTOR(192),
+    face_embedding_512 VECTOR(512),
+    face_embedding_512_model VARCHAR(16),
+    photo_sha256 VARCHAR(64),
+
     -- Cột đồng bộ hệ thống
     uuid VARCHAR(255) UNIQUE NOT NULL,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP,
-    seq BIGINT UNIQUE NOT NULL DEFAULT nextval('global_sync_seq')
+    seq BIGINT UNIQUE NOT NULL DEFAULT nextval('global_sync_seq'),
+
+    -- Kiểm tra model của vector 512D
+    CONSTRAINT ck_students_face_embedding_512_model
+    CHECK (
+        face_embedding_512_model IS NULL
+        OR face_embedding_512_model IN ('r50', 'mbf')
+    )
 );
+
+-- Index phục vụ đồng bộ
 CREATE INDEX ix_students_seq ON students (seq);
+
+-- Index phục vụ tìm kiếm SHA-256
+CREATE INDEX ix_students_photo_sha256
+ON students (photo_sha256);
+
+-- Ngăn đăng ký trùng ảnh giữa các sinh viên đang hoạt động
+CREATE UNIQUE INDEX uq_students_photo_sha256_active
+ON students (photo_sha256)
+WHERE photo_sha256 IS NOT NULL
+AND deleted_at IS NULL;
+
+-- Trigger đồng bộ hệ thống
 CREATE TRIGGER trg_students_sync_metadata
 BEFORE INSERT OR UPDATE ON students
 FOR EACH ROW EXECUTE FUNCTION bump_sync_metadata();

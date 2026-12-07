@@ -1,4 +1,4 @@
-﻿import os
+import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -29,7 +29,7 @@ from app.auth import (
     require_auth,
 )
 from app.repositories.student_repository import StudentRepository
-from app.repositories.subject_repository import SubjectRepository
+from app.repositories.subject_repository import SubjectRepository, validate_semester_dates
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
@@ -46,6 +46,7 @@ from app.services.face_matching_service import (
     FaceServiceUnavailableError,
     FaceNotDetectedError,
 )
+from app.validators import validate_student_fields
 
 from app.services.student_registration_service import (
     StudentRegistrationService,
@@ -690,6 +691,15 @@ def create_student():
     student_id = validated["student_id"]
     subject_id = validated.get("subject_id")
 
+    validation_err = validate_student_fields(
+        full_name=validated.get("full_name"),
+        phone=validated.get("phone"),
+        email=validated.get("email"),
+        require_full_name=True,
+    )
+    if validation_err:
+        return error_response("VALIDATION_ERROR", validation_err, 422)
+
     # Giang vien phai dang ky sinh vien vao mon minh phu trach
     if admin.role != "SUPER_ADMIN" and not subject_id:
         return error_response(
@@ -906,6 +916,15 @@ def update_student(student_id: str):
                     400
                 )
 
+            validation_err = validate_student_fields(
+                full_name=data.get("full_name") if "full_name" in data else None,
+                phone=data.get("phone") if "phone" in data else None,
+                email=data.get("email") if "email" in data else None,
+                require_full_name=("full_name" in data),
+            )
+            if validation_err:
+                return error_response("VALIDATION_ERROR", validation_err, 422)
+
             updated = StudentRepository.update_student(
                 student_id,
                 data
@@ -1090,17 +1109,22 @@ def _handle_attendance_record(is_face_mode: bool = False):
         )
 
     # Nếu có điểm danh bằng ảnh, thực hiện xác thực khuôn mặt (Task 13, 14)
-    score = None
+    verify_outcome = None
     if is_face_checkin:
         try:
-            is_matched, score, message = FaceMatchingService.verify_face(student, image_file)
-            if not is_matched:
+            verify_outcome = FaceMatchingService.verify_face_with_model(student, image_file)
+            if not verify_outcome.matched:
                 # Không lưu điểm danh nếu xác thực thất bại
                 return error_response(
-                    "FACE_VERIFICATION_FAILED",
-                    message,
-                    422,
-                    details={"score": score, "threshold": 0.40},
+                    verify_outcome.status,
+                    verify_outcome.message,
+                    verify_outcome.http_status,
+                    details={
+                        "score": round(float(verify_outcome.score), 4),
+                        "threshold": round(float(verify_outcome.threshold), 4),
+                        "model": verify_outcome.model,
+                        "threshold_provisional": verify_outcome.threshold_provisional,
+                    },
                 )
         except FaceServiceUnavailableError as exc:
             # Lỗi service bên ngoài -> không lưu điểm danh
@@ -1131,8 +1155,11 @@ def _handle_attendance_record(is_face_mode: bool = False):
         ),
         "checkin": checkin.to_dict(),
     }
-    if score is not None:
-        res_data["score"] = round(score, 4)
+    if verify_outcome is not None:
+        res_data["score"] = round(float(verify_outcome.score), 4)
+        res_data["threshold"] = round(float(verify_outcome.threshold), 4)
+        res_data["model"] = verify_outcome.model
+        res_data["threshold_provisional"] = verify_outcome.threshold_provisional
 
     return jsonify(res_data), status_code
 
@@ -1271,6 +1298,21 @@ def create_subject():
     if not subject_id or not subject_name:
         return error_response("VALIDATION_ERROR", "Trường subject_id và subject_name là bắt buộc.", 422)
 
+    try:
+        norm_start, norm_end = validate_semester_dates(
+            data.get("semester_start_date"),
+            data.get("semester_end_date"),
+            start_provided=True,
+            end_provided=True,
+        )
+    except ValueError as exc:
+        return error_response("VALIDATION_ERROR", str(exc), 422)
+
+    data["subject_id"] = subject_id
+    data["subject_name"] = subject_name
+    data["semester_start_date"] = norm_start
+    data["semester_end_date"] = norm_end
+
     # Phân quyền: nếu là giảng viên (ADMIN), tự động gán instructor_id là chính mình
     if admin.role != "SUPER_ADMIN":
         data["instructor_id"] = admin.admin_id
@@ -1325,6 +1367,25 @@ def update_subject(subject_id: str):
 
     if admin.role != "SUPER_ADMIN" and "instructor_id" in data:
         data["instructor_id"] = admin.admin_id
+
+    start_provided = "semester_start_date" in data
+    end_provided = "semester_end_date" in data
+    if start_provided or end_provided:
+        try:
+            norm_start, norm_end = validate_semester_dates(
+                data.get("semester_start_date"),
+                data.get("semester_end_date"),
+                existing_start=subject.semester_start_date,
+                existing_end=subject.semester_end_date,
+                start_provided=start_provided,
+                end_provided=end_provided,
+            )
+        except ValueError as exc:
+            return error_response("VALIDATION_ERROR", str(exc), 422)
+        if start_provided:
+            data["semester_start_date"] = norm_start
+        if end_provided:
+            data["semester_end_date"] = norm_end
 
     updated = SubjectRepository.update(subject_id, data)
     return jsonify(updated.to_dict()), 200
