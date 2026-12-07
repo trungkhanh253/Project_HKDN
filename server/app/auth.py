@@ -43,16 +43,16 @@ def hash_password_sha256(password: str) -> str:
     return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
 
-def verify_password(plain_or_hashed: str, stored_hash: str) -> bool:
-    if not plain_or_hashed or not stored_hash:
+def verify_password(plain_password: str, stored_hash: str) -> bool:
+    if not isinstance(plain_password, str) or not isinstance(stored_hash, str):
         return False
-    # Trường hợp client gửi plain password, so khớp với SHA-256 trong DB
-    if hash_password_sha256(plain_or_hashed).lower() == stored_hash.lower():
-        return True
-    # Trường hợp client đã băm SHA-256 trước khi gửi hoặc lưu trực tiếp
-    if hmac.compare_digest(plain_or_hashed.lower(), stored_hash.lower()):
-        return True
-    return False
+    if not plain_password or not stored_hash:
+        return False
+    # BUG-AUTH-01: Chỉ so khớp SHA-256 của mật khẩu gốc; chặn đăng nhập bằng chuỗi hash trực tiếp (Pass-the-Hash)
+    return hmac.compare_digest(
+        hash_password_sha256(plain_password).lower(),
+        stored_hash.lower(),
+    )
 
 
 def create_jwt_token(admin_id: str, email: str, role: str, token_type: str = "access", expires_in: int = None) -> str:

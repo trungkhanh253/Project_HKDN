@@ -33,8 +33,8 @@ def test_nullable_embedding():
     assert _validate_embedding(None) is None
 
 @pytest.mark.parametrize("value", [
-    "123456",
     "",
+    "   ",
     123456,
     True,
     [],
@@ -55,3 +55,29 @@ def test_checkin_password_rejects_invalid_input(value):
             incoming_deleted_at=None,
             is_new=False,
         )
+
+
+def test_checkin_password_auto_hashes_plaintext_and_preserves_hash():
+    student_raw = SimpleNamespace(student_id="TEST002")
+    SyncRepository._apply_fields(
+        "students",
+        student_raw,
+        {"student_id": "TEST002", "checkin_password": "password123"},
+        incoming_updated_at=None,
+        incoming_deleted_at=None,
+        is_new=False,
+    )
+    assert student_raw.checkin_password != "password123"
+    assert student_raw.checkin_password.startswith("pbkdf2_sha256$")
+
+    pre_hashed = "$checkin$1$600000$salt$hashvalue12345"
+    student_hashed = SimpleNamespace(student_id="TEST003")
+    SyncRepository._apply_fields(
+        "students",
+        student_hashed,
+        {"student_id": "TEST003", "checkin_password": pre_hashed},
+        incoming_updated_at=None,
+        incoming_deleted_at=None,
+        is_new=False,
+    )
+    assert student_hashed.checkin_password == pre_hashed

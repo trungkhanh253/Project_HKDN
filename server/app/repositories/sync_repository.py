@@ -60,14 +60,15 @@ def _hash_password_if_needed(raw_password: str) -> str:
     return hashlib.sha256(raw_password.encode("utf-8")).hexdigest()
 
 
-def _format_checkin_password_on_push(val: str) -> str:
-    if not val:
+def _format_checkin_password_on_push(val):
+    if val is None:
         return None
-    val_str = str(val).strip()
+    if not isinstance(val, str) or not val.strip():
+        raise ValueError("checkin_password phải là chuỗi không rỗng hoặc hash hợp lệ.")
+    val_str = val.strip()
     if val_str.startswith(("pbkdf2_sha256$", "$checkin$", "pbkdf2:")):
         return val_str
     import secrets
-    import base64
     salt = secrets.token_hex(8)
     iterations = 260000
     derived = hashlib.pbkdf2_hmac("sha256", val_str.encode("utf-8"), salt.encode("utf-8"), iterations)
@@ -725,29 +726,15 @@ class SyncRepository(BaseRepository):
             ):
                 obj.photo_path = item["photo_path"]
 
-            if "checkin_password" in item:
-                obj.checkin_password = _format_checkin_password_on_push(item["checkin_password"])
-
             if "face_embedding" in item:
                 obj.face_embedding = _validate_embedding(
                     item["face_embedding"]
                 )
 
+            # BUG-SYNC-01: Tự động hash mật khẩu điểm danh thô sang pbkdf2_sha256$,
+            # giữ nguyên hash hợp lệ ($checkin$, pbkdf2_sha256$), từ chối rỗng/sai kiểu dữ liệu.
             if "checkin_password" in item:
-                password_hash = item["checkin_password"]
-
-                if password_hash is not None:
-                    if (
-                        not isinstance(password_hash, str)
-                        or not password_hash.startswith(
-                            ("pbkdf2_sha256$", "$checkin$")
-                        )
-                    ):
-                        raise ValueError(
-                            "checkin_password phải là hash hợp lệ."
-                        )
-
-                obj.checkin_password = password_hash
+                obj.checkin_password = _format_checkin_password_on_push(item["checkin_password"])
 
             # Task 16 & 17: Bảo mật nguồn vector tin cậy
             # Tuyệt đối KHÔNG tin face_embedding_512, face_embedding_512_model hay photo_sha256 từ client.

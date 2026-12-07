@@ -29,7 +29,11 @@ from app.auth import (
     require_auth,
 )
 from app.repositories.student_repository import StudentRepository
-from app.repositories.subject_repository import SubjectRepository, validate_semester_dates
+from app.repositories.subject_repository import (
+    SubjectRepository,
+    validate_enrollment_status,
+    validate_semester_dates,
+)
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
@@ -1458,7 +1462,11 @@ def enroll_student_to_subject(subject_id: str):
     if not student_id:
         return error_response("VALIDATION_ERROR", "Trường student_id là bắt buộc.", 422)
 
-    enrollment_status = data.get("enrollment_status", "Enrolled")
+    raw_enrollment_status = data.get("enrollment_status", "Enrolled")
+    try:
+        enrollment_status = validate_enrollment_status(raw_enrollment_status)
+    except ValueError as exc:
+        return error_response("VALIDATION_ERROR", str(exc), 422)
 
     try:
         enr, already_exists = SubjectRepository.enroll_student(subject_id, student_id, enrollment_status)

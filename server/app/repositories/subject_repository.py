@@ -11,6 +11,38 @@ _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
 _DMY_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
 MAX_SEMESTER_FUTURE_YEARS = 5
 
+ALLOWED_ENROLLMENT_STATUSES = {
+    "enrolled": "Enrolled",
+    "active": "ACTIVE",
+    "pending": "Pending",
+    "completed": "Completed",
+    "dropped": "Dropped",
+    "inactive": "Inactive",
+    "withdrawn": "Withdrawn",
+}
+
+
+def validate_enrollment_status(raw_status) -> str:
+    """
+    Kiểm tra tính hợp lệ của trạng thái ghi danh (BUG-STU-SUB-005).
+    - Nếu None (không truyền) -> mặc định 'Enrolled'.
+    - Nếu không phải chuỗi hoặc nằm ngoài danh sách cho phép -> ném ValueError.
+    """
+    if raw_status is None:
+        return "Enrolled"
+    if not isinstance(raw_status, str):
+        raise ValueError(
+            "Trường enrollment_status phải là chuỗi hợp lệ "
+            f"(chấp nhận: {', '.join(ALLOWED_ENROLLMENT_STATUSES.values())})."
+        )
+    key = raw_status.strip().lower()
+    if not key or key not in ALLOWED_ENROLLMENT_STATUSES:
+        raise ValueError(
+            f"Trạng thái ghi danh '{raw_status}' không hợp lệ. "
+            f"Chỉ chấp nhận: {', '.join(ALLOWED_ENROLLMENT_STATUSES.values())}."
+        )
+    return ALLOWED_ENROLLMENT_STATUSES[key]
+
 
 def parse_semester_date(raw_value, field_label: str, *, enforce_year_range: bool = True):
     """
@@ -267,6 +299,7 @@ class SubjectRepository(BaseRepository):
 
     @staticmethod
     def enroll_student(subject_id: str, student_id: str, enrollment_status: str = "Enrolled"):
+        enrollment_status = validate_enrollment_status(enrollment_status)
         student = Student.query.filter_by(student_id=student_id, deleted_at=None).first()
         if not student:
             raise KeyError(f"Không tìm thấy sinh viên với mã '{student_id}'.")
