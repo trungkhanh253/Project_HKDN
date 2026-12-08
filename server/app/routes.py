@@ -1126,10 +1126,10 @@ def _handle_attendance_record(is_face_mode: bool = False):
         return error_response("FORBIDDEN", "Môn học này không thuộc quyền phụ trách của giảng viên.", 403)
 
     enr = Enrollment.query.filter_by(student_id=student_id, subject_id=subject_id, deleted_at=None).first()
-    if not enr:
+    if not enr or (enr.enrollment_status or "").strip().lower() != "enrolled":
         return error_response(
             "STUDENT_NOT_ENROLLED",
-            f"Sinh viên '{student_id}' chưa ghi danh vào môn học '{subject_id}'.",
+            f"Sinh viên '{student_id}' chưa ở trạng thái Enrolled trong môn học '{subject_id}'.",
             422,
         )
 

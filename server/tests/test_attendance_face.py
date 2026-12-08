@@ -112,7 +112,7 @@ def setup_data(api_super, v1):
         "enrollments": [{
             "student_id": student_id,
             "subject_id": subj_id,
-            "enrollment_status": "ACTIVE",
+            "enrollment_status": "Enrolled",
             "uuid": str(uuid.uuid4()),
             "updated_at": "2026-11-27T08:00:00Z",
         }]
@@ -290,7 +290,7 @@ def test_face_attendance_forbidden_for_other_lecturer(api_super, api_gv, v1):
         "enrollments": [{
             "student_id": stu_id,
             "subject_id": other_subj,
-            "enrollment_status": "ACTIVE",
+            "enrollment_status": "Enrolled",
             "uuid": str(uuid.uuid4()),
             "updated_at": "2026-11-27T08:00:00Z",
         }],
@@ -402,7 +402,7 @@ def test_face_attendance_legacy_vector_without_512_returns_422(api_super, api_gv
         "enrollments": [{
             "student_id": legacy_sid,
             "subject_id": subj_id,
-            "enrollment_status": "ACTIVE",
+            "enrollment_status": "Enrolled",
             "uuid": str(uuid.uuid4()),
             "updated_at": "2026-12-06T08:00:00Z",
         }],
@@ -423,3 +423,39 @@ def test_face_attendance_legacy_vector_without_512_returns_422(api_super, api_gv
     assert r_check.status_code == 200
     items = r_check.json().get("items", [])
     assert not any(item.get("uuid") == checkin_uuid for item in items)
+
+
+# ---------------------------------------------------------------------------
+# [CA 11] Sinh viên ghi danh nhưng trạng thái != Enrolled (vd: Not Enrolled) -> 422
+# ---------------------------------------------------------------------------
+def test_attendance_rejects_non_enrolled_status(api_super, api_gv, v1, setup_data):
+    """Chỉ cho phép điểm danh sinh viên có enrollment_status='Enrolled'."""
+    subj_id = setup_data["subject_id"]
+    sid = f"SV_NOT_ENR_{uuid.uuid4().hex[:6].upper()}"
+
+    r_push = api_super.post(f"{v1}/sync/push", json={
+        "students": [{
+            "student_id": sid,
+            "full_name": "Sinh Vien Chua Enrolled",
+            "uuid": str(uuid.uuid4()),
+            "updated_at": "2026-12-08T08:00:00Z",
+        }],
+        "enrollments": [{
+            "student_id": sid,
+            "subject_id": subj_id,
+            "enrollment_status": "Not Enrolled",
+            "uuid": str(uuid.uuid4()),
+            "updated_at": "2026-12-08T08:00:00Z",
+        }],
+    }, timeout=5)
+    assert r_push.status_code == 200
+
+    r = api_gv.post(f"{v1}/attendance", json={
+        "student_id": sid,
+        "subject_id": subj_id,
+        "checkin_time": "09:00:00",
+        "checkin_date": "2026-12-08",
+        "uuid": str(uuid.uuid4()),
+    }, timeout=5)
+    assert r.status_code == 422
+    assert get_error_code(r.json()) == "STUDENT_NOT_ENROLLED"

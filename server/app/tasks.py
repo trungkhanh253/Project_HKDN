@@ -144,13 +144,14 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
                             enrollment = Enrollment(
                                 student_id=student_id,
                                 subject_id=subj_id,
-                                enrollment_status=row.get("enrollment_status") or "Not Enrolled",
+                                enrollment_status=row.get("enrollment_status") or "Enrolled",
                                 uuid=BaseRepository.generate_uuid(),
                                 updated_at=now,
                             )
                             db.session.add(enrollment)
                         else:
                             enrollment.deleted_at = None
+                            enrollment.enrollment_status = row.get("enrollment_status") or enrollment.enrollment_status or "Enrolled"
                             enrollment.updated_at = now
 
                     if is_new:
