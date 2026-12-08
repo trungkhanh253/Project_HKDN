@@ -61,17 +61,39 @@ def _hash_password_if_needed(raw_password: str) -> str:
 
 
 def _format_checkin_password_on_push(val: str) -> str:
-    if not val:
+    if val is None:
         return None
-    val_str = str(val).strip()
+
+    if not isinstance(val, str):
+        raise ValueError(
+            "checkin_password phải là chuỗi hợp lệ."
+        )
+
+    if not val.strip():
+        raise ValueError(
+            "checkin_password không được để trống."
+        )
+
+    val_str = val
+
     if val_str.startswith(("pbkdf2_sha256$", "$checkin$", "pbkdf2:")):
         return val_str
+
     import secrets
     import base64
+
     salt = secrets.token_hex(8)
     iterations = 260000
-    derived = hashlib.pbkdf2_hmac("sha256", val_str.encode("utf-8"), salt.encode("utf-8"), iterations)
+
+    derived = hashlib.pbkdf2_hmac(
+        "sha256",
+        val_str.encode("utf-8"),
+        salt.encode("utf-8"),
+        iterations,
+    )
+
     hash_b64 = base64.b64encode(derived).decode("ascii").strip()
+
     return f"pbkdf2_sha256${iterations}${salt}${hash_b64}"
 
 
@@ -733,21 +755,21 @@ class SyncRepository(BaseRepository):
                     item["face_embedding"]
                 )
 
-            if "checkin_password" in item:
-                password_hash = item["checkin_password"]
+            # if "checkin_password" in item:
+            #     password_hash = item["checkin_password"]
 
-                if password_hash is not None:
-                    if (
-                        not isinstance(password_hash, str)
-                        or not password_hash.startswith(
-                            ("pbkdf2_sha256$", "$checkin$")
-                        )
-                    ):
-                        raise ValueError(
-                            "checkin_password phải là hash hợp lệ."
-                        )
+            #     if password_hash is not None:
+            #         if (
+            #             not isinstance(password_hash, str)
+            #             or not password_hash.startswith(
+            #                 ("pbkdf2_sha256$", "$checkin$")
+            #             )
+            #         ):
+            #             raise ValueError(
+            #                 "checkin_password phải là hash hợp lệ."
+            #             )
 
-                obj.checkin_password = password_hash
+            #     obj.checkin_password = password_hash
 
             # Task 16 & 17: Bảo mật nguồn vector tin cậy
             # Tuyệt đối KHÔNG tin face_embedding_512, face_embedding_512_model hay photo_sha256 từ client.
