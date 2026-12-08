@@ -2541,8 +2541,10 @@ paths:
       tags:
       - Subjects
       summary: Chi tiết một môn học
+      description: Yêu cầu Bearer Access Token hợp lệ để truy cập thông tin chi tiết môn học.
       x-status: implemented
-      security: []
+      security:
+      - BearerAuth: []
       responses:
         '200':
           description: Thành công
@@ -2555,13 +2557,30 @@ paths:
                     $ref: '#/components/schemas/SubjectRecord'
                 required:
                 - subject
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN, UNAUTHORIZED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
         '404':
           description: 'Mã lỗi: SUBJECT_NOT_FOUND.'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-      description: Route hiện tại không yêu cầu JWT; đây là hành vi hiện tại của backend, cần rà soát bảo mật.
+        '503':
+          description: 'Mã lỗi: AUTH_SERVICE_UNAVAILABLE.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
     put:
       tags:
       - Subjects

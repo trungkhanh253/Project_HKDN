@@ -1274,7 +1274,12 @@ def list_subjects():
 
 
 @api_bp.route("/subjects/<string:subject_id>", methods=["GET"])
+@require_auth
 def get_subject_detail(subject_id: str):
+    admin, err = _get_authenticated_admin()
+    if err:
+        return err
+
     subject = SubjectRepository.get_by_id(subject_id)
     if not subject:
         return error_response("SUBJECT_NOT_FOUND", f"Không tìm thấy môn học với mã '{subject_id}'.", 404)
