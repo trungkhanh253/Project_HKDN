@@ -617,11 +617,36 @@ def list_students():
 
 
 @api_bp.route("/students/<string:student_id>", methods=["GET"])
+@require_auth
 def get_student_detail(student_id: str):
+    admin, err = _get_authenticated_admin()
+    if err:
+        return err
+
     student = StudentRepository.get_by_id(student_id)
     if not student:
         return error_response("STUDENT_NOT_FOUND", f"Không tìm thấy sinh viên với mã '{student_id}'.", 404)
-    return jsonify({"student": student.to_dict()}), 200
+
+    if admin.role != "SUPER_ADMIN":
+        enrolled_in_my_subjects = (
+            db.session.query(Enrollment)
+            .join(Subject, Enrollment.subject_id == Subject.subject_id)
+            .filter(
+                Enrollment.student_id == student_id,
+                Enrollment.deleted_at.is_(None),
+                Subject.instructor_id == admin.admin_id,
+                Subject.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not enrolled_in_my_subjects:
+            return error_response(
+                "FORBIDDEN",
+                "Giảng viên chỉ được xem sinh viên thuộc lớp học phần mình phụ trách.",
+                403,
+            )
+
+    return jsonify({"student": student.to_public_dict()}), 200
 
 
 def _face_already_registered_response(exc, admin):
@@ -1274,10 +1299,19 @@ def list_subjects():
 
 
 @api_bp.route("/subjects/<string:subject_id>", methods=["GET"])
+@require_auth
 def get_subject_detail(subject_id: str):
+    admin, err = _get_authenticated_admin()
+    if err:
+        return err
+
     subject = SubjectRepository.get_by_id(subject_id)
     if not subject:
         return error_response("SUBJECT_NOT_FOUND", f"Không tìm thấy môn học với mã '{subject_id}'.", 404)
+
+    if admin.role != "SUPER_ADMIN" and subject.instructor_id != admin.admin_id:
+        return error_response("FORBIDDEN", "Bạn không có quyền xem thông tin môn học này.", 403)
+
     return jsonify({"subject": subject.to_dict()}), 200
 
 
@@ -1507,11 +1541,19 @@ def list_admins():
 
 
 @api_bp.route("/admins/<string:admin_id>", methods=["GET"])
+@require_auth
 def get_admin_detail(admin_id: str):
-    admin = AdminRepository.get_by_id(admin_id)
-    if not admin:
+    current_admin, err = _get_authenticated_admin()
+    if err:
+        return err
+
+    if current_admin.role != "SUPER_ADMIN" and admin_id != current_admin.admin_id:
+        return error_response("FORBIDDEN", "Bạn không có quyền xem thông tin tài khoản quản trị khác.", 403)
+
+    target_admin = AdminRepository.get_by_id(admin_id)
+    if not target_admin:
         return error_response("ADMIN_NOT_FOUND", f"Không tìm thấy tài khoản quản trị viên '{admin_id}'.", 404)
-    return jsonify({"admin": admin.to_dict(include_password=False)}), 200
+    return jsonify({"admin": target_admin.to_dict(include_password=False)}), 200
 
 
 @api_bp.route("/import/csv", methods=["POST"])
