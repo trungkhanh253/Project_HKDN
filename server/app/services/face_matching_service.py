@@ -793,6 +793,7 @@ def verify_student_face_512(
             student_id=clean_student_id,
             subject_id=subject_id,
             deleted_at=None,
+            enrollment_status="Enrolled",
         ).first()
         if enrollment is None:
             return FaceMatchResult(
@@ -1019,6 +1020,7 @@ def identify_student_face_512(
         .filter(
             Enrollment.subject_id == subject_id,
             Enrollment.deleted_at.is_(None),
+            Enrollment.enrollment_status == "Enrolled",
             Student.deleted_at.is_(None),
         )
         .order_by(Student.student_id.asc())

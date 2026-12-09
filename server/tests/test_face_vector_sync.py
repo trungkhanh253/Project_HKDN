@@ -284,7 +284,7 @@ def test_lecturer_outside_subject_cannot_see_vector(api_auth, lecturer_auth, v1)
         "enrollments": [{
             "student_id": stu_other,
             "subject_id": other_subj,
-            "enrollment_status": "ACTIVE",
+            "enrollment_status": "Enrolled",
             "uuid": str(uuid.uuid4()),
             "updated_at": "2026-11-20T10:00:00Z",
         }],

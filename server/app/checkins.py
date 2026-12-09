@@ -268,6 +268,7 @@ def attendance_summary(subject_id):
         .filter(
             Enrollment.subject_id == subject_id,
             Enrollment.deleted_at.is_(None),
+            Enrollment.enrollment_status == "Enrolled",
             Student.deleted_at.is_(None),
         )
         .group_by(Student.student_id, Student.full_name)

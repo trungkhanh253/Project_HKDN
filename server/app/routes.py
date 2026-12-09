@@ -1,4 +1,4 @@
-import os
+﻿import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -1100,7 +1100,12 @@ def _handle_attendance_record(is_face_mode: bool = False):
     if admin.role != "SUPER_ADMIN" and subject.instructor_id != admin.admin_id:
         return error_response("FORBIDDEN", "Môn học này không thuộc quyền phụ trách của giảng viên.", 403)
 
-    enr = Enrollment.query.filter_by(student_id=student_id, subject_id=subject_id, deleted_at=None).first()
+    enr = Enrollment.query.filter_by(
+        student_id=student_id,
+        subject_id=subject_id,
+        deleted_at=None,
+        enrollment_status="Enrolled",
+    ).first()
     if not enr:
         return error_response(
             "STUDENT_NOT_ENROLLED",
@@ -1459,6 +1464,9 @@ def enroll_student_to_subject(subject_id: str):
         return error_response("VALIDATION_ERROR", "Trường student_id là bắt buộc.", 422)
 
     enrollment_status = data.get("enrollment_status", "Enrolled")
+
+    if enrollment_status == "ACTIVE":
+        enrollment_status = "Enrolled"
 
     try:
         enr, already_exists = SubjectRepository.enroll_student(subject_id, student_id, enrollment_status)

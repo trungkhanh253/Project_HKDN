@@ -664,6 +664,7 @@ class SyncRepository(BaseRepository):
         is_new: bool = False,
     ):
         now = BaseRepository.get_current_time()
+        previous_deleted_at = getattr(obj, "deleted_at", None)
         if is_new or not getattr(obj, "uuid", None):
             obj.uuid = str(item.get("uuid") or item.get("change_id") or BaseRepository.generate_uuid())
 
@@ -785,15 +786,55 @@ class SyncRepository(BaseRepository):
             obj.student_id = str(student_id)
             obj.subject_id = str(subject_id)
             if "enrollment_status" in item:
-                obj.enrollment_status = item["enrollment_status"]
+                status = item["enrollment_status"]
+
+                if status == "ACTIVE":
+                    status = "Enrolled"
+
+                obj.enrollment_status = status
+
+            elif is_new:
+                obj.enrollment_status = "Enrolled"
 
         elif table_name == "checkin_history":
             student_id = item.get("student_id") or getattr(obj, "student_id", None)
             subject_id = item.get("subject_id") or getattr(obj, "subject_id", None)
+
             if not student_id or not subject_id:
                 raise ValueError("Bảng 'checkin_history' yêu cầu bắt buộc: student_id, subject_id.")
+
+            requires_enrollment = (
+                is_new
+                or previous_deleted_at is not None
+                or str(student_id) != str(getattr(obj, "student_id", None))
+                or str(subject_id) != str(getattr(obj, "subject_id", None))
+                or (
+                    "checkin_date" in item
+                    and str(item["checkin_date"]) != str(obj.checkin_date)
+                )
+                or (
+                    "checkin_time" in item
+                    and str(item["checkin_time"]) != str(obj.checkin_time)
+                )
+            )
+
+            if obj.deleted_at is None and requires_enrollment:
+                enrollment = Enrollment.query.filter_by(
+                    student_id=str(student_id),
+                    subject_id=str(subject_id),
+                    deleted_at=None,
+                    enrollment_status="Enrolled",
+                ).first()
+
+                if enrollment is None:
+                    raise ValueError(
+                        f"Sinh viên '{student_id}' chưa được ghi danh "
+                        f"vào môn học '{subject_id}'."
+                    )
+
             obj.student_id = str(student_id)
             obj.subject_id = str(subject_id)
+
             for field in ("checkin_time", "checkin_date"):
                 if field in item:
                     setattr(obj, field, item[field])

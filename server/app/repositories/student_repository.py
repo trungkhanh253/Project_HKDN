@@ -187,13 +187,14 @@ class StudentRepository(BaseRepository):
                 enr = Enrollment(
                     student_id=student_id,
                     subject_id=subject_id,
-                    enrollment_status="ACTIVE",
+                    enrollment_status="Enrolled",
                     uuid=BaseRepository.generate_uuid(),
                     updated_at=now,
                 )
                 db.session.add(enr)
             else:
                 enr.deleted_at = None
+                enr.enrollment_status = "Enrolled"
                 enr.updated_at = now
 
         db.session.commit()
