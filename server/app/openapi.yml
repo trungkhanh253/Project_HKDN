@@ -1478,7 +1478,7 @@ paths:
       tags:
       - Subjects
       summary: Chi tiết một môn học
-      x-status: planned
+      x-status: implemented
       security: *id012
       responses:
         '200':
@@ -1486,7 +1486,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SubjectRecord'
+                type: object
+                properties:
+                  subject:
+                    $ref: '#/components/schemas/SubjectRecord'
+                required:
+                - subject
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
