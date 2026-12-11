@@ -182,8 +182,26 @@ def test_checkin_with_foreign_checkin_id_does_not_overwrite_other_record(api, v1
     """Hai máy cùng có checkin_id=N (SQLite tự tăng ở mỗi máy) nhưng uuid khác nhau
     thì phải là hai bản ghi riêng."""
     code, s1, s2, c1, c2 = new_code(), new_sid(), new_sid(), new_uuid(), new_uuid()
-    assert push(api, v1, hdr, {"subjects": [subject(code)],
-                               "students": [student(s1), student(s2)]}).status_code == 200
+    assert push(api, v1, hdr, {
+        "subjects": [subject(code)],
+        "students": [student(s1), student(s2)],
+        "enrollments": [
+            {
+                "student_id": s1,
+                "subject_id": code,
+                "enrollment_status": "Enrolled",
+                "uuid": new_uuid(),
+                "updated_at": iso(0),
+            },
+            {
+                "student_id": s2,
+                "subject_id": code,
+                "enrollment_status": "Enrolled",
+                "uuid": new_uuid(),
+                "updated_at": iso(0),
+            },
+        ],
+    }).status_code == 200
     rec = lambda stu, u, ts, **x: {"student_id": stu, "subject_id": code, "checkin_time": "07:00:00",
                                    "checkin_date": "2026-11-09", "uuid": u, "updated_at": ts, **x}
     assert push(api, v1, hdr, {"checkin_history": [rec(s1, c1, iso(0))]}).status_code == 200
@@ -215,3 +233,311 @@ def test_import_csv_then_pull(api, v1, hdr, cursor):
     recs, _ = pull_all(api, v1, hdr, cursor)
     ids = {s["student_id"] for s in rows(recs, "students")}
     assert good in ids and bad not in ids
+
+def test_sync_enrollment_status_validation(api, v1, hdr, cursor):
+    code = new_code()
+    s1, s2 = new_sid(), new_sid()
+
+    r = push(api, v1, hdr, {
+        "subjects": [subject(code)],
+        "students": [student(s1), student(s2)],
+        "enrollments": [
+            {
+                "student_id": s1,
+                "subject_id": code,
+                "enrollment_status": "ACTIVE",
+                "uuid": new_uuid(),
+                "updated_at": iso(0),
+            },
+            {
+                "student_id": s2,
+                "subject_id": code,
+                "enrollment_status": "Not Enrolled",
+                "uuid": new_uuid(),
+                "updated_at": iso(0),
+            },
+        ],
+    })
+
+    assert r.status_code == 200, r.text
+
+    # Kiểm tra ACTIVE được chuẩn hóa thành Enrolled
+    recs, _ = pull_all(api, v1, hdr, cursor)
+
+    enrollments = {
+        e["student_id"]: e["enrollment_status"]
+        for e in rows(recs, "enrollments")
+        if e["subject_id"] == code
+    }
+
+    assert enrollments[s1] == "Enrolled"
+    assert enrollments[s2] == "Not Enrolled"
+
+    def checkin(sid):
+        return {
+            "student_id": sid,
+            "subject_id": code,
+            "checkin_time": "07:00:00",
+            "checkin_date": "2026-11-09",
+            "uuid": new_uuid(),
+            "updated_at": iso(0),
+        }
+
+    # Enrolled được phép điểm danh
+    r_valid = push(api, v1, hdr, {
+        "checkin_history": [checkin(s1)]
+    })
+
+    assert r_valid.status_code == 200, r_valid.text
+
+    # Not Enrolled không được phép điểm danh
+    r_invalid = push(api, v1, hdr, {
+        "checkin_history": [checkin(s2)]
+    })
+
+    assert r_invalid.status_code == 422, r_invalid.text
+
+def test_import_csv_enrollment_status(api, v1, hdr, cursor):
+    code = new_code()
+    s1, s2 = new_sid(), new_sid()
+
+    # Tao mon hoc
+    r = push(api, v1, hdr, {
+        "subjects": [subject(code)]
+    })
+
+    assert r.status_code == 200, r.text
+
+    cases = [
+        (
+            f"student_id,full_name,subject_id\n"
+            f"{s1},Nguyen Van An,{code}\n",
+            {"type": "students"},
+        ),
+        (
+            f"student_id,full_name\n"
+            f"{s2},Tran Van Binh\n",
+            {"type": "students", "subject_id": code},
+        ),
+    ]
+
+    for csv_text, form_data in cases:
+        r = api.post(
+            f"{v1}/import/csv",
+            files={
+                "file": (
+                    "students.csv",
+                    io.BytesIO(csv_text.encode("utf-8")),
+                    "text/csv",
+                )
+            },
+            data=form_data,
+            headers=hdr,
+            timeout=10,
+        )
+
+        assert r.status_code == 202, r.text
+
+        job_id = r.json()["job_id"]
+        job = {}
+
+        for _ in range(30):
+            job = api.get(
+                f"{v1}/jobs/{job_id}",
+                headers=hdr,
+                timeout=5,
+            ).json()
+
+            if job.get("status") in ("finished", "failed"):
+                break
+
+            time.sleep(1)
+
+        assert job.get("status") == "finished", job
+
+        print("\nCSV CONTENT:", csv_text)
+        print("FORM DATA:", form_data)
+        print("JOB RESULT:", job["result"])
+
+        assert job["result"]["imported"] == 1, job["result"]
+
+    # Kiem tra trang thai ghi danh qua Sync Pull
+    recs, _ = pull_all(api, v1, hdr, cursor)
+
+    enrollments = {
+        e["student_id"]: e["enrollment_status"]
+        for e in rows(recs, "enrollments")
+        if e["subject_id"] == code
+    }
+
+    assert enrollments[s1] == "Enrolled"
+    assert enrollments[s2] == "Enrolled"
+
+def test_create_student_with_subject_enrolled(api, v1, hdr, cursor):
+    code = new_code()
+    sid = new_sid()
+
+    # Tao mon hoc
+    r = push(api, v1, hdr, {
+        "subjects": [subject(code)]
+    })
+    assert r.status_code == 200, r.text
+
+    # Tao sinh vien kem mon hoc
+    r = api.post(
+        f"{v1}/students",
+        json={
+            "student_id": sid,
+            "full_name": "Nguyen Van An",
+            "subject_id": code,
+        },
+        headers=hdr,
+        timeout=10,
+    )
+
+    assert r.status_code == 201, r.text
+
+    # Kiem tra trang thai ghi danh
+    recs, _ = pull_all(api, v1, hdr, cursor)
+
+    enrollments = [
+        e for e in rows(recs, "enrollments")
+        if e["student_id"] == sid
+        and e["subject_id"] == code
+    ]
+
+    assert len(enrollments) == 1
+    assert enrollments[0]["enrollment_status"] == "Enrolled"
+    assert enrollments[0].get("deleted_at") is None
+
+def test_sync_enrollment_and_checkin_same_request(
+    api, v1, hdr, cursor
+):
+    code = new_code()
+    sid = new_sid()
+    checkin_uuid = new_uuid()
+
+    r = push(api, v1, hdr, {
+        "subjects": [subject(code)],
+        "students": [student(sid)],
+        "enrollments": [
+            {
+                "student_id": sid,
+                "subject_id": code,
+                "enrollment_status": "Enrolled",
+                "uuid": new_uuid(),
+                "updated_at": iso(0),
+            }
+        ],
+        "checkin_history": [
+            {
+                "student_id": sid,
+                "subject_id": code,
+                "checkin_time": "07:00:00",
+                "checkin_date": "2026-11-09",
+                "uuid": checkin_uuid,
+                "updated_at": iso(0),
+            }
+        ],
+    })
+
+    assert r.status_code == 200, r.text
+
+    recs, _ = pull_all(api, v1, hdr, cursor)
+
+    checkins = [
+        c for c in rows(recs, "checkin_history")
+        if c["uuid"] == checkin_uuid
+    ]
+
+    assert len(checkins) == 1
+    assert checkins[0]["student_id"] == sid
+    assert checkins[0]["subject_id"] == code
+
+def test_sync_checkin_history_after_unenrollment(
+    api, v1, hdr, cursor
+):
+    code = new_code()
+    sid = new_sid()
+    enrollment_uuid = new_uuid()
+    checkin_uuid = new_uuid()
+
+    enrollment = {
+        "student_id": sid,
+        "subject_id": code,
+        "enrollment_status": "Enrolled",
+        "uuid": enrollment_uuid,
+        "updated_at": iso(0),
+    }
+
+    checkin = {
+        "student_id": sid,
+        "subject_id": code,
+        "checkin_time": "07:00:00",
+        "checkin_date": "2026-11-09",
+        "uuid": checkin_uuid,
+        "updated_at": iso(0),
+    }
+
+    # 1. Tao sinh vien, ghi danh va diem danh
+    r = push(api, v1, hdr, {
+        "subjects": [subject(code)],
+        "students": [student(sid)],
+        "enrollments": [enrollment],
+        "checkin_history": [checkin],
+    })
+    assert r.status_code == 200, r.text
+
+    # 2. Huy ghi danh
+    r = push(api, v1, hdr, {
+        "enrollments": [{
+            **enrollment,
+            "enrollment_status": "Not Enrolled",
+            "updated_at": iso(60),
+        }]
+    })
+    assert r.status_code == 200, r.text
+
+    # 3. Dong bo lai lich su cu
+    r = push(api, v1, hdr, {
+        "checkin_history": [{
+            **checkin,
+            "updated_at": iso(120),
+        }]
+    })
+    assert r.status_code == 200, r.text
+    assert r.json()["applied"]["checkin_history"] == 1
+
+    # 4. Khong cho thay doi gio diem danh
+    r = push(api, v1, hdr, {
+        "checkin_history": [{
+            **checkin,
+            "checkin_time": "08:00:00",
+            "updated_at": iso(180),
+        }]
+    })
+    assert r.status_code == 422, r.text
+
+    # 5. Khong cho tao diem danh moi
+    r = push(api, v1, hdr, {
+        "checkin_history": [{
+            **checkin,
+            "uuid": new_uuid(),
+            "checkin_date": "2026-11-10",
+            "updated_at": iso(240),
+        }]
+    })
+    assert r.status_code == 422, r.text
+
+    # 6. Kiem tra lich su cu van duoc bao toan
+    recs, _ = pull_all(api, v1, hdr, cursor)
+
+    checkins = [
+        c for c in rows(recs, "checkin_history")
+        if c["student_id"] == sid
+        and c["subject_id"] == code
+    ]
+
+    assert len(checkins) == 1
+    assert checkins[0]["uuid"] == checkin_uuid
+    assert checkins[0]["checkin_time"] == "07:00:00"

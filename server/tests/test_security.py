@@ -52,6 +52,7 @@ def session(api, v1):
     ("post", "/import/csv"),
     ("get", "/students"),
     ("get", "/subjects"),
+    ("get", "/subjects/SWG_A"),
     ("get", "/admins"),
     ("get", "/jobs/khong-ton-tai"),
 ])

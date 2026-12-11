@@ -275,6 +275,7 @@ class SubjectRepository(BaseRepository):
             db.session.query(Student, Enrollment)
             .join(Enrollment, (Enrollment.student_id == Student.student_id) & (Enrollment.deleted_at.is_(None)))
             .filter(Enrollment.subject_id == subject_id)
+            .filter(Enrollment.enrollment_status == "Enrolled")
             .filter(Student.deleted_at.is_(None))
         )
         if q and q.strip():
