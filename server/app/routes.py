@@ -29,7 +29,11 @@ from app.auth import (
     require_auth,
 )
 from app.repositories.student_repository import StudentRepository
-from app.repositories.subject_repository import SubjectRepository, validate_semester_dates
+from app.repositories.subject_repository import (
+    SubjectRepository,
+    validate_enrollment_status,
+    validate_semester_dates,
+)
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
@@ -628,23 +632,17 @@ def get_student_detail(student_id: str):
         return error_response("STUDENT_NOT_FOUND", f"Không tìm thấy sinh viên với mã '{student_id}'.", 404)
 
     if admin.role != "SUPER_ADMIN":
-        enrolled_in_my_subjects = (
-            db.session.query(Enrollment)
-            .join(Subject, Enrollment.subject_id == Subject.subject_id)
-            .filter(
-                Enrollment.student_id == student_id,
-                Enrollment.deleted_at.is_(None),
-                Subject.instructor_id == admin.admin_id,
-                Subject.deleted_at.is_(None),
-            )
-            .first()
+        accessible = (
+            filter_accessible(
+                Student.query.filter(
+                    Student.student_id == student_id,
+                    Student.deleted_at.is_(None),
+                ),
+                Student,
+            ).first()
         )
-        if not enrolled_in_my_subjects:
-            return error_response(
-                "FORBIDDEN",
-                "Giảng viên chỉ được xem sinh viên thuộc lớp học phần mình phụ trách.",
-                403,
-            )
+        if not accessible:
+            return error_response("FORBIDDEN", "Bạn không có quyền xem thông tin sinh viên này.", 403)
 
     return jsonify({"student": student.to_public_dict()}), 200
 
@@ -1497,7 +1495,11 @@ def enroll_student_to_subject(subject_id: str):
     if not student_id:
         return error_response("VALIDATION_ERROR", "Trường student_id là bắt buộc.", 422)
 
-    enrollment_status = data.get("enrollment_status", "Enrolled")
+    raw_enrollment_status = data.get("enrollment_status", "Enrolled")
+    try:
+        enrollment_status = validate_enrollment_status(raw_enrollment_status)
+    except ValueError as exc:
+        return error_response("VALIDATION_ERROR", str(exc), 422)
 
     if enrollment_status == "ACTIVE":
         enrollment_status = "Enrolled"

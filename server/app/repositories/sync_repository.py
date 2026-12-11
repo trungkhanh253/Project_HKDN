@@ -748,9 +748,6 @@ class SyncRepository(BaseRepository):
             ):
                 obj.photo_path = item["photo_path"]
 
-            if "checkin_password" in item:
-                obj.checkin_password = _format_checkin_password_on_push(item["checkin_password"])
-
             if "face_embedding" in item:
                 obj.face_embedding = _validate_embedding(
                     item["face_embedding"]
@@ -771,6 +768,10 @@ class SyncRepository(BaseRepository):
             #             )
 
             #     obj.checkin_password = password_hash
+            # BUG-SYNC-01: Tự động hash mật khẩu điểm danh thô sang pbkdf2_sha256$,
+            # giữ nguyên hash hợp lệ ($checkin$, pbkdf2_sha256$), từ chối rỗng/sai kiểu dữ liệu.
+            if "checkin_password" in item:
+                obj.checkin_password = _format_checkin_password_on_push(item["checkin_password"])
 
             # Task 16 & 17: Bảo mật nguồn vector tin cậy
             # Tuyệt đối KHÔNG tin face_embedding_512, face_embedding_512_model hay photo_sha256 từ client.
