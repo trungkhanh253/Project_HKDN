@@ -44,6 +44,15 @@ def jwt_required():
                 payload = decode_jwt_token(token, expected_type="access")
             except ValueError as exc:
                 return api_error(401, "INVALID_TOKEN", str(exc))
+
+            if (payload.get("principal_type") not in (None, "admin")
+                or payload.get("role") not in ("ADMIN", "SUPER_ADMIN")
+            ):
+                return api_error(
+                    403,
+                    "FORBIDDEN",
+                    "Yêu cầu tài khoản quản trị viên.",
+                )
             admin_id = payload.get("sub") or payload.get("admin_id")
             if not admin_id:
                 return api_error(401, "INVALID_TOKEN", "Token không chứa mã admin.")

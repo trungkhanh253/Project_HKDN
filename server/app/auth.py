@@ -43,40 +43,209 @@ def hash_password_sha256(password: str) -> str:
     return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
 
-def verify_password(plain_password: str, stored_hash: str) -> bool:
-    if not isinstance(plain_password, str) or not isinstance(stored_hash, str):
-        return False
-    if not plain_password or not stored_hash:
-        return False
-    # BUG-AUTH-01: Chỉ so khớp SHA-256 của mật khẩu gốc; chặn đăng nhập bằng chuỗi hash trực tiếp (Pass-the-Hash)
-    return hmac.compare_digest(
-        hash_password_sha256(plain_password).lower(),
-        stored_hash.lower(),
+def hash_password(password: str) -> str:
+    salt = os.urandom(16)
+    rounds = 210_000
+
+    digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt,
+        rounds,
+    )
+
+    salt_encoded = base64.b64encode(salt).decode()
+    digest_encoded = base64.b64encode(digest).decode()
+
+    return (
+        f"pbkdf2_sha256${rounds}"
+        f"${salt_encoded}${digest_encoded}"
     )
 
 
-def create_jwt_token(admin_id: str, email: str, role: str, token_type: str = "access", expires_in: int = None) -> str:
+def verify_password(plain_password: str, stored_hash: str,) -> bool:
+    if not isinstance(plain_password, str):
+        return False
+
+    if not isinstance(stored_hash, str):
+        return False
+
+    if not plain_password or not stored_hash:
+        return False
+
+    # Định dạng mật khẩu mới của nhóm 2.
+    if stored_hash.startswith("pbkdf2_sha256$"):
+        try:
+            _, rounds_text, salt_text, hash_text = (
+                stored_hash.split("$")
+            )
+
+            rounds = int(rounds_text)
+
+            if not 100_000 <= rounds <= 1_000_000:
+                return False
+
+            salt = base64.b64decode(
+                salt_text,
+                validate=True,
+            )
+
+            expected = base64.b64decode(
+                hash_text,
+                validate=True,
+            )
+
+            if len(salt) != 16 or len(expected) != 32:
+                return False
+
+            actual = hashlib.pbkdf2_hmac(
+                "sha256",
+                plain_password.encode("utf-8"),
+                salt,
+                rounds,
+            )
+
+            return hmac.compare_digest(
+                actual,
+                expected,
+            )
+
+        except (ValueError, TypeError):
+            return False
+
+    # Tương thích mật khẩu Admin cũ của nhóm 1.
+    if len(stored_hash) == 64:
+        return hmac.compare_digest(
+            hash_password_sha256(plain_password).lower(),
+            stored_hash.lower(),
+        )
+
+    return False
+
+
+
+
+def create_jwt_token(
+    admin_id: str,
+    email: str,
+    role: str,
+    token_type: str = "access",
+    expires_in: int = None,
+    credential_stamp: str = None,
+    principal_type: str = None,
+) -> str:
+
     if expires_in is None:
-        expires_in = ACCESS_TOKEN_EXPIRES if token_type == "access" else REFRESH_TOKEN_EXPIRES
+        expires_in = (
+            ACCESS_TOKEN_EXPIRES
+            if token_type == "access"
+            else REFRESH_TOKEN_EXPIRES
+        )
 
     now = int(time.time())
-    header = {"alg": "HS256", "typ": "JWT"}
-    payload = {
-    "sub": admin_id,
-    "email": email,
-    "role": role,
-    "type": token_type,
-    "jti": str(uuid.uuid4()),
-    "iat": now,
-    "exp": now + expires_in,
-}
 
-    header_b64 = _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
-    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-    signature = hmac.new(_get_secret(), signing_input, hashlib.sha256).digest()
+    header = {
+        "alg": "HS256",
+        "typ": "JWT",
+    }
+
+    payload = {
+        "sub": admin_id,
+        "email": email,
+        "role": role,
+        "type": token_type,
+        "jti": str(uuid.uuid4()),
+        "iat": now,
+        "exp": now + expires_in,
+    }
+
+    if credential_stamp is not None:
+        payload["auth_stamp"] = credential_stamp
+
+    if principal_type is not None:
+        payload["principal_type"] = principal_type
+
+    header_b64 = _b64url_encode(
+        json.dumps(
+            header, separators=(",", ":")
+        ).encode("utf-8")
+    )
+
+    payload_b64 = _b64url_encode(
+        json.dumps(
+            payload, separators=(",", ":")
+        ).encode("utf-8")
+    )
+
+    signing_input = (
+        f"{header_b64}.{payload_b64}"
+    ).encode("ascii")
+
+    signature = hmac.new(
+        _get_secret(),
+        signing_input,
+        hashlib.sha256,
+    ).digest()
+
     sig_b64 = _b64url_encode(signature)
+
     return f"{header_b64}.{payload_b64}.{sig_b64}"
+
+
+def _student_credential_stamp(account) -> str:
+    identity = json.dumps(
+        [
+            "student",
+            account.account_id,
+            account.student_id,
+            account.student.uuid,
+            account.email,
+            account.password,
+        ],
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+    return hmac.new(
+        _get_secret(),
+        identity,
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def create_student_token(
+    account,
+    token_type="access",
+) -> str:
+
+    return create_jwt_token(
+        admin_id=account.account_id,
+        email=account.email,
+        role="STUDENT",
+        token_type=token_type,
+        credential_stamp=_student_credential_stamp(
+            account
+        ),
+        principal_type="student",
+    )
+
+
+def valid_student_session(payload, account) -> bool:
+    stamp = payload.get("auth_stamp")
+
+    return (
+        account is not None
+        and account.deleted_at is None
+        and account.student is not None
+        and account.student.deleted_at is None
+        and payload.get("principal_type") == "student"
+        and payload.get("role") == "STUDENT"
+        and payload.get("sub") == account.account_id
+        and isinstance(stamp, str)
+        and hmac.compare_digest(
+            stamp,
+            _student_credential_stamp(account),
+        )
+    )
 
 
 def decode_jwt_token(token: str, expected_type: str = None) -> dict:
@@ -170,6 +339,15 @@ def require_auth(func):
                 "message": "Dịch vụ xác thực tạm thời không khả dụng."
             }), 503
 
+        if (
+            payload.get("principal_type") not in (None, "admin")
+            or payload.get("role") not in ("ADMIN", "SUPER_ADMIN")
+        ):
+            return jsonify({
+                "error": "FORBIDDEN",
+                "message": "Yêu cầu tài khoản quản trị viên."
+            }), 403
+        
         admin_id = payload.get("sub")
 
         if not isinstance(admin_id, str) or not admin_id:

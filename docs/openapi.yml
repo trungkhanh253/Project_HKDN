@@ -1,58 +1,37 @@
 openapi: 3.0.3
 info:
   title: API Hệ thống Điểm danh Sinh trắc học (Project_HKDN)
-  version: 1.2.1
-  description: "Tài liệu API Project_HKDN - Server nhóm 1.Tích hợp Android nhóm 2 và Face Service nhóm 3.
-    QUY ƯỚC:
-    - Base path: /api/v1.
-    - Xác thực bằng Bearer JWT ở các API yêu cầu token.
-    - ADMIN thao tác trong phạm vi được phân quyền.
-    - SUPER_ADMIN có quyền quản trị toàn hệ thống.
-    - x-status: implemented là route đã đăng ký trong routes.py hoặc checkins.py.
-    - Tài liệu chỉ liệt kê các route nghiệp vụ đã triển khai.
-    - Danh sách sử dụng limit, offset và các bộ lọc của từng API.
-    - Cú pháp sort: field:asc hoặc field:desc.
-    - Phân trang thông thường mặc định 100, tối đa 500; một số danh sách mặc định 50.
-    - HTTP status của DELETE phụ thuộc từng endpoint.
-    FACE REGISTRATION:
-    - POST /students multipart/form-data nhận trường photo.
-    - PUT /students/{student_id} multipart/form-data đổi ảnh.
-    - Ảnh JPEG hoặc PNG, tối đa 5MB và 20 triệu pixel.
-    - Face Service sinh vector 192 và 512.
-    - Kiểm tra trùng SHA-256 ảnh gốc và cosine similarity.
-    - Ngưỡng chống trùng mặc định 0.40.
-    - FACE_ALREADY_REGISTERED trả HTTP 409.
-    - details.student_id có thể null do phân quyền.
-    ONLINE ATTENDANCE:
-    - POST /attendance/face nhận ảnh khuôn mặt.
-    - POST /attendance có ảnh cũng kích hoạt xác thực.
-    - API hiện tại yêu cầu student_id và xác thực 1:1.
-    - Matching sử dụng vector 512, ngưỡng mặc định 0.40.
-    - Không ghi nhận điểm danh khi xác thực thất bại.
-    - Ngày giờ tự sinh khi điểm danh bằng ảnh theo UTC+7.
-    - Chống trùng bản ghi bằng UUID.
-    OFFLINE ATTENDANCE:
-    - Android sử dụng vector 192 đã đồng bộ.
-    - Matching thực hiện trên thiết bị.
-    - Đồng bộ kết quả lên Server khi có mạng.
-    - Ngưỡng matching Android do nhóm 2 quản lý.
-    SYNC:
-    - Hỗ trợ Outbox List và Grouped Object.
-    - Hỗ trợ Last-Write-Wins và Soft Delete.
-    - Server quản lý global sequence.
-    - Pull với since_seq trả Flat List.
-    - Pull với after_seq mặc định trả Grouped Object.
-    - Android lưu new_seq sau khi áp dụng thành công dữ liệu.
-    - Không dùng latest_seq thay cho cursor.
-    - Pull không trả face_embedding_512.
-    - Push không cho client trực tiếp ghi đè vector 512.
-    - Outbox có thể thành công từng phần.
-    LƯU Ý TRIỂN KHAI:
-    - Sync ảnh Base64 có thể thử sinh vector 512 nhưng thất bại không nhất thiết làm toàn bộ request Sync thất bại.
-    - Sync Push chưa áp dụng đầy đủ cơ chế chống trùng của API đăng ký bằng ảnh.
-    - Không giả định mọi API đều loại bỏ dữ liệu sinh trắc học.
-    - Các ví dụ trong tài liệu là dữ liệu minh họa."
+  version: 1.3.0
+  description: 'Tài liệu API Project_HKDN - Server nhóm 1.Tích hợp Android nhóm 2 và Face Service nhóm 3. QUY ƯỚC:
+    - Base path: /api/v1. - Xác thực bằng Bearer JWT ở các API yêu cầu token. - ADMIN thao tác trong phạm vi được
+    phân quyền. - SUPER_ADMIN có quyền quản trị toàn hệ thống. - x-status: implemented là route đã đăng ký trong
+    routes.py hoặc checkins.py. - Tài liệu chỉ liệt kê các route nghiệp vụ đã triển khai. - Danh sách sử dụng limit,
+    offset và các bộ lọc của từng API. - Cú pháp sort: field:asc hoặc field:desc. - Phân trang thông thường mặc
+    định 100, tối đa 500; một số danh sách mặc định 50. - HTTP status của DELETE phụ thuộc từng endpoint. FACE REGISTRATION:
+    - POST /students multipart/form-data nhận trường photo. - PUT /students/{student_id} multipart/form-data đổi
+    ảnh. - Ảnh JPEG hoặc PNG, tối đa 5MB và 20 triệu pixel. - Face Service sinh vector 192 và 512. - Kiểm tra trùng
+    SHA-256 ảnh gốc và cosine similarity. - Ngưỡng chống trùng mặc định 0.40. - FACE_ALREADY_REGISTERED trả HTTP
+    409. - details.student_id có thể null do phân quyền. ONLINE ATTENDANCE: - POST /attendance/face nhận ảnh khuôn
+    mặt. - POST /attendance có ảnh cũng kích hoạt xác thực. - API hiện tại yêu cầu student_id và xác thực 1:1. -
+    Matching sử dụng vector 512, ngưỡng mặc định 0.40. - Không ghi nhận điểm danh khi xác thực thất bại. - Ngày
+    giờ tự sinh khi điểm danh bằng ảnh theo UTC+7. - Chống trùng bản ghi bằng UUID. OFFLINE ATTENDANCE: - Android
+    sử dụng vector 192 đã đồng bộ. - Matching thực hiện trên thiết bị. - Đồng bộ kết quả lên Server khi có mạng.
+    - Ngưỡng matching Android do nhóm 2 quản lý. SYNC: - Hỗ trợ Outbox List và Grouped Object. - Hỗ trợ Last-Write-Wins
+    và Soft Delete. - Server quản lý global sequence. - Pull với since_seq trả Flat List. - Pull với after_seq mặc
+    định trả Grouped Object. - Android lưu new_seq sau khi áp dụng thành công dữ liệu. - Không dùng latest_seq thay
+    cho cursor. - Pull không trả face_embedding_512. - Push không cho client trực tiếp ghi đè vector 512. - Outbox
+    có thể thành công từng phần. LƯU Ý TRIỂN KHAI: - Sync ảnh Base64 có thể thử sinh vector 512 nhưng thất bại không
+    nhất thiết làm toàn bộ request Sync thất bại. - Sync Push chưa áp dụng đầy đủ cơ chế chống trùng của API đăng
+    ký bằng ảnh. - Không giả định mọi API đều loại bỏ dữ liệu sinh trắc học. - Các ví dụ trong tài liệu là dữ liệu
+    minh họa.
+
+    Bản tích hợp 12/12/2026: Student accounts, Student self-service, Attendance Sessions, Collaboration. x-status
+    implemented chỉ biểu thị code đã được hướng dẫn tích hợp, không chứng nhận kiểm thử runtime. QR/Exceptions và
+    Admin Lifecycle API chưa đưa vào. Các API mới chỉ có prefix /api/v1. Bản đối chiếu từ OpenAPI gần nhất đã gửi,
+    source nhóm 2 và các đoạn code tích hợp; cần đối chiếu lại source nhóm 1 hiện hành trước khi phát hành.'
 servers:
+- url: http://localhost:5001/api/v1
+  description: Integration test (database attendance_collaboration_test)
 - url: http://localhost:5000/api/v1
   description: Local Development Server (v1)
 - url: http://localhost:5000
@@ -75,6 +54,10 @@ tags:
   description: Danh sách người nhận và gửi báo cáo điểm danh (ưu tiên thấp).
 - name: CSV Import & Background Jobs
 - name: Synchronization
+- name: Student accounts
+- name: Student self-service
+- name: Attendance sessions
+- name: Collaboration
 components:
   securitySchemes:
     BearerAuth:
@@ -619,10 +602,8 @@ components:
           type: string
           nullable: true
           maxLength: 255
-          description: Mật khẩu điểm danh dạng plain-text hoặc hash.
-            Server tự động hash mật khẩu thô bằng PBKDF2-SHA256.
-            Không chấp nhận chuỗi rỗng hoặc hash PBKDF2-SHA256
-            sai cấu trúc.
+          description: Mật khẩu điểm danh dạng plain-text hoặc hash. Server tự động hash mật khẩu thô bằng PBKDF2-SHA256.
+            Không chấp nhận chuỗi rỗng hoặc hash PBKDF2-SHA256 sai cấu trúc.
         face_embedding:
           $ref: '#/components/schemas/Vector192'
       required:
@@ -644,11 +625,10 @@ components:
           type: string
           nullable: true
           maxLength: 255
-          description: >
-            Mật khẩu điểm danh dạng plain-text hoặc hash.
-            Server tự động hash mật khẩu thô bằng PBKDF2-SHA256.
-            Không chấp nhận chuỗi rỗng hoặc hash PBKDF2-SHA256
-            sai cấu trúc.
+          description: 'Mật khẩu điểm danh dạng plain-text hoặc hash. Server tự động hash mật khẩu thô bằng PBKDF2-SHA256.
+            Không chấp nhận chuỗi rỗng hoặc hash PBKDF2-SHA256 sai cấu trúc.
+
+            '
     SubjectInput:
       type: object
       required:
@@ -743,7 +723,6 @@ components:
         offset:
           type: integer
           example: 0
-    
     EnrollmentCreate:
       type: object
       required:
@@ -755,13 +734,11 @@ components:
         enrollment_status:
           type: string
           nullable: false
-          enum:
-            - Enrolled
-            - Not Enrolled
-          default: Enrolled
-          description: Nếu không truyền trường này, mặc định là Enrolled.
-            Không chấp nhận chuỗi rỗng hoặc giá trị không hợp lệ.
           example: Enrolled
+          enum:
+          - Enrolled
+          - Not Enrolled
+          default: Enrolled
     CheckinWithStudent:
       allOf:
       - $ref: '#/components/schemas/CheckinHistoryRecord'
@@ -825,10 +802,8 @@ components:
         total_sessions:
           type: integer
           minimum: 0
-          description: Tổng số buổi học theo lịch cố định hằng tuần,
-            được tính từ time_slot, semester_start_date
-            và semester_end_date trong khoảng thời gian lọc.
-            Chỉ tính các buổi đã kết thúc theo giờ Việt Nam (UTC+7),
+          description: Tổng số buổi học theo lịch cố định hằng tuần, được tính từ time_slot, semester_start_date
+            và semester_end_date trong khoảng thời gian lọc. Chỉ tính các buổi đã kết thúc theo giờ Việt Nam (UTC+7),
             kể cả khi không có sinh viên điểm danh.
           example: 12
         items:
@@ -846,26 +821,27 @@ components:
               present_count:
                 type: integer
                 minimum: 0
-                description: >
-                  Số ngày học theo lịch mà sinh viên có điểm danh hợp lệ.
-                  Nhiều lượt điểm danh trong cùng ngày chỉ được tính một lần.
+                description: 'Số ngày học theo lịch mà sinh viên có điểm danh hợp lệ. Nhiều lượt điểm danh trong
+                  cùng ngày chỉ được tính một lần.
+
+                  '
                 example: 10
               absent_count:
                 type: integer
                 minimum: 0
-                description: >
-                  Số buổi vắng, được tính bằng
-                  total_sessions trừ present_count.
+                description: 'Số buổi vắng, được tính bằng total_sessions trừ present_count.
+
+                  '
                 example: 2
               attendance_rate:
                 type: number
                 format: float
                 minimum: 0
                 maximum: 1
-                description: >
-                  Tỷ lệ tham gia học bằng present_count / total_sessions,
-                  làm tròn đến 4 chữ số thập phân.
-                  Trả về 0 nếu total_sessions bằng 0.
+                description: 'Tỷ lệ tham gia học bằng present_count / total_sessions, làm tròn đến 4 chữ số thập
+                  phân. Trả về 0 nếu total_sessions bằng 0.
+
+                  '
                 example: 0.8333
     EmailRecipientInput:
       type: object
@@ -1636,6 +1612,278 @@ components:
       oneOf:
       - $ref: '#/components/schemas/ErrorResponse'
       - $ref: '#/components/schemas/AuthErrorResponse'
+    CollaborationProfileFields:
+      type: object
+      additionalProperties: false
+      properties:
+        full_name:
+          type: string
+          nullable: true
+          maxLength: 255
+        email:
+          type: string
+          nullable: true
+          maxLength: 255
+        phone:
+          type: string
+          nullable: true
+          maxLength: 50
+      required:
+      - full_name
+      - email
+      - phone
+    CollaborationRevision:
+      type: object
+      additionalProperties: false
+      properties:
+        student_id:
+          type: string
+        uuid:
+          type: string
+        seq:
+          type: integer
+          format: int64
+          minimum: 0
+        fields:
+          $ref: '#/components/schemas/CollaborationProfileFields'
+      required:
+      - student_id
+      - uuid
+      - seq
+      - fields
+    CollaborationMerge:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        expected_seq:
+          type: integer
+          format: int64
+          minimum: 0
+        fields:
+          type: object
+          minProperties: 1
+          additionalProperties: false
+          properties:
+            full_name:
+              type: string
+              nullable: false
+              maxLength: 255
+              minLength: 1
+            email:
+              type: string
+              nullable: true
+              maxLength: 255
+            phone:
+              type: string
+              nullable: true
+              maxLength: 50
+      required:
+      - event_id
+      - expected_seq
+      - fields
+    CollaborationSource:
+      type: object
+      additionalProperties: false
+      properties:
+        source_event_id:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-f-]{36}$
+        student_id:
+          type: string
+          maxLength: 255
+          minLength: 1
+        source_actor:
+          type: string
+          maxLength: 255
+          description: Email chính xác của Admin đang xác thực; dữ liệu Local do giảng viên khai báo.
+        source_kind:
+          type: string
+          enum:
+          - GROUP_FACE
+          - KIOSK_FACE
+        captured_at:
+          type: string
+          format: date-time
+          description: ISO-8601 có UTC offset; không trước opened_at, không vượt hiện tại 30 giây; chỉ ON_TIME hoặc
+            LATE.
+      required:
+      - source_event_id
+      - student_id
+      - source_actor
+      - source_kind
+      - captured_at
+    CollaborationImport:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        expected_session_version:
+          type: integer
+          format: int64
+          minimum: 0
+        records:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/CollaborationSource'
+      required:
+      - event_id
+      - expected_session_version
+      - records
+    CollaborationImportReceipt:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        source_event_ids:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+      required:
+      - event_id
+      - session_id
+      - source_event_ids
+    CollaborationCapabilities:
+      type: object
+      additionalProperties: false
+      properties:
+        contract:
+          type: string
+          enum:
+          - IRIAEGIS_SYNC_REVISION_V1
+        enabled:
+          type: boolean
+        tables:
+          type: array
+          items:
+            type: string
+            enum:
+            - students
+      required:
+      - contract
+      - enabled
+      - tables
+    IntegratedAttendanceSession:
+      type: object
+      properties:
+        session_id:
+          type: string
+        subject_id:
+          type: string
+        title:
+          type: string
+        starts_at:
+          type: string
+          format: date-time
+          nullable: false
+        ends_at:
+          type: string
+          format: date-time
+          nullable: false
+        state:
+          type: string
+          enum:
+          - DRAFT
+          - OPEN
+          - CLOSED
+        version:
+          type: integer
+          minimum: 0
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          nullable: false
+        opened_at:
+          type: string
+          format: date-time
+          nullable: true
+        closed_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - session_id
+      - subject_id
+      - title
+      - starts_at
+      - ends_at
+      - state
+      - version
+      - created_by
+      - created_at
+      - opened_at
+      - closed_at
+    IntegratedSessionResult:
+      type: object
+      properties:
+        session_id:
+          type: string
+        student_id:
+          type: string
+        status:
+          type: string
+          enum:
+          - ON_TIME
+          - LATE
+          - ABSENT
+          - EXCUSED
+        method:
+          type: string
+          enum:
+          - MANUAL
+          - FACE
+          - IRIS
+        version:
+          type: integer
+          minimum: 1
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - session_id
+      - student_id
+      - status
+      - method
+      - version
+      - updated_at
+    IntegratedStudentIdentity:
+      type: object
+      properties:
+        account_id:
+          type: string
+        student_id:
+          type: string
+        email:
+          type: string
+        full_name:
+          type: string
+          nullable: true
+        role:
+          type: string
+          enum:
+          - STUDENT
+      required:
+      - account_id
+      - student_id
+      - email
+      - full_name
+      - role
   parameters:
     Limit:
       name: limit
@@ -1748,12 +1996,9 @@ paths:
     post:
       tags:
       - Authentication
-      summary: Đăng nhập tài khoản Admin / Giảng viên để nhận JWT Token
-      description: 'Xác thực bằng `email` (hoặc `username` / `admin_id`) và `password`.
-
-        Mật khẩu lưu trong bảng `admin` được băm bằng `SHA-256` (đồng bộ với `DatabaseHelper.java` trên Android).
-
-        '
+      summary: Đăng nhập Admin / Giảng viên hoặc Student
+      description: Admin dùng định danh hiện có; Student dùng email đăng nhập trong student_accounts. Student nhận
+        token riêng với role STUDENT. Không gửi password hash thay mật khẩu.
       requestBody:
         required: true
         content:
@@ -1817,12 +2062,18 @@ paths:
                     example: 3600
                   admin:
                     $ref: '#/components/schemas/LoginAdmin'
+                  student:
+                    $ref: '#/components/schemas/IntegratedStudentIdentity'
                 required:
                 - access_token
                 - refresh_token
                 - token_type
                 - expires_in
-                - admin
+                oneOf:
+                - required:
+                  - admin
+                - required:
+                  - student
         '401':
           description: 'Mã lỗi: INVALID_CREDENTIALS.'
           content:
@@ -1847,6 +2098,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
       security: []
+      x-verification: student-branch-review-required
   /auth/refresh:
     post:
       tags:
@@ -1892,7 +2144,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       description: 'Gửi refresh token trong header `Authorization: Bearer <refresh_token>` **hoặc** trong body `{
-        "refresh_token": "..." }` (server nhận cả hai). Access token sống 1 giờ, refresh token 7 ngày.'
+        "refresh_token": "..." }` (server nhận cả hai). Access token sống 1 giờ, refresh token 7 ngày. Student refresh
+        phải xác thực phiên Student còn hiệu lực; reset mật khẩu làm token cũ mất hiệu lực theo thiết kế tích hợp.'
       requestBody:
         required: false
         content:
@@ -1903,6 +2156,7 @@ paths:
                 refresh_token:
                   type: string
       x-status: implemented
+      x-verification: student-branch-review-required
   /auth/me:
     get:
       tags:
@@ -1922,6 +2176,13 @@ paths:
                 properties:
                   admin:
                     $ref: '#/components/schemas/AdminPublic'
+                  student:
+                    $ref: '#/components/schemas/IntegratedStudentIdentity'
+                oneOf:
+                - required:
+                  - admin
+                - required:
+                  - student
         '401':
           description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN.'
           content:
@@ -1940,6 +2201,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+      x-verification: student-branch-review-required
   /auth/logout:
     post:
       tags:
@@ -2443,13 +2705,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
-      description: 'Multipart nhận photo và sinh hai vector 192, 512.
-        Kiểm tra trùng ảnh SHA-256 và khuôn mặt.
-        JSON hỗ trợ luồng cũ, không trực tiếp gán vector 512.
-        ADMIN bắt buộc có subject_id thuộc môn mình phụ trách.
-        SUPER_ADMIN không bắt buộc subject_id.
-        ADMIN bắt buộc cung cấp subject_id thuộc môn mình phụ trách; thiếu trả 422 SUBJECT_REQUIRED. SUPER_ADMIN
-        có thể không cung cấp subject_id.'
+      description: Multipart nhận photo và sinh hai vector 192, 512. Kiểm tra trùng ảnh SHA-256 và khuôn mặt. JSON
+        hỗ trợ luồng cũ, không trực tiếp gán vector 512. ADMIN bắt buộc có subject_id thuộc môn mình phụ trách.
+        SUPER_ADMIN không bắt buộc subject_id. ADMIN bắt buộc cung cấp subject_id thuộc môn mình phụ trách; thiếu
+        trả 422 SUBJECT_REQUIRED. SUPER_ADMIN có thể không cung cấp subject_id.
   /subjects:
     get:
       tags:
@@ -3087,13 +3346,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
-      description: 'API yêu cầu student_id và subject_id.
-        Xác thực khuôn mặt hiện tại là 1:1.
-        Có thể gửi image, photo hoặc file.
-        Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh.
-        Không lưu điểm danh nếu xác thực thất bại.
-        Chống trùng theo UUID.
-        JSON không thực hiện matching phía Server; bắt buộc truyền ngày và giờ điểm danh.'
+      description: API yêu cầu student_id và subject_id. Xác thực khuôn mặt hiện tại là 1:1. Có thể gửi image, photo
+        hoặc file. Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh. Không lưu điểm danh nếu xác thực thất bại. Chống
+        trùng theo UUID. JSON không thực hiện matching phía Server; bắt buộc truyền ngày và giờ điểm danh.
     get:
       tags:
       - Attendance
@@ -3566,7 +3821,8 @@ paths:
       tags:
       - Email Reports
       summary: Gửi báo cáo điểm danh qua email
-      description: 'Tùy chọn (ưu tiên thấp). Gửi cho các người nhận có `is_selected = true`. Chạy nền: trả `202` kèm `job_id`, theo dõi bằng `GET /jobs/{id}`.'
+      description: 'Tùy chọn (ưu tiên thấp). Gửi cho các người nhận có `is_selected = true`. Chạy nền: trả `202`
+        kèm `job_id`, theo dõi bằng `GET /jobs/{id}`.'
       x-status: implemented
       security:
       - BearerAuth: []
@@ -3649,16 +3905,14 @@ paths:
       tags:
       - CSV Import & Background Jobs
       summary: Đưa tệp CSV vào Redis Queue (RQ) để xử lý bất đồng bộ
-      description: "Hỗ trợ import CSV cho 3 loại dữ liệu thông qua trường form `type` (hoặc tự động nhận diện dựa trên tên cột header):
-        1. **Sinh viên (`type=students`, mặc định):**
-           - Cột bắt buộc: `student_id`, `full_name` 
-           - Cột tùy chọn: `phone`, `email`, `checkin_password`, `photo_path`, `subject_id` (nếu có sẽ tự động ghi danh vào bảng `enrollments`), `class_name`
-        2. **Môn học (`type=subjects`):**
-          - Cột bắt buộc: `subject_id`, `subject_name`
-          - Cột tùy chọn: `time_slot`, `created_by`, `instructor_id`, `subject_status`, `semester_start_date`, `semester_end_date`
-        3. **Giảng viên / Admin (`type=admin`):**
-          - Cột bắt buộc: `email`, `full_name` (và `admin_id`, nếu trống sẽ tự sinh)
-          - Cột tùy chọn: `password`, `phone`, `date_of_birth`, `gender`, `role`, `admin_code`, `description`"
+      description: 'Hỗ trợ import CSV cho 3 loại dữ liệu thông qua trường form `type` (hoặc tự động nhận diện dựa
+        trên tên cột header): 1. **Sinh viên (`type=students`, mặc định):** - Cột bắt buộc: `student_id`, `full_name`
+        - Cột tùy chọn: `phone`, `email`, `checkin_password`, `photo_path`, `subject_id` (nếu có sẽ tự động ghi
+        danh vào bảng `enrollments`), `class_name` 2. **Môn học (`type=subjects`):** - Cột bắt buộc: `subject_id`,
+        `subject_name` - Cột tùy chọn: `time_slot`, `created_by`, `instructor_id`, `subject_status`, `semester_start_date`,
+        `semester_end_date` 3. **Giảng viên / Admin (`type=admin`):** - Cột bắt buộc: `email`, `full_name` (và `admin_id`,
+        nếu trống sẽ tự sinh) - Cột tùy chọn: `password`, `phone`, `date_of_birth`, `gender`, `role`, `admin_code`,
+        `description`'
       requestBody:
         required: true
         content:
@@ -3743,18 +3997,13 @@ paths:
       tags:
       - Synchronization
       summary: Đẩy các bản ghi thêm mới, cập nhật và xóa mềm từ Client lên Server
-      description: 'Hỗ trợ Outbox List, Grouped Object và Wrapped Grouped Object.
-        Đồng bộ theo Last-Write-Wins và Soft Delete.
-        Outbox hỗ trợ thành công từng phần.
-        Client phải kiểm tra synced_change_ids và failed_change_ids.
-        Student face_embedding là vector 192.
-        Không trực tiếp ghi đè face_embedding_512 từ Android.
-        Server thử sinh vector 512 từ ảnh Base64 được gửi lên.
-        Ảnh chấp nhận photo_base64, image_base64, avatar_base64.
-        Nếu sinh vector thất bại, Sync vẫn có thể thành công.
-        checkin_password chấp nhận mật khẩu thô hoặc hash có định dạng được Server hỗ trợ. Server tự động hash mật khẩu thô trước khi lưu database. Không hash lại dữ
-        liệu đã được hash hợp lệ.
-        Không tự gán seq.'
+      description: Hỗ trợ Outbox List, Grouped Object và Wrapped Grouped Object. Đồng bộ theo Last-Write-Wins và
+        Soft Delete. Outbox hỗ trợ thành công từng phần. Client phải kiểm tra synced_change_ids và failed_change_ids.
+        Student face_embedding là vector 192. Không trực tiếp ghi đè face_embedding_512 từ Android. Server thử sinh
+        vector 512 từ ảnh Base64 được gửi lên. Ảnh chấp nhận photo_base64, image_base64, avatar_base64. Nếu sinh
+        vector thất bại, Sync vẫn có thể thành công. checkin_password chấp nhận mật khẩu thô hoặc hash có định dạng
+        được Server hỗ trợ. Server tự động hash mật khẩu thô trước khi lưu database. Không hash lại dữ liệu đã được
+        hash hợp lệ. Không tự gán seq.
       requestBody:
         required: true
         content:
@@ -3833,13 +4082,10 @@ paths:
       tags:
       - Synchronization
       summary: Kéo danh sách các bản ghi thay đổi từ Server có `seq > after_seq`
-      description: 'since_seq hoặc format=flat trả Flat List cho Android. after_seq mặc định trả Grouped Object.
-        Mỗi lần lấy tối đa 500 bản ghi. Trả cả bản ghi xóa mềm.
-        Flat List dùng operation INSERT cho bản ghi chưa xóa, và DELETE cho bản ghi xóa mềm.
-        updated_at ngoài payload là Epoch milliseconds.
-        Không trả face_embedding_512 xuống Android.
-        Lưu new_seq sau khi áp dụng thành công dữ liệu.
-        Tiếp tục gọi khi has_more=true.'
+      description: since_seq hoặc format=flat trả Flat List cho Android. after_seq mặc định trả Grouped Object.
+        Mỗi lần lấy tối đa 500 bản ghi. Trả cả bản ghi xóa mềm. Flat List dùng operation INSERT cho bản ghi chưa
+        xóa, và DELETE cho bản ghi xóa mềm. updated_at ngoài payload là Epoch milliseconds. Không trả face_embedding_512
+        xuống Android. Lưu new_seq sau khi áp dụng thành công dữ liệu. Tiếp tục gọi khi has_more=true.
       parameters:
       - name: since_seq
         in: query
@@ -3932,16 +4178,10 @@ paths:
       tags:
       - Synchronization
       summary: Đồng bộ xuống Android bằng POST
-      description: 'since_seq hoặc format=flat trả Flat List cho Android.
-        after_seq mặc định trả Grouped Object.
-        Mỗi lần lấy tối đa 500 bản ghi.
-        Trả cả bản ghi xóa mềm.
-        Flat List dùng operation INSERT cho bản ghi chưa xóa,
-        và DELETE cho bản ghi xóa mềm.
-        updated_at ngoài payload là Epoch milliseconds.
-        Không trả face_embedding_512 xuống Android.
-        Lưu new_seq sau khi áp dụng thành công dữ liệu.
-        Tiếp tục gọi khi has_more=true.'
+      description: since_seq hoặc format=flat trả Flat List cho Android. after_seq mặc định trả Grouped Object.
+        Mỗi lần lấy tối đa 500 bản ghi. Trả cả bản ghi xóa mềm. Flat List dùng operation INSERT cho bản ghi chưa
+        xóa, và DELETE cho bản ghi xóa mềm. updated_at ngoài payload là Epoch milliseconds. Không trả face_embedding_512
+        xuống Android. Lưu new_seq sau khi áp dụng thành công dữ liệu. Tiếp tục gọi khi has_more=true.
       parameters:
       - name: since_seq
         in: query
@@ -4058,7 +4298,8 @@ paths:
       tags:
       - Synchronization
       summary: Hỏi nhanh có dữ liệu mới hay không
-      description: Trả `latest_seq` hiện tại. App Android so sánh với `seq` đã kéo gần nhất để quyết định có gọi `/sync/pull` hay không. Web không cần dùng.
+      description: Trả `latest_seq` hiện tại. App Android so sánh với `seq` đã kéo gần nhất để quyết định có gọi
+        `/sync/pull` hay không. Web không cần dùng.
       x-status: implemented
       security:
       - BearerAuth: []
@@ -4123,7 +4364,8 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
       security: []
-      description: Route hiện tại trả student.to_dict(). Response có thể chứa vector và checkin_password. Cần rà soát bảo mật phía Server.
+      description: Route hiện tại trả student.to_dict(). Response có thể chứa vector và checkin_password. Cần rà
+        soát bảo mật phía Server.
     put:
       tags:
       - Students
@@ -4214,10 +4456,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
-      description: 'Multipart nhận photo và sinh lại vector 192, 512.
-        Kiểm tra trùng ảnh và khuôn mặt, loại trừ chính sinh viên.
-        JSON không cho sửa photo_path, photo_sha256,
-        face_embedding và face_embedding_512.'
+      description: Multipart nhận photo và sinh lại vector 192, 512. Kiểm tra trùng ảnh và khuôn mặt, loại trừ chính
+        sinh viên. JSON không cho sửa photo_path, photo_sha256, face_embedding và face_embedding_512.
     delete:
       tags:
       - Students
@@ -4461,17 +4701,1535 @@ paths:
       x-status: implemented
       security:
       - BearerAuth: []
-      description: 'API yêu cầu student_id và subject_id.
-        Xác thực khuôn mặt hiện tại là 1:1.
-        Có thể gửi image, photo hoặc file.
-        Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh.
-        Không lưu điểm danh nếu xác thực thất bại.
-        Chống trùng theo UUID.'
+      description: API yêu cầu student_id và subject_id. Xác thực khuôn mặt hiện tại là 1:1. Có thể gửi image, photo
+        hoặc file. Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh. Không lưu điểm danh nếu xác thực thất bại. Chống
+        trùng theo UUID.
       requestBody:
         required: true
         content:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/FaceAttendanceRequest'
+  /student/me:
+    get:
+      summary: Read own Student profile
+      description: Student identity comes exclusively from the validated token. Contact email is distinct from login_email.
+        Iris metadata is unavailable; face data does not establish Iris enrollment.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Own data only; no credential or biometric payload
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - student
+                properties:
+                  student:
+                    type: object
+                    required:
+                    - student_id
+                    - full_name
+                    - email
+                    - phone
+                    - login_email
+                    - iris_status
+                    properties:
+                      student_id:
+                        type: string
+                      full_name:
+                        type: string
+                        nullable: true
+                      email:
+                        type: string
+                        nullable: true
+                      phone:
+                        type: string
+                        nullable: true
+                      login_email:
+                        type: string
+                      iris_status:
+                        type: string
+                        enum:
+                        - UNAVAILABLE
+        '401':
+          description: Missing, expired or revoked Student session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires Student principal; staff tokens are rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      tags:
+      - Student self-service
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+    patch:
+      summary: Edit own Student contact fields only
+      description: Nonempty JSON object containing email and/or phone. Values are trimmed; null or empty clears
+        a contact field. Email is a contact address, not a login identifier. Credentials, student code, class, membership,
+        role and biometrics cannot be changed. Session is revalidated under row locks before commit.
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                  nullable: true
+                  maxLength: 255
+                  description: Valid contact email or empty/null; does not change login email
+                phone:
+                  type: string
+                  nullable: true
+                  maxLength: 50
+                  description: No control characters
+      responses:
+        '200':
+          description: Own data only; no credential or biometric payload
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - student
+                properties:
+                  student:
+                    type: object
+                    required:
+                    - student_id
+                    - full_name
+                    - email
+                    - phone
+                    - login_email
+                    - iris_status
+                    properties:
+                      student_id:
+                        type: string
+                      full_name:
+                        type: string
+                        nullable: true
+                      email:
+                        type: string
+                        nullable: true
+                      phone:
+                        type: string
+                        nullable: true
+                      login_email:
+                        type: string
+                      iris_status:
+                        type: string
+                        enum:
+                        - UNAVAILABLE
+        '400':
+          description: Body must be a JSON object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing, expired or revoked Student session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires Student principal; staff tokens are rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Empty body, forbidden fields, invalid contact type/length/format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      tags:
+      - Student self-service
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+  /student/me/courses:
+    get:
+      summary: List own active enrolled courses
+      description: Excludes withdrawn enrollments and deleted courses; stable subject_id order. Schedule is existing
+        course time_slot, not session attendance statistics.
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: limit
+        in: query
+        description: Clamped to 1..100; default 50
+        schema:
+          type: integer
+          default: 50
+      - name: offset
+        in: query
+        description: Clamped to >=0; default 0
+        schema:
+          type: integer
+          default: 0
+      responses:
+        '200':
+          description: Own data only; no credential or biometric payload
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - total
+                - limit
+                - offset
+                - has_more
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        subject_id:
+                          type: string
+                          nullable: true
+                        subject_name:
+                          type: string
+                          nullable: true
+                        time_slot:
+                          type: string
+                          nullable: true
+                        subject_status:
+                          type: string
+                          nullable: true
+                        semester_start_date:
+                          type: string
+                          nullable: true
+                        semester_end_date:
+                          type: string
+                          nullable: true
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+                  has_more:
+                    type: boolean
+        '401':
+          description: Missing, expired or revoked Student session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires Student principal; staff tokens are rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      tags:
+      - Student self-service
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+  /student/me/history:
+    get:
+      summary: List own legacy attendance history
+      description: Own history remains visible after withdrawal. Stable descending checkin_id; legacy date/time
+        strings are preserved. This is not session-based attendance or a denominator for attendance percentages.
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: limit
+        in: query
+        description: Clamped to 1..100; default 50
+        schema:
+          type: integer
+          default: 50
+      - name: offset
+        in: query
+        description: Clamped to >=0; default 0
+        schema:
+          type: integer
+          default: 0
+      - name: subject_id
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Own data only; no credential or biometric payload
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - total
+                - limit
+                - offset
+                - has_more
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        checkin_id:
+                          type: integer
+                        subject_id:
+                          type: string
+                          nullable: true
+                        checkin_date:
+                          type: string
+                          nullable: true
+                        checkin_time:
+                          type: string
+                          nullable: true
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+                  has_more:
+                    type: boolean
+        '401':
+          description: Missing, expired or revoked Student session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires Student principal; staff tokens are rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      tags:
+      - Student self-service
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+  /student/me/sessions:
+    get:
+      tags:
+      - Student self-service
+      summary: Read own session history and attendance summary
+      description: Own identity comes exclusively from the active Student token. Includes first-open roster membership
+        even after withdrawal or course deletion; drafts excluded and reopened sessions counted once. Summary spans
+        all pages, with ON_TIME plus LATE as present and every status in eligibility. Legacy history remains separate.
+        No other student identity, audit actor or credential is exposed.
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Own student_id, items, total, offset, limit, has_more, denominator FIRST_OPEN_ROSTER_ALL_STATUSES
+            and summary. Each item contains session_id, subject_id, subject_name, title, starts_at, ends_at, state,
+            status and method. Summary contains student_id, eligible_sessions, five status counts, present_sessions
+            and present_percent (null when no eligible sessions).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  student_id:
+                    type: string
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        session_id:
+                          type: string
+                        subject_id:
+                          type: string
+                        subject_name:
+                          type: string
+                          nullable: true
+                        title:
+                          type: string
+                        starts_at:
+                          type: string
+                          format: date-time
+                        ends_at:
+                          type: string
+                          format: date-time
+                        state:
+                          type: string
+                          enum:
+                          - OPEN
+                          - CLOSED
+                        status:
+                          type: string
+                          enum:
+                          - ON_TIME
+                          - LATE
+                          - ABSENT
+                          - EXCUSED
+                          - UNRECORDED
+                        method:
+                          type: string
+                          nullable: true
+                          enum:
+                          - MANUAL
+                          - FACE
+                          - IRIS
+                          - null
+                      required:
+                      - session_id
+                      - subject_id
+                      - subject_name
+                      - title
+                      - starts_at
+                      - ends_at
+                      - state
+                      - status
+                      - method
+                  total:
+                    type: integer
+                  offset:
+                    type: integer
+                  limit:
+                    type: integer
+                  has_more:
+                    type: boolean
+                  summary:
+                    type: object
+                    properties:
+                      student_id:
+                        type: string
+                      eligible_sessions:
+                        type: integer
+                      counts:
+                        type: object
+                        properties:
+                          ON_TIME:
+                            type: integer
+                            minimum: 0
+                          LATE:
+                            type: integer
+                            minimum: 0
+                          ABSENT:
+                            type: integer
+                            minimum: 0
+                          EXCUSED:
+                            type: integer
+                            minimum: 0
+                          UNRECORDED:
+                            type: integer
+                            minimum: 0
+                        required:
+                        - ON_TIME
+                        - LATE
+                        - ABSENT
+                        - EXCUSED
+                        - UNRECORDED
+                      present_sessions:
+                        type: integer
+                      present_percent:
+                        type: number
+                        nullable: true
+                        minimum: 0
+                        maximum: 100
+                    required:
+                    - student_id
+                    - eligible_sessions
+                    - counts
+                    - present_sessions
+                    - present_percent
+                  denominator:
+                    type: string
+                    enum:
+                    - FIRST_OPEN_ROSTER_ALL_STATUSES
+                required:
+                - student_id
+                - items
+                - total
+                - offset
+                - limit
+                - has_more
+                - summary
+                - denominator
+        '401':
+          description: Missing
+          expired or revoked Student identity.: null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Student role required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unsupported filter or invalid pagination.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+  /students/{student_id}/account:
+    parameters:
+    - name: student_id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      summary: Inspect Student login account (Super Admin only)
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Account projection containing student_id, email and status (NONE, ACTIVE or DISABLED). No
+            credentials returned.
+        '401':
+          description: Missing or revoked staff session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires Super Admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Student missing or disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      tags:
+      - Student accounts
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+    post:
+      summary: Provision an online Student account (Super Admin only)
+      description: Does not overwrite or reactivate an existing account, change contact details, or send credentials
+        by email. Staff login identifiers and existing Student emails are reserved.
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - email
+              - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 255
+                password:
+                  type: string
+                  minLength: 6
+                  writeOnly: true
+                  maxLength: 128
+      responses:
+        '201':
+          description: Account projection containing student_id, email and ACTIVE status
+        '400':
+          description: Body must be a JSON object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or revoked staff session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires Super Admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Student missing or disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Student or login identifier already has an account; existing data unchanged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid fields, email or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      tags:
+      - Student accounts
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+  /students/{student_id}/account/reset-password:
+    post:
+      summary: Reset an active Student password (Super Admin only)
+      description: Revokes previous Student access/refresh tokens and clears pending reset codes. Does not change
+        login email, contact details, role or biometric data. No automatic retry after an uncertain write.
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: student_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - password
+              properties:
+                password:
+                  type: string
+                  minLength: 6
+                  writeOnly: true
+                  maxLength: 128
+      responses:
+        '200':
+          description: Account projection containing student_id, email and ACTIVE status
+        '400':
+          description: Body must be a JSON object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or revoked staff session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires Super Admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No active Student and account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid fields or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      tags:
+      - Student accounts
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+  /subjects/{subject_id}/sessions:
+    parameters:
+    - name: subject_id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      tags:
+      - Attendance sessions
+      summary: List course sessions
+      description: Ordered by starts_at descending and session ID. Returns sessions, total, page and page_size.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success; current scoped projection or idempotent retry.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IntegratedAttendanceSession'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+                required:
+                - sessions
+                - total
+                - page
+                - page_size
+        '401':
+          description: Missing, expired or revoked identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires assigned teacher or Super Admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Course, session or roster entry not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State, version, roster, attendance window or reused UUID conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Malformed or unsupported request content.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: page_size
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+    post:
+      tags:
+      - Attendance sessions
+      summary: Create a draft session
+      description: Multiple sessions per day allowed. Offset-aware timestamps; end must follow start by at most
+        24 hours. Client UUID provides content-checked idempotency.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success; current scoped projection or idempotent retry.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session:
+                    $ref: '#/components/schemas/IntegratedAttendanceSession'
+                required:
+                - session
+        '201':
+          description: Created with immutable audit event where applicable.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session:
+                    $ref: '#/components/schemas/IntegratedAttendanceSession'
+                required:
+                - session
+        '401':
+          description: Missing, expired or revoked identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires assigned teacher or Super Admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Course, session or roster entry not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State, version, roster, attendance window or reused UUID conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Malformed or unsupported request content.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: INVALID_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - session_id
+              - title
+              - starts_at
+              - ends_at
+              properties:
+                session_id:
+                  type: string
+                  format: uuid
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                starts_at:
+                  type: string
+                  format: date-time
+                ends_at:
+                  type: string
+                  format: date-time
+      x-status: implemented
+      x-verification: integration-review-required
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+  /subjects/{subject_id}/sessions/{session_id}/state:
+    parameters:
+    - name: subject_id
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+    post:
+      tags:
+      - Attendance sessions
+      summary: Open, close or reopen a session
+      description: DRAFT to OPEN, OPEN to CLOSED, CLOSED to OPEN. First opening freezes even an empty roster. Reopening
+        preserves that snapshot and does not extend the Face time window. Optimistic version required.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success; current scoped projection or idempotent retry.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session:
+                    $ref: '#/components/schemas/IntegratedAttendanceSession'
+                required:
+                - session
+        '401':
+          description: Missing, expired or revoked identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires assigned teacher or Super Admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Course, session or roster entry not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State, version, roster, attendance window or reused UUID conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Malformed or unsupported request content.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: INVALID_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - state
+              - expected_version
+              properties:
+                state:
+                  type: string
+                  enum:
+                  - OPEN
+                  - CLOSED
+                expected_version:
+                  type: integer
+                  minimum: 0
+      x-status: implemented
+      x-verification: integration-review-required
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+  /subjects/{subject_id}/sessions/{session_id}/roster:
+    parameters:
+    - name: subject_id
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      tags:
+      - Attendance sessions
+      summary: Read frozen roster
+      description: Returns session and roster entries with student_id and saved full_name; later enrollment edits
+        do not change the snapshot.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success; current scoped projection or idempotent retry.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session:
+                    $ref: '#/components/schemas/IntegratedAttendanceSession'
+                  roster:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        student_id:
+                          type: string
+                        full_name:
+                          type: string
+                          nullable: true
+                      required:
+                      - student_id
+                      - full_name
+                required:
+                - session
+                - roster
+        '401':
+          description: Missing, expired or revoked identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires assigned teacher or Super Admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Course, session or roster entry not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State, version, roster, attendance window or reused UUID conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Malformed or unsupported request content.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+  /subjects/{subject_id}/sessions/{session_id}/results:
+    parameters:
+    - name: subject_id
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      tags:
+      - Attendance sessions
+      summary: Read session results
+      description: Returns session, frozen roster results and summary roster_count/counts. UNRECORDED differs from
+        explicit ABSENT.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success; current scoped projection or idempotent retry.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session:
+                    $ref: '#/components/schemas/IntegratedAttendanceSession'
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        student_id:
+                          type: string
+                        full_name:
+                          type: string
+                          nullable: true
+                        status:
+                          type: string
+                          enum:
+                          - ON_TIME
+                          - LATE
+                          - ABSENT
+                          - EXCUSED
+                          - UNRECORDED
+                        result:
+                          type: object
+                          properties:
+                            session_id:
+                              type: string
+                            student_id:
+                              type: string
+                            status:
+                              type: string
+                              enum:
+                              - ON_TIME
+                              - LATE
+                              - ABSENT
+                              - EXCUSED
+                            method:
+                              type: string
+                              enum:
+                              - MANUAL
+                              - FACE
+                              - IRIS
+                            version:
+                              type: integer
+                              minimum: 1
+                            updated_at:
+                              type: string
+                              format: date-time
+                          required:
+                          - session_id
+                          - student_id
+                          - status
+                          - method
+                          - version
+                          - updated_at
+                          nullable: true
+                      required:
+                      - student_id
+                      - full_name
+                      - status
+                      - result
+                  summary:
+                    type: object
+                    properties:
+                      roster_count:
+                        type: integer
+                      counts:
+                        type: object
+                        properties:
+                          ON_TIME:
+                            type: integer
+                            minimum: 0
+                          LATE:
+                            type: integer
+                            minimum: 0
+                          ABSENT:
+                            type: integer
+                            minimum: 0
+                          EXCUSED:
+                            type: integer
+                            minimum: 0
+                          UNRECORDED:
+                            type: integer
+                            minimum: 0
+                        required:
+                        - ON_TIME
+                        - LATE
+                        - ABSENT
+                        - EXCUSED
+                        - UNRECORDED
+                    required:
+                    - roster_count
+                    - counts
+                required:
+                - session
+                - results
+                - summary
+        '401':
+          description: Missing, expired or revoked identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Requires assigned teacher or Super Admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Course, session or roster entry not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State, version, roster, attendance window or reused UUID conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Malformed or unsupported request content.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: integration-review-required
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+  /sync/revision-capabilities:
+    get:
+      operationId: collaborationRevisionCapabilities
+      description: Yêu cầu Admin token; enabled phản ánh sự tồn tại của bốn bảng Collaboration, không phải chứng
+        nhận toàn bộ hệ thống đã kiểm thử.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Validated result or idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationCapabilities'
+        '401':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Version/state/source/event conflict; reload and review, no overwrite
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: integration-review-required
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Kiểm tra khả năng đồng bộ Revision
+  /subjects/{subject_id}/students/{student_id}/revision:
+    get:
+      operationId: collaborationGetStudentRevision
+      description: Admin phụ trách môn hoặc Super Admin; sinh viên phải đang Enrolled và chưa xóa mềm.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Validated result or idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationRevision'
+        '401':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Version/state/source/event conflict; reload and review, no overwrite
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: student_id
+        in: path
+        required: true
+        schema:
+          type: string
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: integration-review-required
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Lấy phiên bản hồ sơ sinh viên
+    put:
+      operationId: collaborationMergeStudentRevision
+      description: Teacher-reviewed three-way merge of name/email/phone. Pin server seq; no credential/photo/biometric
+        mutation. Same event retries identical body.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Validated result or idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationRevision'
+        '401':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: EVENT_CONFLICT, VERSION_CONFLICT (kèm current), NOT_ENROLLED
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ErrorResponse'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - VERSION_CONFLICT
+                        message:
+                          type: string
+                      required:
+                      - code
+                      - message
+                    current:
+                      $ref: '#/components/schemas/CollaborationRevision'
+                  required:
+                  - error
+                  - current
+        '422':
+          description: Strict validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: INVALID_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: student_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollaborationMerge'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: integration-review-required
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Cập nhật hồ sơ theo expected_seq
+  /subjects/{subject_id}/sessions/{session_id}/local-imports:
+    post:
+      operationId: collaborationImportLocalFace
+      description: Batch nguyên tử 1–50 bản ghi; yêu cầu Admin phụ trách hoặc Super Admin, source_actor khớp email,
+        Enrolled, roster, OPEN/version đúng. Chỉ GROUP_FACE/KIOSK_FACE. Server tính ON_TIME/LATE từ captured_at.
+        Không ghi đè kết quả cũ, không xác minh lại sinh trắc học, không ghi checkin_history. Retry cùng event_id
+        và nội dung trả 200, lần đầu 201.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Validated result or idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationImportReceipt'
+        '401':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: FORBIDDEN hoặc SOURCE_FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: EVENT_CONFLICT, SESSION_CONFLICT, NOT_ENROLLED, NOT_IN_ROSTER, SOURCE_OUTSIDE_SESSION, SOURCE_CONFLICT,
+            RESULT_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '201':
+          description: Committed with audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationImportReceipt'
+        '400':
+          description: INVALID_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollaborationImport'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: integration-review-required
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Nhập kết quả điểm danh Local Face
 security:
 - BearerAuth: []
