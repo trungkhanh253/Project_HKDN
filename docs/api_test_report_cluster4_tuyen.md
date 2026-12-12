@@ -3,7 +3,7 @@
 - **Phạm vi:** 6 API Điểm danh, Lịch sử điểm danh, Xóa mềm & Thống kê điểm danh (STT 23–28)
 - **Nhánh Git:** `dev-tuyen` (đã đồng bộ `origin/main`)
 - **Bộ kiểm thử tự động (`pytest`):** `server/tests/test_minh_tuyen_api.py`
-- **Bộ kiểm thử thủ công (Postman):** `docs/cluster4_attendance_tuyen.postman_collection.json`
+- **Bộ kiểm thử thủ công (Postman):** `docs/postman/cluster4_attendance_tuyen.postman_collection.json`
 
 ---
 
@@ -62,5 +62,5 @@ docker compose exec api pytest tests/test_minh_tuyen_api.py -v
 ```
 
 ### 4.2. Chạy kiểm thử trên Postman
-1. Mở Postman -> **Import** file `docs/cluster4_attendance_tuyen.postman_collection.json`.
+1. Mở Postman -> **Import** file `docs/postman/cluster4_attendance_tuyen.postman_collection.json`.
 2. Chuột phải vào Collection -> **Run collection** -> bấm **Run** (Collection tự động đăng nhập, tạo sinh viên/môn học mẫu, chạy cả 6 API và chấm PASS/FAIL).
