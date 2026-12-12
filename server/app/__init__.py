@@ -1,4 +1,6 @@
+import logging
 import os
+import sys
 from pathlib import Path
 import yaml
 from flask import Flask, Response, jsonify, request
@@ -53,6 +55,95 @@ SWAGGER_UI_HTML = """<!DOCTYPE html>
 </body>
 </html>
 """
+
+
+def _is_students_path(path: str) -> bool:
+    normalized = (path or "").rstrip("/") or "/"
+    if normalized.startswith("/api/v1"):
+        normalized = normalized[len("/api/v1") :] or "/"
+    return normalized == "/students" or normalized.startswith("/students/")
+
+
+def _get_students_request_logger() -> logging.Logger:
+    logger = logging.getLogger("app.students_request")
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(
+            logging.Formatter("[%(asctime)s] %(levelname)s %(name)s: %(message)s")
+        )
+        logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    return logger
+
+
+def _log_students_response(response):
+    if not _is_students_path(request.path):
+        return
+
+    logger = _get_students_request_logger()
+    error_code = None
+    reason = None
+    extra_parts = []
+
+    try:
+        if not response.direct_passthrough and response.is_json:
+            res_json = response.get_json(silent=True)
+            if isinstance(res_json, dict):
+                err_obj = res_json.get("error")
+                if isinstance(err_obj, dict):
+                    error_code = err_obj.get("code")
+                    reason = err_obj.get("message")
+                    if err_obj.get("details") is not None:
+                        extra_parts.append(f"details={err_obj.get('details')}")
+                else:
+                    reason = res_json.get("message")
+                    student_obj = res_json.get("student")
+                    if isinstance(student_obj, dict):
+                        extra_parts.append(f"has_192={bool(student_obj.get('face_embedding'))}")
+                        extra_parts.append(f"has_512={bool(student_obj.get('face_embedding_512'))}")
+                        extra_parts.append(f"has_photo={bool(student_obj.get('photo_path'))}")
+    except Exception:
+        logger.debug("Failed to inspect /students response JSON", exc_info=True)
+
+    try:
+        if response.status_code != 401 and request.method in ("POST", "PUT", "PATCH"):
+            if request.mimetype == "multipart/form-data":
+                form_keys = sorted(request.form.keys())
+                file_keys = sorted(request.files.keys())
+                student_id = request.form.get("student_id")
+                if student_id:
+                    extra_parts.append(f"student_id={student_id}")
+                extra_parts.append(f"form_keys={form_keys}")
+                extra_parts.append(f"file_keys={file_keys}")
+                # Chan doan: chi log DO DAI mat khau; tien to 6 ky tu chi khi
+                # chuoi du dai nhu hash (>= 20), tuyet doi khong log mat khau tho.
+                pw = request.form.get("checkin_password")
+                if pw is not None:
+                    extra_parts.append(f"checkin_password_len={len(pw)}")
+                    if len(pw) >= 20:
+                        extra_parts.append(f"checkin_password_prefix={pw[:6]!r}")
+            elif request.is_json:
+                req_json = request.get_json(silent=True)
+                if isinstance(req_json, dict):
+                    student_id = req_json.get("student_id")
+                    if student_id:
+                        extra_parts.append(f"student_id={student_id}")
+                    extra_parts.append(f"json_keys={sorted(req_json.keys())}")
+    except Exception:
+        logger.debug("Failed to inspect /students request metadata", exc_info=True)
+
+    extra_str = f" {' '.join(extra_parts)}" if extra_parts else ""
+    log_fn = logger.warning if response.status_code >= 400 else logger.info
+    log_fn(
+        "[STUDENTS] method=%s path=%s mimetype=%s status=%s error_code=%s reason=%r%s",
+        request.method,
+        request.path,
+        request.mimetype,
+        response.status_code,
+        error_code,
+        reason,
+        extra_str,
+    )
 
 
 def create_app():
@@ -116,6 +207,7 @@ def create_app():
             response.headers["Access-Control-Allow-Origin"] = req_origin
             response.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization,X-Requested-With"
             response.headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,PATCH,OPTIONS"
+        _log_students_response(response)
         return response
 
     db.init_app(app)
