@@ -28,8 +28,8 @@
 |---|---|---|
 | `CL5-U01` | Gửi báo cáo SMTP thành công cho nhiều người nhận (`is_selected=True`) | Gọi `starttls`/`login`/`send_message`, `sent_count == 2`, `smtp_status == "sent"`, nội dung chứa đúng `total_enrollments` và `total_checkins` |
 | `CL5-U02` | Gửi báo cáo khi môn chưa có dữ liệu điểm danh | `total_checkins == 0`, `sent_count == 1`, `smtp_status == "sent"` |
-| `CL5-U03` | SMTP sai username / password (`SMTPAuthenticationError`) | `sent_count == 0`, ghi nhận `smtp_error:` |
-| `CL5-U04` | SMTP timeout / mất kết nối (`TimeoutError`, `ConnectionRefusedError`) | `sent_count == 0`, ghi nhận `smtp_error:` |
+| `CL5-U03` | SMTP sai username / password (`SMTPAuthenticationError`) | Ném `RuntimeError("smtp_error: ...")` để RQ đánh dấu job `failed` |
+| `CL5-U04` | SMTP timeout / mất kết nối (`TimeoutError`, `ConnectionRefusedError`) | Ném `RuntimeError("smtp_error: ...")` để RQ đánh dấu job `failed` |
 | `CL5-U05` | Môn học không tồn tại trong tác vụ nền | Ném `ValueError` để RQ đánh dấu job `failed` |
 | `CL5-U06` | Vòng đời trạng thái `GET /jobs/{job_id}`: `queued`, `started`, `finished`, `failed` | Trả đúng JSON: `finished` có `result` (`error=null`), `failed` có `error` (`result=null`), `queued`/`started` có cả hai `null` |
 
@@ -50,19 +50,28 @@
 
 ---
 
-## 3. Kết quả chạy thực tế `pytest` & 5 lỗi thật phát hiện trên source hiện tại
+## 3. Báo cáo chi tiết: Lúc đầu FAIL chỗ nào, vì sao FAIL và đã FIX như thế nào
 
-- **Kết quả chạy thực tế trên Docker (`hkdn_api` + `hkdn_worker` + `hkdn_postgres` + `hkdn_redis`):** **20 PASSED / 5 FAILED** (tổng 25 test case trong `47.24s`).
-  - Toàn bộ **20/20 ca** nghiệp vụ, phân quyền, phân trang biên, chuẩn hóa, khôi phục xóa mềm, đồng bộ xóa mềm `/sync/pull`, đối chiếu số liệu PostgreSQL thật, SMTP & vòng đời Job: **PASSED**.
-  - Đúng **5/5 ca** phát hiện lỗi (`test_bug_cl5_01..05`): **FAILED** → xác nhận **5 bug thật** trên source hiện tại:
+### 3.1. Tổng hợp kết quả trước & sau khi fix
+- **Lần chạy đầu tiên (trên source nguyên trạng):** **20 PASSED / 5 FAILED** (tổng 25 test case trong `47.24s`).
+  - 20/20 ca nghiệp vụ chuẩn, phân quyền CRUD người nhận, phân trang biên, chuẩn hóa email, khôi phục xóa mềm, đồng bộ xóa mềm `/sync/pull`, đối chiếu số liệu PostgreSQL: **PASSED**.
+  - 5/5 ca kiểm thử lỗi (`test_bug_cl5_01` → `test_bug_cl5_05`): **FAILED**, chỉ ra **5 lỗi thật** trên server.
+- **Lần chạy sau khi fix (trên nhánh `dev-linh`, đã cập nhật `docs/openapi.yml`):** **25/25 PASSED** (cộng thêm **5/5 PASSED** cho 5 API Exceptions mới → tổng **30/30 PASSED**).
 
-| Mã bug | Vị trí trong source | Mô tả vấn đề (đã tái hiện thực tế) | Đề xuất cách fix |
+### 3.2. Chi tiết từng lỗi (FAIL ban đầu → Nguyên nhân → Cách fix)
+
+| Mã bug | Test case FAIL ban đầu | Nguyên nhân gốc rễ (Vì sao FAIL) | Cách đã fix trên `dev-linh` |
 |---|---|---|---|
-| **`BUG-CL5-01`** *(Bảo mật – High)* | `server/app/routes.py` (`GET /jobs/{job_id}`) | **Lỗ hổng phân quyền (IDOR):** Chỉ có `@require_auth`, không lưu chủ sở hữu job (`owner_admin_id` / `subject_id`) vào `job.meta` và không kiểm tra quyền. Giảng viên truy cập được `GET /jobs/{job_id}` của Super Admin hoặc Giảng viên khác (`200 OK` thay vì `403`/`404`). | Lưu `owner_admin_id` và `subject_id` vào `job.meta` khi `queue.enqueue(...)`; trong `GET /jobs/{job_id}` kiểm tra nếu không phải `SUPER_ADMIN` và khác chủ sở hữu thì trả `403 FORBIDDEN`. |
-| **`BUG-CL5-02`** *(Nghiệp vụ – Major)* | `server/app/tasks.py` (`send_attendance_report_task`) | Khi SMTP sai username/password hoặc timeout, code bắt `except Exception` và nuốt lỗi (`smtp_status = "smtp_error: ..."`) rồi return bình thường → RQ đánh dấu Job là **`finished`** thay vì **`failed`**. Ngoài ra, khi chưa cấu hình SMTP (`simulated_no_smtp_config`), code vẫn gán `sent_count = len(recipient_emails)` (báo gửi thành công giả). | Ném exception ra ngoài khi SMTP lỗi để RQ chuyển Job sang trạng thái `failed` và ghi `error`; trả `sent_count = 0` nếu chưa gửi email thật. |
-| **`BUG-CL5-03`** *(Nghiệp vụ – Medium)* | `server/app/tasks.py` (`send_attendance_report_task`) | Nội dung email báo cáo hiện chỉ là 3 dòng text tóm tắt (`total_enrollments`, `total_checkins`), **chưa đính kèm file báo cáo CSV** chi tiết từng sinh viên. | Sinh nội dung CSV danh sách điểm danh chi tiết và đính kèm qua `msg.add_attachment(..., maintype="text", subtype="csv", filename=...)`. |
-| **`BUG-CL5-04`** *(Hạ tầng – Medium)* | `server/app/routes.py` (`GET /jobs/{job_id}` & `POST /send-report`) | Khi Redis ngừng hoạt động (`ConnectionError`), `GET /jobs/{job_id}` bắt `except Exception` rồi trả nhầm **`404 JOB_FETCH_ERROR`** thay vì `503 Service Unavailable`; còn `POST /send-report` không bọc `try/except` quanh `queue.enqueue` nên văng `500`. | Bắt riêng `redis.exceptions.RedisError` / `ConnectionError` để trả `503 SERVICE_UNAVAILABLE` trên cả 2 endpoint. |
-| **`BUG-CL5-05`** *(Crash – Critical)* | `server/app/routes.py` (dòng 42 & `POST /send-report`) | Gọi `POST /subjects/{subject_id}/send-report` có truyền `date_from` hoặc `date_to` (dù hợp lệ hay sai định dạng) đều bị crash **`500 INTERNAL_SERVER_ERROR`** (`NameError: name 'date' is not defined`) vì `routes.py` quên `from datetime import date` nhưng bên dưới gọi `date.fromisoformat(...)`. | Thêm `date` vào dòng import `from datetime import date, datetime, timezone, timedelta` trong `server/app/routes.py`. |
+| **`BUG-CL5-01`** *(Bảo mật – High)* | `test_bug_cl5_01_lecturer_cannot_access_other_users_job_idor` — Giảng viên gọi `GET /api/v1/jobs/{job_id}` của Super Admin vẫn nhận `200 OK` và lộ danh sách email/số liệu môn người khác | Trong `server/app/routes.py`, `GET /jobs/{job_id}` chỉ gắn `@require_auth` (chỉ kiểm tra đã đăng nhập) mà không lưu thông tin chủ sở hữu job khi enqueue và không kiểm tra quyền truy cập theo vai trò (`SUPER_ADMIN` vs `ADMIN`). | 1. Khi `queue.enqueue(...)` ở `POST /subjects/{subject_id}/send-report` và `POST /import/csv`, lưu kèm `meta={"owner_admin_id", "subject_id", "job_type"}`.<br>2. Trong `GET /jobs/{job_id}`, nếu không phải `SUPER_ADMIN`, kiểm tra `owner_admin_id == current_admin.admin_id` hoặc môn `subject_id` thuộc quyền phụ trách của giảng viên; nếu không khớp trả **`403 FORBIDDEN`**. |
+| **`BUG-CL5-02`** *(Nghiệp vụ – Major)* | `test_bug_cl5_02_smtp_auth_failure_should_fail_job_not_swallow_exception` — SMTP sai mật khẩu/timeout nhưng task không ném lỗi, RQ đánh dấu job `finished` | Trong `server/app/tasks.py` (`send_attendance_report_task`), khối `except Exception` nuốt lỗi SMTP vào chuỗi `smtp_status = "smtp_error: ..."` rồi `return` bình thường, khiến RQ hiểu nhầm là tác vụ chạy thành công (`finished`). | Ném `RuntimeError(f"smtp_error: {str(exc)}") from exc` khi gửi SMTP thất bại để RQ tự động đánh dấu Job là **`failed`** và lưu nguyên nhân vào trường `error`. Đồng bộ lại `test_u03`, `test_u04` kiểm tra `pytest.raises(RuntimeError)`. |
+| **`BUG-CL5-03`** *(Nghiệp vụ – Medium)* | `test_bug_cl5_03_report_email_should_include_csv_attachment` — Email gửi đi có `0` file đính kèm | `send_attendance_report_task` trong `server/app/tasks.py` chỉ tạo nội dung văn bản thuần gồm 3 dòng thống kê tóm tắt (`total_enrollments`, `total_checkins`), chưa xuất danh sách điểm danh chi tiết thành file báo cáo đính kèm. | Sinh tệp CSV mã hóa **UTF-8 BOM** (`attendance_report_{subject_id}.csv`) gồm các cột `checkin_id, student_id, student_name, subject_id, checkin_date, checkin_time`, đính kèm qua `msg.add_attachment(..., maintype="text", subtype="csv")` và bổ sung `attachment_filename` trong kết quả job. |
+| **`BUG-CL5-04`** *(Hạ tầng – Medium)* | `test_bug_cl5_04_redis_down_on_get_job_should_return_503_not_404` — Khi Redis mất kết nối, `GET /jobs/{job_id}` trả `404 JOB_FETCH_ERROR` | `get_job_status` bắt mọi ngoại lệ ngoài `NoSuchJobError` bằng `except Exception` và trả cứng HTTP `404`; đồng thời `POST /send-report` và `POST /import/csv` không bọc lỗi Redis nên văng `500`. | Đổi nhánh lỗi kết nối hàng đợi trên `GET /jobs/{job_id}` sang **`503 JOB_QUEUE_UNAVAILABLE`** (chỉ trả `404 JOB_NOT_FOUND` khi `NoSuchJobError`), đồng thời bọc `try/except` trả **`503 JOB_QUEUE_UNAVAILABLE`** cho `POST /send-report` và `POST /import/csv`. |
+| **`BUG-CL5-05`** *(Crash – Critical)* | `test_bug_cl5_05_send_report_with_date_filter_should_not_crash_500` — Truyền `date_from`/`date_to` vào `POST /send-report` bị crash `500 INTERNAL_SERVER_ERROR` | `server/app/routes.py` gọi `date.fromisoformat(...)` để kiểm tra ngày nhưng ban đầu thiếu `date` trong dòng `from datetime import ...` (`NameError: name 'date' is not defined`). | Bổ sung `date` vào `from datetime import datetime, timezone, timedelta, date` (đã đồng bộ từ `main` và kiểm chứng trả `202` với ngày hợp lệ, `422` với ngày sai định dạng). |
+
+### 3.3. Cập nhật tài liệu OpenAPI (`docs/openapi.yml`)
+- Cập nhật `POST /subjects/{subject_id}/send-report`: `requestBody.required: false`, bổ sung mô tả đính kèm CSV, hành vi job `failed` khi SMTP lỗi và mã lỗi `503 JOB_QUEUE_UNAVAILABLE`.
+- Cập nhật `GET /jobs/{job_id}`: bổ sung mô tả phân quyền RBAC (`403 FORBIDDEN`), chuẩn hóa `404 JOB_NOT_FOUND` và `503 JOB_QUEUE_UNAVAILABLE`.
+- Bổ sung đầy đủ 4 schema & 5 endpoint **Remote Attendance Exceptions** (`/student/me/exceptions`, `/subjects/{subject_id}/exceptions`, `.../evidence`, `.../decision`) theo hợp đồng Nhóm 2.
 
 ---
 

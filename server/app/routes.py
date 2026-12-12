@@ -1,4 +1,4 @@
-﻿import os
+import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -1899,16 +1899,29 @@ def import_csv():
     import_type = request.form.get("type") or request.args.get("type")
     subject_id = request.form.get("subject_id") or request.args.get("subject_id")
 
-    conn = _get_redis_conn()
-    queue = Queue("default", connection=conn)
-    job = queue.enqueue(
-        process_csv_import,
-        csv_content,
-        import_type,
-        subject_id,
-        job_timeout=300,
-        result_ttl=86400,
-    )
+    current_admin = getattr(g, "current_admin", None)
+    try:
+        conn = _get_redis_conn()
+        queue = Queue("default", connection=conn)
+        job = queue.enqueue(
+            process_csv_import,
+            csv_content,
+            import_type,
+            subject_id,
+            job_timeout=300,
+            result_ttl=86400,
+            meta={
+                "owner_admin_id": current_admin.admin_id if current_admin else None,
+                "subject_id": subject_id,
+                "job_type": "csv_import",
+            },
+        )
+    except Exception as exc:
+        return error_response(
+            "JOB_QUEUE_UNAVAILABLE",
+            f"Dịch vụ hàng đợi Redis tạm thời không khả dụng: {str(exc)}",
+            503,
+        )
 
     return (
         jsonify(
@@ -1925,9 +1938,16 @@ def import_csv():
 @api_bp.route("/jobs/<string:job_id>", methods=["GET"])
 @require_auth
 def get_job_status(job_id: str):
-    conn = _get_redis_conn()
+    current_admin = getattr(g, "current_admin", None)
+    if current_admin is None:
+        current_admin, err = _get_authenticated_admin()
+        if err:
+            return err
+
     try:
+        conn = _get_redis_conn()
         job = Job.fetch(job_id, connection=conn)
+        raw_status = job.get_status(refresh=True)
     except NoSuchJobError:
         return error_response(
             "JOB_NOT_FOUND",
@@ -1936,12 +1956,29 @@ def get_job_status(job_id: str):
         )
     except Exception as exc:
         return error_response(
-            "JOB_FETCH_ERROR",
-            f"Không thể truy vấn trạng thái job: {str(exc)}",
-            404,
+            "JOB_QUEUE_UNAVAILABLE",
+            f"Không thể kết nối dịch vụ hàng đợi để truy vấn trạng thái job: {str(exc)}",
+            503,
         )
 
-    raw_status = job.get_status(refresh=True)
+    if current_admin.role != "SUPER_ADMIN":
+        job_meta = getattr(job, "meta", None) or {}
+        owner_admin_id = job_meta.get("owner_admin_id")
+        job_subject_id = job_meta.get("subject_id")
+        authorized = False
+        if owner_admin_id and owner_admin_id == current_admin.admin_id:
+            authorized = True
+        elif job_subject_id:
+            subj = SubjectRepository.get_by_id(job_subject_id)
+            if subj and subj.instructor_id == current_admin.admin_id:
+                authorized = True
+        if not authorized:
+            return error_response(
+                "FORBIDDEN",
+                "Bạn không có quyền xem trạng thái tác vụ nền này.",
+                403,
+            )
+
     status_str = raw_status.value if hasattr(raw_status, "value") else str(raw_status)
 
     return (
@@ -2461,7 +2498,7 @@ def delete_subject_email_recipient(subject_id: str, email_id: int):
 @api_bp.route("/subjects/<string:subject_id>/send-report", methods=["POST"])
 @require_auth
 def send_subject_attendance_report(subject_id: str):
-    _, _, err = _check_subject_access_for_email(subject_id)
+    current_admin, _, err = _check_subject_access_for_email(subject_id)
     if err:
         return err
     selected_count = EmailRecipient.query.filter_by(
@@ -2533,16 +2570,28 @@ def send_subject_attendance_report(subject_id: str):
             422,
         )
 
-    conn = _get_redis_conn()
-    queue = Queue("default", connection=conn)
-    job = queue.enqueue(
-        send_attendance_report_task,
-        subject_id,
-        date_from,
-        date_to,
-        job_timeout=300,
-        result_ttl=86400,
-    )
+    try:
+        conn = _get_redis_conn()
+        queue = Queue("default", connection=conn)
+        job = queue.enqueue(
+            send_attendance_report_task,
+            subject_id,
+            date_from,
+            date_to,
+            job_timeout=300,
+            result_ttl=86400,
+            meta={
+                "owner_admin_id": current_admin.admin_id,
+                "subject_id": subject_id,
+                "job_type": "send_report",
+            },
+        )
+    except Exception as exc:
+        return error_response(
+            "JOB_QUEUE_UNAVAILABLE",
+            f"Dịch vụ hàng đợi Redis tạm thời không khả dụng: {str(exc)}",
+            503,
+        )
 
     return (
         jsonify(

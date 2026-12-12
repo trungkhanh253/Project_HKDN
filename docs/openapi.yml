@@ -25,10 +25,10 @@ info:
     ký bằng ảnh. - Không giả định mọi API đều loại bỏ dữ liệu sinh trắc học. - Các ví dụ trong tài liệu là dữ liệu
     minh họa.
 
-    Bản tích hợp 12/12/2026: Student accounts, Student self-service, Attendance Sessions, Collaboration. x-status
-    implemented chỉ biểu thị code đã được hướng dẫn tích hợp, không chứng nhận kiểm thử runtime. QR/Exceptions và
-    Admin Lifecycle API chưa đưa vào. Các API mới chỉ có prefix /api/v1. Bản đối chiếu từ OpenAPI gần nhất đã gửi,
-    source nhóm 2 và các đoạn code tích hợp; cần đối chiếu lại source nhóm 1 hiện hành trước khi phát hành.'
+    Bản tích hợp 12/12/2026: Student accounts, Student self-service, Attendance Sessions, Collaboration (bao gồm 5 API
+    Remote Attendance Exceptions đã kiểm thử trên PostgreSQL). QR/Context-policy và Admin Lifecycle API chưa đưa vào.
+    Các API mới chỉ có prefix /api/v1. Bản đối chiếu từ OpenAPI gần nhất đã gửi, source nhóm 2 và các đoạn code tích
+    hợp; cần đối chiếu lại source nhóm 1 hiện hành trước khi phát hành.'
 servers:
 - url: http://localhost:5001/api/v1
   description: Integration test (database attendance_collaboration_test)
@@ -1777,6 +1777,144 @@ components:
       - contract
       - enabled
       - tables
+    CollaborationSubmit:
+      type: object
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        subject_id:
+          type: string
+          maxLength: 255
+        session_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - ATTENDANCE
+          - FACE_UPDATE
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 1000
+        photo:
+          type: string
+          format: binary
+          description: Ảnh minh chứng JPEG/PNG 32–1024px, 100 bytes–256KiB, tổng multipart <= 280000 bytes; server chuẩn hóa về JPEG RGB chất lượng 80.
+      required:
+      - request_id
+      - subject_id
+      - session_id
+      - kind
+      - reason
+      - photo
+    CollaborationException:
+      type: object
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        student_id:
+          type: string
+        subject_id:
+          type: string
+        session_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - ATTENDANCE
+          - FACE_UPDATE
+        reason:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - PENDING
+          - APPROVED
+          - REJECTED
+        note:
+          type: string
+          nullable: true
+        face_update_authorized:
+          type: boolean
+      required:
+      - request_id
+      - student_id
+      - subject_id
+      - session_id
+      - kind
+      - reason
+      - created_at
+      - status
+      - note
+      - face_update_authorized
+    CollaborationExceptionPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/CollaborationException'
+        offset:
+          type: integer
+          format: int64
+          minimum: 0
+        has_more:
+          type: boolean
+      required:
+      - items
+      - offset
+      - has_more
+    CollaborationDecision:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        decision:
+          type: string
+          enum:
+          - APPROVED
+          - REJECTED
+        note:
+          type: string
+          minLength: 10
+          maxLength: 1000
+        status:
+          type: string
+          nullable: true
+          enum:
+          - ON_TIME
+          - LATE
+          - EXCUSED
+          - ABSENT
+          - null
+        expected_result_version:
+          type: integer
+          format: int64
+          minimum: 0
+        expected_session_version:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - event_id
+      - decision
+      - note
+      - status
+      - expected_result_version
+      - expected_session_version
     IntegratedAttendanceSession:
       type: object
       properties:
@@ -3821,13 +3959,14 @@ paths:
       tags:
       - Email Reports
       summary: Gửi báo cáo điểm danh qua email
-      description: 'Tùy chọn (ưu tiên thấp). Gửi cho các người nhận có `is_selected = true`. Chạy nền: trả `202`
-        kèm `job_id`, theo dõi bằng `GET /jobs/{id}`.'
+      description: 'Gửi email báo cáo điểm danh kèm tệp đính kèm CSV (UTF-8 BOM) cho các người nhận có `is_selected = true`.
+        Hỗ trợ lọc tùy chọn theo `date_from` / `date_to` (YYYY-MM-DD). Chạy nền qua Redis Queue (RQ): trả `202` kèm `job_id`,
+        theo dõi bằng `GET /jobs/{job_id}`. Nếu SMTP lỗi xác thực/timeout, job sẽ chuyển trạng thái `failed`.'
       x-status: implemented
       security:
       - BearerAuth: []
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -3895,7 +4034,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: 'Mã lỗi: AUTH_SERVICE_UNAVAILABLE.'
+          description: 'Mã lỗi: AUTH_SERVICE_UNAVAILABLE, JOB_QUEUE_UNAVAILABLE.'
           content:
             application/json:
               schema:
@@ -4509,13 +4648,16 @@ paths:
       tags:
       - CSV Import & Background Jobs
       summary: Kiểm tra tiến độ và kết quả xử lý của tác vụ nền (Background Job)
+      description: 'Kiểm tra trạng thái tác vụ nền tạo từ `/import/csv` hoặc `/subjects/{subject_id}/send-report`.
+        `SUPER_ADMIN` xem được mọi job; `ADMIN` (giảng viên) chỉ xem được job do chính mình tạo hoặc thuộc môn mình phụ trách,
+        truy cập job ngoài phạm vi trả `403 FORBIDDEN`. Khi Redis mất kết nối trả `503 JOB_QUEUE_UNAVAILABLE`.'
       parameters:
       - name: job_id
         in: path
         required: true
         schema:
           type: string
-        description: Job ID nhận được từ API `/import/csv`
+        description: Job ID nhận được từ API `/import/csv` hoặc `/subjects/{subject_id}/send-report`
       responses:
         '200':
           description: Trạng thái chi tiết của job (`queued`, `started`, `finished`, `failed`)
@@ -4570,7 +4712,7 @@ paths:
                   errors: []
                 error: null
         '404':
-          description: 'Mã lỗi: JOB_FETCH_ERROR, JOB_NOT_FOUND.'
+          description: 'Mã lỗi: JOB_NOT_FOUND.'
           content:
             application/json:
               schema:
@@ -4586,13 +4728,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/CombinedErrorResponse'
         '403':
-          description: 'Mã lỗi: FORBIDDEN.'
+          description: 'Mã lỗi: FORBIDDEN (Giảng viên truy cập job của người khác / ngoài phạm vi môn phụ trách).'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CombinedErrorResponse'
         '503':
-          description: 'Mã lỗi: AUTH_SERVICE_UNAVAILABLE.'
+          description: 'Mã lỗi: AUTH_SERVICE_UNAVAILABLE, JOB_QUEUE_UNAVAILABLE (Redis không khả dụng).'
           content:
             application/json:
               schema:
@@ -6231,5 +6373,346 @@ paths:
       - url: http://localhost:5000/api/v1
         description: Server sau khi triển khai và migration
       summary: Nhập kết quả điểm danh Local Face
+  /student/me/exceptions:
+    get:
+      operationId: collaborationListOwnExceptions
+      description: Sinh viên đã đăng nhập (Student Bearer JWT) xem danh sách các yêu cầu ngoại lệ điểm danh / cập nhật khuôn mặt của chính mình (mỗi trang tối đa 20 mục, sắp xếp mới nhất trước).
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100000
+          default: 0
+      responses:
+        '200':
+          description: Danh sách yêu cầu ngoại lệ của sinh viên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationExceptionPage'
+        '401':
+          description: Session ended / INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied (không phải Student token)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed (tham số lọc không hỗ trợ hoặc offset không hợp lệ)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: verified-postgres
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Sinh viên xem danh sách yêu cầu ngoại lệ của bản thân
+    post:
+      operationId: collaborationSubmitOwnException
+      description: Sinh viên gửi yêu cầu ngoại lệ (`ATTENDANCE` hoặc `FACE_UPDATE`) kèm ảnh minh chứng qua `multipart/form-data`. Danh tính lấy từ Student Bearer JWT; phiên phải đang `OPEN`, sinh viên đang `Enrolled` và thuộc roster. Idempotent theo `request_id` (retry y hệt trả 200, lần đầu 201, trùng `request_id` khác payload trả 409 `REQUEST_CONFLICT`). Giới hạn tối đa 3 đơn `PENDING` mỗi tài khoản/phiên (429 `TOO_MANY_PENDING`).
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CollaborationSubmit'
+      responses:
+        '200':
+          description: Idempotent replay (trùng request_id và nội dung)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationException'
+        '201':
+          description: Committed with audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationException'
+        '401':
+          description: Session ended / INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: NOT_FOUND (môn học hoặc phiên không tồn tại)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: REQUEST_CONFLICT, SESSION_CONFLICT, NOT_ENROLLED, NOT_IN_ROSTER
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: UPLOAD_TOO_LARGE (multipart vượt quá 280000 bytes)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed (thiếu/dư field, ảnh hỏng/sai kích thước 32–1024px, lý do ngoài 10–1000 ký tự)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: TOO_MANY_PENDING (tối đa 3 đơn đang chờ duyệt mỗi tài khoản/phiên)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: verified-postgres
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Sinh viên gửi yêu cầu ngoại lệ kèm ảnh minh chứng
+  /subjects/{subject_id}/exceptions:
+    get:
+      operationId: collaborationListCourseExceptions
+      description: Giảng viên phụ trách môn hoặc Super Admin xem danh sách yêu cầu ngoại lệ của môn học (mỗi trang tối đa 20 mục, sắp xếp mới nhất trước).
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100000
+          default: 0
+      responses:
+        '200':
+          description: Danh sách yêu cầu ngoại lệ của môn học
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationExceptionPage'
+        '401':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: verified-postgres
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Giảng viên xem danh sách yêu cầu ngoại lệ của môn học
+  /subjects/{subject_id}/exceptions/{request_id}/evidence:
+    get:
+      operationId: collaborationReadExceptionEvidence
+      description: 'Giảng viên phụ trách môn hoặc Super Admin tải ảnh minh chứng JPEG đã chuẩn hóa. Server kiểm tra toàn vẹn SHA-256 (`409 EVIDENCE_CORRUPT` nếu sai lệch), ghi nhận `AuditEvent` và trả header `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Authorized bounded normalized JPEG; no-store; view audited
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+            X-Content-Type-Options:
+              schema:
+                type: string
+                example: nosniff
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: EVIDENCE_CORRUPT (kiểm tra toàn vẹn SHA-256 thất bại)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: verified-postgres
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Giảng viên xem ảnh minh chứng của yêu cầu ngoại lệ
+  /subjects/{subject_id}/exceptions/{request_id}/decision:
+    post:
+      operationId: collaborationDecideException
+      description: 'Giảng viên phụ trách môn hoặc Super Admin phê duyệt (`APPROVED`) hoặc từ chối (`REJECTED`) yêu cầu ngoại lệ. Hỗ trợ idempotency theo `event_id` (lần đầu 201, retry y hệt 200, khác payload 409 `EVENT_CONFLICT`). Duyệt `ATTENDANCE` yêu cầu `status` tường minh và khớp `expected_session_version`/`expected_result_version`, ghi đồng bộ `SessionResult` (`method=MANUAL`) + `SessionResultEvent` + `AuditEvent`. Duyệt `FACE_UPDATE` yêu cầu `status: null` và bật cờ `face_update_authorized: true`.'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollaborationDecision'
+      responses:
+        '200':
+          description: Validated result or idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationException'
+        '201':
+          description: Committed with audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationException'
+        '400':
+          description: INVALID_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: EVENT_CONFLICT, DECISION_CONFLICT, SESSION_CONFLICT, RESULT_CONFLICT, NOT_ENROLLED, NOT_IN_ROSTER
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: verified-postgres
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Giảng viên duyệt hoặc từ chối yêu cầu ngoại lệ
 security:
 - BearerAuth: []

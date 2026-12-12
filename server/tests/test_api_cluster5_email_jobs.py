@@ -162,10 +162,14 @@ class TestCluster5SmtpAndJobLifecycleUnit:
         fake_smtp.starttls.assert_called_once()
         fake_smtp.login.assert_called_once_with("mailer@test.local", "secret-pass")
         assert len(sent_messages) == 1
-        body_text = sent_messages[0].get_content()
+        plain_part = sent_messages[0].get_body(preferencelist=("plain",))
+        body_text = plain_part.get_content() if plain_part is not None else sent_messages[0].get_content()
         assert "5" in body_text and "8" in body_text
         assert "gv1@example.com" in sent_messages[0]["To"]
         assert "gv2@example.com" in sent_messages[0]["To"]
+        attachments = list(sent_messages[0].iter_attachments())
+        assert len(attachments) == 1
+        assert attachments[0].get_filename() == "attendance_report_MH_UNIT_01.csv"
 
         assert res["smtp_status"] == "sent"
         assert res["recipient_count"] == 2
@@ -194,8 +198,8 @@ class TestCluster5SmtpAndJobLifecycleUnit:
         assert res["total_checkins"] == 0
         assert res["sent_count"] == 1
 
-    def test_u03_send_report_task_smtp_wrong_credentials_reports_zero_sent(self, monkeypatch):
-        """SMTP sai username/password -> không được tính sent_count > 0 và ghi nhận smtp_error."""
+    def test_u03_send_report_task_smtp_wrong_credentials_raises_failed_job(self, monkeypatch):
+        """SMTP sai username/password -> ném RuntimeError(smtp_error) để RQ đánh dấu job failed."""
         tasks = _build_mock_report_env(monkeypatch, recipients=["u@example.com"])
         monkeypatch.setenv("SMTP_USERNAME", "wrong_user")
         monkeypatch.setenv("SMTP_PASSWORD", "wrong_pass")
@@ -206,24 +210,20 @@ class TestCluster5SmtpAndJobLifecycleUnit:
         fake_smtp.login.side_effect = smtplib.SMTPAuthenticationError(535, b"5.7.8 Authentication failed")
 
         with patch.object(tasks.smtplib, "SMTP", return_value=fake_smtp):
-            res = tasks.send_attendance_report_task("MH_UNIT_01")
-
-        assert res["sent_count"] == 0
-        assert str(res["smtp_status"]).startswith("smtp_error:")
+            with pytest.raises(RuntimeError, match="smtp_error:"):
+                tasks.send_attendance_report_task("MH_UNIT_01")
 
     @pytest.mark.parametrize("net_exc", [TimeoutError("SMTP timed out"), ConnectionRefusedError("Connection refused")])
     def test_u04_send_report_task_smtp_timeout_or_connection_loss(self, monkeypatch, net_exc):
-        """SMTP timeout hoặc mất kết nối -> sent_count == 0 và ghi nhận smtp_error."""
+        """SMTP timeout hoặc mất kết nối -> ném RuntimeError(smtp_error) để RQ đánh dấu job failed."""
         tasks = _build_mock_report_env(monkeypatch, recipients=["u@example.com"])
         monkeypatch.setenv("SMTP_USERNAME", "mailer@test.local")
         monkeypatch.setenv("SMTP_PASSWORD", "secret-pass")
         monkeypatch.setenv("MAIL_FROM", "noreply@test.local")
 
         with patch.object(tasks.smtplib, "SMTP", side_effect=net_exc):
-            res = tasks.send_attendance_report_task("MH_UNIT_01")
-
-        assert res["sent_count"] == 0
-        assert str(res["smtp_status"]).startswith("smtp_error:")
+            with pytest.raises(RuntimeError, match="smtp_error:"):
+                tasks.send_attendance_report_task("MH_UNIT_01")
 
     def test_u05_send_report_task_missing_subject_raises_for_failed_job(self, monkeypatch):
         """Môn học không tồn tại trong tác vụ nền -> ném ValueError để RQ đánh dấu job failed."""

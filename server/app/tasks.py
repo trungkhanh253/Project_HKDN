@@ -335,6 +335,7 @@ def send_attendance_report_task(
 
         sent_count = 0
         smtp_status = "skipped_no_recipients"
+        attachment_filename = None
 
         if recipient_emails:
             host = os.getenv("SMTP_HOST", "smtp-relay.brevo.com")
@@ -342,6 +343,48 @@ def send_attendance_report_task(
             username = os.getenv("SMTP_USERNAME")
             password = os.getenv("SMTP_PASSWORD")
             sender = os.getenv("MAIL_FROM")
+
+            student_ids = sorted(
+                {
+                    getattr(item, "student_id", None)
+                    for item in checkins
+                    if getattr(item, "student_id", None)
+                }
+            )
+            student_names = {}
+            if student_ids:
+                students = Student.query.filter(Student.student_id.in_(student_ids)).all()
+                student_names = {
+                    s.student_id: (s.full_name or "")
+                    for s in students
+                }
+
+            csv_buffer = io.StringIO()
+            writer = csv.writer(csv_buffer)
+            writer.writerow(
+                [
+                    "checkin_id",
+                    "student_id",
+                    "student_name",
+                    "subject_id",
+                    "checkin_date",
+                    "checkin_time",
+                ]
+            )
+            for item in checkins:
+                sid = getattr(item, "student_id", "") or ""
+                writer.writerow(
+                    [
+                        getattr(item, "checkin_id", ""),
+                        sid,
+                        student_names.get(sid, ""),
+                        getattr(item, "subject_id", subject.subject_id) or subject.subject_id,
+                        getattr(item, "checkin_date", "") or "",
+                        getattr(item, "checkin_time", "") or "",
+                    ]
+                )
+            csv_bytes = ("\ufeff" + csv_buffer.getvalue()).encode("utf-8")
+            attachment_filename = f"attendance_report_{subject.subject_id}.csv"
 
             if all([username, password, sender]):
                 period_str = (
@@ -357,6 +400,13 @@ def send_attendance_report_task(
                     f"Báo cáo điểm danh môn: {subject.subject_name} ({subject.subject_id}){period_str}\n"
                     f"- Tổng số sinh viên ghi danh: {total_enrollments}\n"
                     f"- Tổng số lượt điểm danh ghi nhận: {len(checkins)}\n"
+                    f"- Chi tiết điểm danh được đính kèm trong tệp {attachment_filename}.\n"
+                )
+                msg.add_attachment(
+                    csv_bytes,
+                    maintype="text",
+                    subtype="csv",
+                    filename=attachment_filename,
                 )
                 try:
                     with smtplib.SMTP(host, port, timeout=15) as smtp:
@@ -366,7 +416,7 @@ def send_attendance_report_task(
                     sent_count = len(recipient_emails)
                     smtp_status = "sent"
                 except Exception as exc:
-                    smtp_status = f"smtp_error: {str(exc)}"
+                    raise RuntimeError(f"smtp_error: {str(exc)}") from exc
             else:
                 smtp_status = "simulated_no_smtp_config"
                 sent_count = len(recipient_emails)
@@ -381,5 +431,6 @@ def send_attendance_report_task(
             "sent_count": sent_count,
             "total_enrollments": total_enrollments,
             "total_checkins": len(checkins),
+            "attachment_filename": attachment_filename,
             "smtp_status": smtp_status,
         }
