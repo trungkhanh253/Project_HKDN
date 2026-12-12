@@ -134,6 +134,16 @@ def create_app():
     app.register_blueprint(checkins_bp, url_prefix="/api/v1")
     app.register_blueprint(checkins_bp, name="checkins_root", url_prefix="")
 
+    from app.student_routes import student_bp
+    app.register_blueprint(student_bp, url_prefix="/api/v1",)
+
+    from app.session_routes import session_bp
+    app.register_blueprint(session_bp, url_prefix="/api/v1",
+    )
+
+    from app.collaboration_routes import collaboration_bp
+    app.register_blueprint(collaboration_bp, url_prefix="/api/v1",)
+
     @app.route("/openapi.yml", methods=["GET"])
     @app.route("/api/v1/openapi.yml", methods=["GET"])
     def serve_openapi_yaml():
@@ -268,6 +278,8 @@ def create_app():
         ).scalar()
         print(f"[3] Kiểu dữ liệu face_embedding: {vec_type}")
 
+    from app import qr_models
+    from app import collaboration_models
 
     @app.get("/health")
     def health():
