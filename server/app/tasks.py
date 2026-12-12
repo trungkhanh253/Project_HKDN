@@ -9,7 +9,9 @@ from app.models import Admin, Subject, Student, Enrollment, CheckinHistory, Emai
 from app.repositories.base_repository import BaseRepository
 from app.auth import hash_password_sha256
 from app.validators import validate_student_fields
-
+from app.services.checkin_password_service import (
+    normalize_checkin_password,
+)
 
 def process_csv_import(csv_content: str, import_type: str = None, default_subject_id: str = None) -> dict:
     """
@@ -30,7 +32,11 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
 
         try:
             # Đọc file CSV bằng pandas, ép kiểu chuỗi toàn bộ để bảo toàn số 0 ở đầu
-            df = pd.read_csv(io.StringIO(csv_content.strip()), dtype=str).fillna('')
+            df = pd.read_csv(
+                io.StringIO(csv_content),
+                dtype=str,
+                keep_default_na=False,
+            )
         except Exception as e:
             raise ValueError(f"Lỗi đọc file CSV: {str(e)}")
 
@@ -77,7 +83,15 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
 
         for idx, raw_row in df.iterrows():
             line_num = idx + 2  # idx bắt đầu từ 0, dòng 1 là header -> dòng dữ liệu bắt đầu từ 2
-            row = {str(k).strip().lower(): str(v).strip() if v is not None else "" for k, v in raw_row.items() if k is not None}
+            row = {
+                str(k).strip().lower(): (
+                    str(v)
+                    if str(k).strip().lower() == "checkin_password"
+                    else str(v).strip()
+                ) if v is not None else ""
+                for k, v in raw_row.items()
+                if k is not None
+            }
             
             if not any(row.values()):
                 continue
@@ -108,7 +122,12 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
                         errors.append(f"Dòng {line_num}: Trùng mã sinh viên '{student_id}' ngay trong file CSV.")
                         continue
                     seen_keys.add(student_id)
+                    checkin_password = None
 
+                    if row.get("checkin_password", "") != "":
+                        checkin_password = normalize_checkin_password(
+                            row["checkin_password"]
+                        )
                     student = Student.query.filter_by(student_id=student_id).first()
                     is_new = student is None
                     if is_new:
@@ -123,8 +142,8 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
                         student.email = row["email"]
                     if row.get("phone"):
                         student.phone = row["phone"]
-                    if row.get("checkin_password"):
-                        student.checkin_password = row["checkin_password"]
+                    if checkin_password is not None:
+                        student.checkin_password = checkin_password
                     if "photo_path" in row:
                         photo = row["photo_path"]
                         student.photo_path = None if (not photo or photo.upper() == "NULL") else photo

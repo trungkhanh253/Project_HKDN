@@ -9,14 +9,18 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-
+import base64
+import hashlib
 from app.auth import hash_password_sha256, verify_password
 from app.repositories.subject_repository import validate_enrollment_status
 from app.repositories.sync_repository import (
     SyncRepository,
     _format_checkin_password_on_push,
 )
-
+from app.services.checkin_password_service import (
+    normalize_checkin_password,
+    is_checkin_password_hash,
+)
 
 # ============================================================================
 # PHẦN 1: UNIT TESTS (Chạy nhanh không cần Docker)
@@ -38,25 +42,45 @@ def test_bug_auth_01_rejects_pass_the_hash():
 def test_bug_sync_01_checkin_password_auto_hash_and_preserve():
     """BUG-SYNC-01: Tự động hash mật khẩu thô, giữ nguyên hash hợp lệ, chặn rỗng/sai kiểu."""
     raw = "password123"
-    pre_hashed = "$checkin$1$600000$salt$hashvalue12345"
-    pbkdf2_hashed = "pbkdf2_sha256$260000$salt$hashvalue"
+    pre_hashed = normalize_checkin_password("password123")
 
-    stu_raw = SimpleNamespace(student_id="SV_BUG_SYNC_RAW")
+    legacy_salt = "test-salt"
+
+    legacy_digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        b"password123",
+        legacy_salt.encode("utf-8"),
+        260000,
+    )
+
+    pbkdf2_hashed = (
+        f"pbkdf2_sha256$260000${legacy_salt}$"
+        + base64.b64encode(legacy_digest).decode("ascii")
+    )
+
+    stu_raw = SimpleNamespace(
+        student_id="SV_BUG_SYNC_RAW",
+        deleted_at=None,
+    )
     SyncRepository._apply_fields(
         "students",
         stu_raw,
         {"student_id": "SV_BUG_SYNC_RAW", "checkin_password": raw},
-        is_new=True,
+        is_new=False,
     )
     assert stu_raw.checkin_password != raw
-    assert stu_raw.checkin_password.startswith("pbkdf2_sha256$")
+    assert stu_raw.checkin_password.startswith("$checkin$1$600000$")
+    assert is_checkin_password_hash(stu_raw.checkin_password)
 
-    stu_hash = SimpleNamespace(student_id="SV_BUG_SYNC_HASH")
+    stu_hash = SimpleNamespace(
+        student_id="SV_BUG_SYNC_HASH",
+        deleted_at=None,
+    )
     SyncRepository._apply_fields(
         "students",
         stu_hash,
         {"student_id": "SV_BUG_SYNC_HASH", "checkin_password": pre_hashed},
-        is_new=True,
+        is_new=False,
     )
     assert stu_hash.checkin_password == pre_hashed
 
@@ -222,3 +246,264 @@ def test_api_bug_stu_sub_003_student_detail_requires_auth_and_hides_sensitive_fi
             assert sensitive not in stu, f"Lộ trường nhạy cảm '{sensitive}' trên GET /students/{{id}}"
     finally:
         api.delete(f"{v1}/students/{student_id}", headers=auth, timeout=10)
+
+
+@pytest.mark.parametrize(
+    "invalid_status",
+    ["HACK", "INVALID", "", "   ", 123, True, [], {}],
+)
+def test_sync_rejects_invalid_enrollment_status(invalid_status):
+    enrollment = SimpleNamespace()
+
+    with pytest.raises(ValueError):
+        SyncRepository._apply_fields(
+            "enrollments",
+            enrollment,
+            {
+                "student_id": "SV_TEST_001",
+                "subject_id": "SUB_TEST_001",
+                "enrollment_status": invalid_status,
+            },
+            is_new=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "input_status",
+    ["ACTIVE", "active", "Active", "Enrolled", "enrolled"],
+)
+def test_sync_normalizes_enrollment_status(input_status):
+    enrollment = SimpleNamespace()
+
+    SyncRepository._apply_fields(
+        "enrollments",
+        enrollment,
+        {
+            "student_id": "SV_TEST_001",
+            "subject_id": "SUB_TEST_001",
+            "enrollment_status": input_status,
+        },
+        is_new=True,
+    )
+
+    assert enrollment.enrollment_status == "Enrolled"
+
+
+def test_sync_default_enrollment_status():
+    enrollment = SimpleNamespace()
+
+    SyncRepository._apply_fields(
+        "enrollments",
+        enrollment,
+        {
+            "student_id": "SV_TEST_001",
+            "subject_id": "SUB_TEST_001",
+        },
+        is_new=True,
+    )
+
+    assert enrollment.enrollment_status == "Enrolled"
+
+
+def test_sync_update_without_status_preserves_existing():
+    enrollment = SimpleNamespace(
+        student_id="SV_TEST_001",
+        subject_id="SUB_TEST_001",
+        enrollment_status="Dropped",
+    )
+
+    SyncRepository._apply_fields(
+        "enrollments",
+        enrollment,
+        {},
+        is_new=False,
+    )
+
+    assert enrollment.enrollment_status == "Dropped"
+
+
+def test_checkin_password_raw_is_hashed():
+    raw = "123456"
+
+    result = normalize_checkin_password(raw)
+
+    assert result != raw
+    assert result.startswith("$checkin$1$600000$")
+    assert is_checkin_password_hash(result)
+
+
+def test_checkin_password_no_double_hash():
+    hashed = normalize_checkin_password("123456")
+
+    assert normalize_checkin_password(hashed) == hashed
+
+
+def test_checkin_password_random_salt():
+    first = normalize_checkin_password("123456")
+    second = normalize_checkin_password("123456")
+
+    assert first != second
+
+
+
+
+def test_checkin_password_preserves_whitespace():
+    raw = " 123456 "
+    result = normalize_checkin_password(raw)
+
+    _, scheme, version, rounds, salt, digest = result.split("$")
+
+    assert scheme == "checkin"
+    assert version == "1"
+    assert int(rounds) == 600000
+
+    expected = hashlib.pbkdf2_hmac(
+        "sha256",
+        raw.encode("utf-8"),
+        bytes.fromhex(salt),
+        int(rounds),
+        dklen=32,
+    )
+
+    assert expected.hex() == digest
+
+    stripped = hashlib.pbkdf2_hmac(
+        "sha256",
+        raw.strip().encode("utf-8"),
+        bytes.fromhex(salt),
+        int(rounds),
+        dklen=32,
+    )
+
+    assert stripped.hex() != digest
+
+
+
+@pytest.mark.parametrize(
+    "invalid_value",
+    [
+        "",
+        "   ",
+        123456,
+        True,
+        [],
+        {},
+        "pbkdf2_sha256$HACK",
+        "pbkdf2_sha256$260000$salt$invalid",
+        "pbkdf2_sha256$0$salt$hash",
+        "pbkdf2_sha256$999999999$salt$hash",
+    ],
+)
+def test_checkin_password_rejects_invalid_values(
+    invalid_value,
+):
+    with pytest.raises(ValueError):
+        normalize_checkin_password(invalid_value)
+
+
+def test_checkin_password_accepts_none():
+    assert normalize_checkin_password(None) is None
+
+
+def test_student_registration_normalizes_password():
+    from app.services.student_registration_service import (
+        StudentRegistrationService,
+    )
+
+    result = StudentRegistrationService.validate_student_data(
+        {
+            "student_id": "SV_TEST_001",
+            "full_name": "Nguyen Van Test",
+            "checkin_password": "123456",
+        }
+    )
+
+    assert is_checkin_password_hash(
+        result["checkin_password"]
+    )
+
+
+def test_student_registration_without_password():
+    from app.services.student_registration_service import (
+        StudentRegistrationService,
+    )
+
+    result = StudentRegistrationService.validate_student_data(
+        {
+            "student_id": "SV_TEST_001",
+            "full_name": "Nguyen Van Test",
+        }
+    )
+
+    assert "checkin_password" not in result
+
+def test_checkin_password_android_format():
+    result = normalize_checkin_password("123456")
+
+    parts = result.split("$")
+
+    assert len(parts) == 6
+    assert parts[0] == ""
+    assert parts[1] == "checkin"
+    assert parts[2] == "1"
+    assert parts[3] == "600000"
+
+    assert len(bytes.fromhex(parts[4])) == 16
+    assert len(bytes.fromhex(parts[5])) == 32
+
+    assert is_checkin_password_hash(result)
+
+
+@pytest.mark.parametrize(
+    "invalid_hash",
+    [
+        "$checkin$",
+        "$checkin$1$600000$salt$hash",
+        "$checkin$2$600000$" + "a" * 32 + "$" + "b" * 64,
+        "$checkin$1$1000$" + "a" * 32 + "$" + "b" * 64,
+        "$checkin$1$600000$" + "z" * 32 + "$" + "b" * 64,
+    ],
+)
+def test_reject_invalid_android_hash(invalid_hash):
+    with pytest.raises(ValueError):
+        normalize_checkin_password(invalid_hash)
+def test_sync_rejects_new_student_without_photo():
+    student = SimpleNamespace(
+        student_id="TEST_NO_FACE"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Đăng ký sinh viên bắt buộc phải có ảnh"
+    ):
+        SyncRepository._apply_fields(
+            "students",
+            student,
+            {
+                "student_id": "TEST_NO_FACE",
+                "full_name": "Test No Face",
+                "checkin_password": "123456",
+            },
+            is_new=True,
+        )
+def test_sync_rejects_android_local_photo_path():
+    student = SimpleNamespace(
+        student_id="TEST_ANDROID_PATH"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Đăng ký sinh viên bắt buộc phải có ảnh"
+    ):
+        SyncRepository._apply_fields(
+            "students",
+            student,
+            {
+                "student_id": "TEST_ANDROID_PATH",
+                "full_name": "Test Android Path",
+                "photo_path": "/storage/emulated/0/avatar.jpg",
+                "face_embedding": [0.1] * 192,
+                "checkin_password": "123456",
+            },
+            is_new=True,
+        )
