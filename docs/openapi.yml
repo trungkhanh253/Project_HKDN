@@ -911,7 +911,7 @@ components:
         message:
           type: string
         student:
-          $ref: '#/components/schemas/StudentRecord'
+          $ref: '#/components/schemas/StudentPublic'
       required:
       - status
       - message
@@ -4078,7 +4078,19 @@ paths:
                 type: object
                 properties:
                   student:
-                    $ref: '#/components/schemas/StudentRecord'
+                    $ref: '#/components/schemas/StudentPublic'
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: 'Mã lỗi: STUDENT_NOT_FOUND.'
           content:
@@ -4086,8 +4098,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
-      security: []
-      description: Route hiện tại trả student.to_dict(). Response có thể chứa vector và checkin_password. Cần rà soát bảo mật phía Server.
+      security:
+      - BearerAuth: []
+      description: Trả về thông tin công khai của sinh viên (`student.to_public_dict()`), yêu cầu Bearer JWT và phân quyền theo môn phụ trách (không trả `checkin_password`, `face_embedding`, `face_embedding_512`).
     put:
       tags:
       - Students

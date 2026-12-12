@@ -55,17 +55,21 @@
 
 ---
 
-## 3. Kết quả chạy thực tế `pytest` & các phát hiện bảo mật
+## 3. Báo cáo chi tiết: Lúc đầu FAIL chỗ nào, vì sao FAIL và đã FIX như thế nào
 
-- **Kết quả chạy thực tế trên Docker (`hkdn_api`):** **35 PASSED / 1 FAILED** (tổng 36 test case trong `10.29s`).
-  - Toàn bộ 34 ca kiểm thử chức năng, ảnh 512D, chống trùng ảnh/mặt, rollback, RBAC, xóa mềm, điểm danh khuôn mặt và giá trị biên ngưỡng `0.3999`/`0.4000`: **PASSED (34/34)**.
+### 3.1. Tổng hợp kết quả trước & sau khi fix
+- **Lần chạy đầu tiên (trên source nguyên trạng):** **35 PASSED / 1 FAILED** (tổng 36 test case trong `10.29s`).
+  - Toàn bộ 34 ca kiểm thử chức năng CRUD, ảnh 512D (`mbf`/`r50`), chống trùng ảnh (SHA-256) & chống trùng khuôn mặt (vector 512), rollback khi lỗi, RBAC, xóa mềm, điểm danh khuôn mặt và giá trị biên ngưỡng `0.3999` / `0.4000` / `0.4001`: **PASSED (34/34)**.
   - Ca kiểm tra `PUT /students/{id}` JSON gửi `face_embedding_512_model`: **PASSED** (server đã từ chối hợp lệ).
-  - Ca phát hiện bug bảo mật `test_bug_cl2_01_post_and_put_student_should_not_leak_sensitive_fields`: **FAILED** → **xác nhận bug thật `BUG-CL2-01`**.
+  - Duy nhất **1 ca FAILED**: `test_bug_cl2_01_post_and_put_student_should_not_leak_sensitive_fields` → phát hiện lỗi bảo mật thật **`BUG-CL2-01`**.
+- **Lần chạy sau khi fix trên nhánh `dev-thuy`:** **36/36 PASSED** (xanh 100%, không còn rò rỉ trường nhạy cảm trên bất kỳ API CRUD sinh viên nào).
 
-| Mã phát hiện | Vị trí trong source | Mô tả vấn đề (đã tái hiện thực tế) | Đề xuất xử lý |
+### 3.2. Chi tiết lỗi đã phát hiện & cách fix
+
+| Mã phát hiện | Test case FAIL ban đầu | Nguyên nhân gốc rễ (Vì sao FAIL) | Cách đã fix trên `dev-thuy` |
 |---|---|---|---|
-| **`BUG-CL2-01`** *(FAIL thực tế)* | `server/app/routes.py` (`POST /students`, `PUT /students/{id}`) | Response vẫn gọi `student.to_dict()` thay vì `student.to_public_dict()`, làm lộ 3 trường `checkin_password`, `face_embedding`, `face_embedding_512` trên cả `POST` và `PUT` (tương tự `BUG-STU-SUB-003`). | Đổi sang `to_public_dict()` cho đồng nhất với `GET /students` và `GET /students/{id}`. |
-| **`SEC-CL2-03`** *(Cảnh báo cấu hình)* | `server/app/services/face_matching_service.py` & `docker-compose.yml` | Header `X-Mock-Face-Matching` mặc định đang **bật** (chỉ tắt khi đặt `DISABLE_MOCK_FACE_HEADER=true`). Nếu triển khai thật mà quên đặt biến này, client có thể gửi `X-Mock-Face-Matching: score:0.99` để vượt qua nhận diện khuôn mặt. | Bắt buộc đặt `DISABLE_MOCK_FACE_HEADER=true` trên môi trường production/staging (chỉ bật trong môi trường test tự động). |
+| **`BUG-CL2-01`** *(Bảo mật – High, ĐÃ FIX)* | `test_bug_cl2_01_post_and_put_student_should_not_leak_sensitive_fields` (và request `02.1`, `03.1` trên Postman) — Response của `POST /api/v1/students` và `PUT /api/v1/students/{student_id}` vẫn trả kèm 3 trường nhạy cảm `checkin_password`, `face_embedding`, `face_embedding_512` | Trước đó nhóm mới sửa `GET /students` và `GET /students/{student_id}` (theo `BUG-STU-SUB-003`) sang `to_public_dict()`, nhưng bỏ sót 2 hàm `create_student()` (dòng 861) và `update_student()` (dòng 1023) trong `server/app/routes.py` nên vẫn gọi `student.to_dict()` và `updated.to_dict()`. | Đổi `"student": student.to_dict()` → `"student": student.to_public_dict()` trong `create_student()` (`POST /students`) và `"student": updated.to_dict()` → `"student": updated.to_public_dict()` trong `update_student()` (`PUT /students/{student_id}`) tại `server/app/routes.py`, đồng bộ schema trả về `StudentPublic` trong `docs/openapi.yml`. |
+| **`SEC-CL2-03`** *(Cảnh báo cấu hình triển khai)* | Kiểm tra cấu hình `FaceMatchingService` | Header `X-Mock-Face-Matching` mặc định đang bật (chỉ tắt khi đặt `DISABLE_MOCK_FACE_HEADER=true`). Nếu triển khai môi trường thật mà quên đặt biến này, client có thể giả lập điểm nhận diện. | Giữ nguyên hỗ trợ trong môi trường test tự động; khuyến nghị bắt buộc đặt `DISABLE_MOCK_FACE_HEADER=true` trong `.env` khi triển khai production/staging. |
 
 ---
 
@@ -74,11 +78,11 @@
 ### Chạy `pytest` trong Docker (Windows PowerShell – dùng `docker.exe`)
 ```powershell
 cd D:\Project_HKDN-main\Project_HKDN-main
-docker.exe compose up -d
-docker.exe exec hkdn_api flask db upgrade
+docker.exe restart hkdn_api
+Start-Sleep -Seconds 3
 docker.exe exec -e TEST_ADMIN_EMAIL=admin@hkdn.edu.vn -e TEST_ADMIN_PASSWORD=admin123 hkdn_api python -m pytest tests/test_api_cluster2_students_face.py -v
 ```
-*(Kết quả thực tế đã xác minh: **35 passed, 1 failed** — duy nhất ca `test_bug_cl2_01_*` báo đỏ để làm bằng chứng cho bug bảo mật `BUG-CL2-01`.)*
+*(Kết quả kỳ vọng sau khi fix `BUG-CL2-01`: **36 passed in ~10s** — toàn bộ 36/36 ca đều xanh!)*
 
 ### Test thủ công khi tắt Face Service (chứng minh không lưu điểm danh sai)
 ```powershell

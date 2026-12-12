@@ -1,4 +1,4 @@
-﻿import os
+import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -858,7 +858,7 @@ def create_student():
     return jsonify({
         "status": "created",
         "message": "Tạo sinh viên thành công.",
-        "student": student.to_dict()
+        "student": student.to_public_dict()
     }), 201
 
 
@@ -1020,7 +1020,7 @@ def update_student(student_id: str):
     return jsonify({
         "status": "updated",
         "message": "Cập nhật sinh viên thành công.",
-        "student": updated.to_dict()
+        "student": updated.to_public_dict()
     }), 200
 
 
