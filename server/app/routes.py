@@ -35,7 +35,7 @@ from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
 from app.tasks import process_csv_import, send_attendance_report_task
 from app.permissions import PermissionDenied
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 import re
 import uuid
 
@@ -59,9 +59,12 @@ from app.services.student_photo_service import (
 )
 
 from app.services.face_service_client import (
+    FaceServiceAuthError,
+    FaceServiceModelMismatchError,
     FaceServiceUnavailableError,
     FaceServiceTimeoutError,
     InvalidImageFormatError,
+    InvalidModelError,
     NoFaceDetectedError,
     MultipleFacesDetectedError
 )
@@ -793,6 +796,24 @@ def create_student():
             504
         )
 
+    except FaceServiceAuthError:
+        db.session.rollback()
+        current_app.logger.error("Face Service tu choi API key.")
+        return error_response(
+            "FACE_SERVICE_AUTH_ERROR",
+            "Server không xác thực được với Face Service (kiểm tra API key).",
+            502
+        )
+
+    except (FaceServiceModelMismatchError, InvalidModelError):
+        db.session.rollback()
+        current_app.logger.error("Face Service tra sai/khong ho tro model.")
+        return error_response(
+            "FACE_SERVICE_MODEL_MISMATCH",
+            "Face Service trả về mô hình không khớp (cần model mbf 512).",
+            502
+        )
+
     except FaceServiceUnavailableError:
         db.session.rollback()
         return error_response(
@@ -949,11 +970,11 @@ def update_student(student_id: str):
         InvalidImageFormatError,
         NoFaceDetectedError,
         MultipleFacesDetectedError
-    ):
+    ) as exc:
         db.session.rollback()
         return error_response(
             "INVALID_FACE_IMAGE",
-            "Ảnh không đáp ứng yêu cầu nhận diện khuôn mặt.",
+            str(exc) or "Ảnh không đáp ứng yêu cầu nhận diện khuôn mặt.",
             422
         )
 
@@ -963,6 +984,24 @@ def update_student(student_id: str):
             "FACE_SERVICE_TIMEOUT",
             "Face Service xử lý quá thời gian.",
             504
+        )
+
+    except FaceServiceAuthError:
+        db.session.rollback()
+        current_app.logger.error("Face Service tu choi API key.")
+        return error_response(
+            "FACE_SERVICE_AUTH_ERROR",
+            "Server không xác thực được với Face Service (kiểm tra API key).",
+            502
+        )
+
+    except (FaceServiceModelMismatchError, InvalidModelError):
+        db.session.rollback()
+        current_app.logger.error("Face Service tra sai/khong ho tro model.")
+        return error_response(
+            "FACE_SERVICE_MODEL_MISMATCH",
+            "Face Service trả về mô hình không khớp (cần model mbf 512).",
+            502
         )
 
     except FaceServiceUnavailableError:
@@ -986,6 +1025,7 @@ def update_student(student_id: str):
 
     except Exception:
         db.session.rollback()
+        current_app.logger.exception("Student update failed")
         return error_response(
             "INTERNAL_ERROR",
             "Không thể cập nhật sinh viên.",
