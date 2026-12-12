@@ -17,6 +17,7 @@ class Settings:
     retinaface_model: str = field(default_factory=lambda: _env("RETINAFACE_MODEL", "retinaface.onnx"))
     scrfd_model: str = field(default_factory=lambda: _env("SCRFD_MODEL", "det_10g.onnx"))
     arcface_model: str = field(default_factory=lambda: _env("ARCFACE_MODEL", "w600k_r50.onnx"))
+    arcface_mbf_model: str = field(default_factory=lambda: _env("ARCFACE_MBF_MODEL", "w600k_mbf.onnx"))
     mobilefacenet_model: str = field(default_factory=lambda: _env("MOBILEFACENET_MODEL", "mobile_face_net.tflite"))
 
     # onnxruntime providers, ví dụ "CUDAExecutionProvider,CPUExecutionProvider"
@@ -29,6 +30,8 @@ class Settings:
 
     # Ngưỡng cosine similarity cho ArcFace w600k_r50. Hãy hiệu chỉnh bằng scripts/evaluate.py
     match_threshold: float = field(default_factory=lambda: float(_env("MATCH_THRESHOLD", "0.40")))
+    # Ngưỡng tạm thời cho ArcFace w600k_mbf (chưa hiệu chỉnh benchmark độc lập, không mặc định tối ưu)
+    mbf_match_threshold: float = field(default_factory=lambda: float(_env("MBF_MATCH_THRESHOLD", "0.40")))
 
     db_path: str = field(default_factory=lambda: _env("DB_PATH", "data/faces.db"))
     # >0: tự xoá vector sau N giây (lưu "tạm thời"); 0: giữ đến khi xoá thủ công
