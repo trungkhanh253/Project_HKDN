@@ -20,16 +20,25 @@ class FakeEngine:
     - 200 <= m <= 250: nhiều mặt (MultipleFacesError)
     - m < 200: đúng 1 mặt hợp lệ
     """
-    def extract(self, img, keep_aligned=False, detector_backend=None, extract_192=False):
+    def extract(self, img, keep_aligned=False, detector_backend=None, extract_192=False, model_name=None):
+        model_key = (model_name or "r50").strip().lower()
+        if model_key not in ("r50", "mbf"):
+            raise ValueError(f"Model 512D không được hỗ trợ: '{model_name}'")
         m = float(img.mean())
         if m > 250:
             raise NoFaceError("Không phát hiện được khuôn mặt hợp lệ trong ảnh")
         if 200 <= m <= 250:
             count = 2 if int(m) == 200 else int(m) - 200 + 2
             raise MultipleFacesError(count)
-        rng = np.random.RandomState(int(m))
+        seed = int(m) + (1000 if model_key == "mbf" else 0)
+        rng = np.random.RandomState(seed)
         v = l2_normalize(rng.randn(512))
-        return FaceResult(v, [0, 0, 1, 1], [[0, 0]] * 5, 0.99, 1, 0, 0.0)
+        v192 = l2_normalize(np.random.RandomState(int(m) + 5000).randn(192)) if extract_192 else None
+        return FaceResult(
+            v, [0, 0, 1, 1], [[0, 0]] * 5, 0.99, 1, 0, 0.0,
+            embedding_192=v192,
+            model_name=model_key,
+        )
 
 
 def png(value):
@@ -270,3 +279,186 @@ def test_run_extract_safeguard_for_engine_returning_multi_count():
         r = c.post("/v1/embeddings", files={"file": ("test.png", png(10), "image/png")})
         assert r.status_code == 422
         assert "4 khuôn mặt" in r.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# Kiểm thử Phase B1: lựa chọn model R50 / MBF trên /v1/embeddings
+# ---------------------------------------------------------------------------
+
+def test_embeddings_default_and_explicit_r50_and_mbf(client):
+    """Không truyền model -> r50; model=r50 -> r50; model=mbf -> mbf; không ghi vào FaceStore."""
+    initial_db_count = len(client.get("/v1/faces").json())
+
+    r_default = client.post("/v1/embeddings", files={"file": ("a.png", png(10), "image/png")})
+    r_r50 = client.post("/v1/embeddings?model=r50", files={"file": ("a.png", png(10), "image/png")})
+    r_mbf = client.post("/v1/embeddings?model=mbf", files={"file": ("a.png", png(10), "image/png")})
+
+    assert r_default.status_code == 200
+    assert r_r50.status_code == 200
+    assert r_mbf.status_code == 200
+
+    d_def = r_default.json()
+    d_r50 = r_r50.json()
+    d_mbf = r_mbf.json()
+
+    assert d_def["model"] == "r50"
+    assert d_r50["model"] == "r50"
+    assert d_mbf["model"] == "mbf"
+
+    assert d_def["embedding"] == d_r50["embedding"]
+    assert d_mbf["embedding"] != d_r50["embedding"]
+    assert len(d_mbf["embedding"]) == 512
+    assert np.all(np.isfinite(d_mbf["embedding"]))
+    assert np.linalg.norm(d_mbf["embedding"]) == pytest.approx(1.0, abs=1e-5)
+
+    # include_192=true tiếp tục hoạt động với cả r50 và mbf
+    assert d_def["dim_192"] == 192 and len(d_def["embedding_192"]) == 192
+    assert d_mbf["dim_192"] == 192 and len(d_mbf["embedding_192"]) == 192
+
+    # Tuyệt đối không ghi vector MBF vào FaceStore
+    assert len(client.get("/v1/faces").json()) == initial_db_count
+
+
+def test_embeddings_invalid_model_rejected(client):
+    """Truyền model không hỗ trợ -> HTTP 422 với thông báo lỗi rõ ràng."""
+    r = client.post("/v1/embeddings?model=unknown_model", files={"file": ("a.png", png(10), "image/png")})
+    assert r.status_code == 422
+    assert "không được hỗ trợ" in r.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# Kiểm thử Phase B2: Multi-model FaceStore, Isolation, Match/Identify & Threshold
+# ---------------------------------------------------------------------------
+
+def test_b2_enroll_match_identify_isolated_by_model(client):
+    """R50 chỉ match/identify với R50; MBF chỉ match/identify với MBF; cấm so khớp chéo."""
+    # 1. Enroll R50 (mặc định không truyền model) và MBF (model=mbf)
+    r_enr_r50 = client.post(
+        "/v1/faces",
+        files={"file": ("a.png", png(10), "image/png")},
+        data={"label": "an_r50"},
+    )
+    r_enr_mbf = client.post(
+        "/v1/faces",
+        files={"file": ("b.png", png(10), "image/png")},
+        data={"label": "an_mbf", "model": "mbf"},
+    )
+    assert r_enr_r50.status_code == 200 and r_enr_r50.json()["model"] == "r50"
+    assert r_enr_mbf.status_code == 200 and r_enr_mbf.json()["model"] == "mbf"
+
+    id_r50 = r_enr_r50.json()["id"]
+    id_mbf = r_enr_mbf.json()["id"]
+
+    # List theo model
+    assert len(client.get("/v1/faces?model=r50").json()) == 1
+    assert len(client.get("/v1/faces?model=mbf").json()) == 1
+
+    # 2. Match cùng model -> 200 OK & match=1
+    m_r50 = client.post(f"/v1/faces/{id_r50}/match", files={"file": ("q.png", png(10), "image/png")})
+    assert m_r50.status_code == 200 and m_r50.json()["match"] == 1 and m_r50.json()["model"] == "r50"
+
+    m_mbf = client.post(
+        f"/v1/faces/{id_mbf}/match",
+        files={"file": ("q.png", png(10), "image/png")},
+        data={"model": "mbf"},
+    )
+    assert m_mbf.status_code == 200 and m_mbf.json()["match"] == 1 and m_mbf.json()["model"] == "mbf"
+
+    # 3. Identify R50 chỉ trả về bản ghi R50, không trả MBF
+    ident_r50 = client.post("/v1/identify", files={"file": ("q.png", png(10), "image/png")})
+    assert ident_r50.status_code == 200
+    cands_r50 = ident_r50.json()["candidates"]
+    assert len(cands_r50) == 1 and cands_r50[0]["id"] == id_r50
+
+    # 4. Identify MBF chỉ trả về bản ghi MBF, không trả R50
+    ident_mbf = client.post(
+        "/v1/identify",
+        files={"file": ("q.png", png(10), "image/png")},
+        data={"model": "mbf"},
+    )
+    assert ident_mbf.status_code == 200
+    cands_mbf = ident_mbf.json()["candidates"]
+    assert len(cands_mbf) == 1 and cands_mbf[0]["id"] == id_mbf
+
+
+def test_b2_cross_model_match_blocked_without_cosine(client, monkeypatch):
+    """Match sai model (R50 vs MBF hoặc MBF vs R50) trả HTTP 422 và KHÔNG gọi cosine_similarity."""
+    import app.main as main_mod
+
+    r_r50 = client.post("/v1/faces", files={"file": ("a.png", png(10), "image/png")}, data={"label": "r50_user"})
+    r_mbf = client.post(
+        "/v1/faces",
+        files={"file": ("b.png", png(10), "image/png")},
+        data={"label": "mbf_user", "model": "mbf"},
+    )
+    id_r50 = r_r50.json()["id"]
+    id_mbf = r_mbf.json()["id"]
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("Không được phép gọi cosine_similarity khi khác model!")
+
+    monkeypatch.setattr(main_mod, "cosine_similarity", fail_if_called)
+
+    # Truy vấn mặc định (r50) vào bản ghi mbf -> HTTP 422
+    bad1 = client.post(f"/v1/faces/{id_mbf}/match", files={"file": ("q.png", png(10), "image/png")})
+    assert bad1.status_code == 422
+    assert "Model không khớp" in bad1.json()["detail"]
+
+    # Truy vấn mbf vào bản ghi r50 -> HTTP 422
+    bad2 = client.post(
+        f"/v1/faces/{id_r50}/match",
+        files={"file": ("q.png", png(10), "image/png")},
+        data={"model": "mbf"},
+    )
+    assert bad2.status_code == 422
+    assert "Model không khớp" in bad2.json()["detail"]
+
+
+def test_b2_independent_thresholds_r50_and_mbf():
+    """R50 giữ ngưỡng mặc định 0.40; MBF dùng mbf_match_threshold riêng biệt."""
+    cfg = Settings(match_threshold=0.40, mbf_match_threshold=0.65)
+    app = create_app(cfg, FakeEngine(), FaceStore(":memory:"))
+    with TestClient(app) as c:
+        c_r50 = c.post(
+            "/v1/compare",
+            files={"file_a": ("a.png", png(10), "image/png"), "file_b": ("b.png", png(10), "image/png")},
+        )
+        c_mbf = c.post(
+            "/v1/compare",
+            files={"file_a": ("a.png", png(10), "image/png"), "file_b": ("b.png", png(10), "image/png")},
+            data={"model": "mbf"},
+        )
+        assert c_r50.status_code == 200 and c_r50.json()["threshold"] == pytest.approx(0.40)
+        assert c_mbf.status_code == 200 and c_mbf.json()["threshold"] == pytest.approx(0.65)
+
+        # Invalid model trên /v1/faces, /v1/compare, /v1/identify đều trả 422
+        assert c.post("/v1/faces", files={"file": ("a.png", png(10), "image/png")}, data={"model": "bad"}).status_code == 422
+        assert c.post(
+            "/v1/compare",
+            files={"file_a": ("a.png", png(10), "image/png"), "file_b": ("b.png", png(10), "image/png")},
+            data={"model": "bad"},
+        ).status_code == 422
+        assert c.post("/v1/identify", files={"file": ("a.png", png(10), "image/png")}, data={"model": "bad"}).status_code == 422
+
+
+def test_b3_health_and_api_key_with_mbf():
+    """Kiểm tra /health tương thích ngược và X-API-Key bảo vệ cả request model=mbf."""
+    app = create_app(Settings(api_key="k123", match_threshold=0.40, mbf_match_threshold=0.55), FakeEngine(), FaceStore(":memory:"))
+    with TestClient(app) as c:
+        h = c.get("/health")
+        assert h.status_code == 200
+        body = h.json()
+        assert body["status"] == "ok" and body["dim"] == 512 and body["threshold"] == pytest.approx(0.40)
+
+        r_unauth = c.post("/v1/embeddings?model=mbf", files={"file": ("a.png", png(10), "image/png")})
+        assert r_unauth.status_code == 401
+
+        r_auth = c.post(
+            "/v1/embeddings?model=mbf",
+            files={"file": ("a.png", png(10), "image/png")},
+            headers={"X-API-Key": "k123"},
+        )
+        assert r_auth.status_code == 200 and r_auth.json()["model"] == "mbf"
+
+
+

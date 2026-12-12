@@ -21,6 +21,7 @@ class EmbeddingResponse(BaseModel):
     dim_192: Optional[int] = None
     embedding_192: Optional[List[float]] = None
     detector: Optional[str] = None
+    model: Optional[str] = None
 
 
 class EnrollResponse(BaseModel):
@@ -29,6 +30,7 @@ class EnrollResponse(BaseModel):
     dim: int
     embedding: Optional[List[float]] = None
     face: FaceInfo
+    model: Optional[str] = None
 
 
 class MatchResponse(BaseModel):
@@ -40,6 +42,7 @@ class MatchResponse(BaseModel):
     reference_id: Optional[str] = None
     face_a: Optional[FaceInfo] = None
     face_b: Optional[FaceInfo] = None
+    model: Optional[str] = None
 
 
 class IdentifyCandidate(BaseModel):
@@ -55,6 +58,7 @@ class IdentifyResponse(BaseModel):
     threshold: float
     candidates: List[IdentifyCandidate]
     face: FaceInfo
+    model: Optional[str] = None
 
 
 class FaceSummary(BaseModel):
@@ -62,3 +66,4 @@ class FaceSummary(BaseModel):
     label: Optional[str] = None
     det_score: float
     created_at: float
+    model: Optional[str] = None
