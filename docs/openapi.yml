@@ -618,6 +618,11 @@ components:
         checkin_password:
           type: string
           nullable: true
+          maxLength: 255
+          description: Mật khẩu điểm danh dạng plain-text hoặc hash.
+            Server tự động hash mật khẩu thô bằng PBKDF2-SHA256.
+            Không chấp nhận chuỗi rỗng hoặc hash PBKDF2-SHA256
+            sai cấu trúc.
         face_embedding:
           $ref: '#/components/schemas/Vector192'
       required:
@@ -638,6 +643,12 @@ components:
         checkin_password:
           type: string
           nullable: true
+          maxLength: 255
+          description: >
+            Mật khẩu điểm danh dạng plain-text hoặc hash.
+            Server tự động hash mật khẩu thô bằng PBKDF2-SHA256.
+            Không chấp nhận chuỗi rỗng hoặc hash PBKDF2-SHA256
+            sai cấu trúc.
     SubjectInput:
       type: object
       required:
@@ -732,6 +743,7 @@ components:
         offset:
           type: integer
           example: 0
+    
     EnrollmentCreate:
       type: object
       required:
@@ -742,7 +754,13 @@ components:
           example: SV2026001
         enrollment_status:
           type: string
-          nullable: true
+          nullable: false
+          enum:
+            - Enrolled
+            - Not Enrolled
+          default: Enrolled
+          description: Nếu không truyền trường này, mặc định là Enrolled.
+            Không chấp nhận chuỗi rỗng hoặc giá trị không hợp lệ.
           example: Enrolled
     CheckinWithStudent:
       allOf:
@@ -806,8 +824,12 @@ components:
           example: IT001
         total_sessions:
           type: integer
-          description: Số buổi = số ngày `checkin_date` khác nhau có ít nhất một lượt điểm danh của môn trong khoảng
-            lọc
+          minimum: 0
+          description: Tổng số buổi học theo lịch cố định hằng tuần,
+            được tính từ time_slot, semester_start_date
+            và semester_end_date trong khoảng thời gian lọc.
+            Chỉ tính các buổi đã kết thúc theo giờ Việt Nam (UTC+7),
+            kể cả khi không có sinh viên điểm danh.
           example: 12
         items:
           type: array
@@ -823,15 +845,28 @@ components:
                 example: Trần Thị B
               present_count:
                 type: integer
+                minimum: 0
+                description: >
+                  Số ngày học theo lịch mà sinh viên có điểm danh hợp lệ.
+                  Nhiều lượt điểm danh trong cùng ngày chỉ được tính một lần.
                 example: 10
               absent_count:
                 type: integer
+                minimum: 0
+                description: >
+                  Số buổi vắng, được tính bằng
+                  total_sessions trừ present_count.
                 example: 2
               attendance_rate:
                 type: number
                 format: float
-                description: present_count / total_sessions (0 đến 1)
-                example: 0.83
+                minimum: 0
+                maximum: 1
+                description: >
+                  Tỷ lệ tham gia học bằng present_count / total_sessions,
+                  làm tròn đến 4 chữ số thập phân.
+                  Trả về 0 nếu total_sessions bằng 0.
+                example: 0.8333
     EmailRecipientInput:
       type: object
       required:
@@ -3717,7 +3752,8 @@ paths:
         Server thử sinh vector 512 từ ảnh Base64 được gửi lên.
         Ảnh chấp nhận photo_base64, image_base64, avatar_base64.
         Nếu sinh vector thất bại, Sync vẫn có thể thành công.
-        checkin_password phải có tiền tố pbkdf2_sha256$ hoặc $checkin$ nếu không phải null.
+        checkin_password chấp nhận mật khẩu thô hoặc hash có định dạng được Server hỗ trợ. Server tự động hash mật khẩu thô trước khi lưu database. Không hash lại dữ
+        liệu đã được hash hợp lệ.
         Không tự gán seq.'
       requestBody:
         required: true

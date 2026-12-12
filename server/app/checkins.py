@@ -1,4 +1,5 @@
-from datetime import date, datetime, time, timezone
+import re
+from datetime import datetime, date, time, timedelta, timezone
 from functools import wraps
 from types import SimpleNamespace
 
@@ -226,6 +227,143 @@ def delete_checkin(checkin_id):
     return "", 204
 
 
+def _parse_attendance_date(value):
+    if value is None:
+        raise ValueError("Ngày không được để trống.")
+
+    if isinstance(value, datetime):
+        return value.date()
+
+    if isinstance(value, date):
+        return value
+
+    text = str(value).strip()
+
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+
+    raise ValueError(f"Ngày không hợp lệ: {text}")
+
+def _get_scheduled_session_dates(
+    subject,
+    date_from=None,
+    date_to=None,
+    now=None,
+):
+    vn_timezone = timezone(timedelta(hours=7))
+
+    if now is None:
+        now = datetime.now(vn_timezone)
+
+    semester_start = _parse_attendance_date(
+        subject.semester_start_date
+    )
+
+    semester_end = _parse_attendance_date(
+        subject.semester_end_date
+    )
+
+    if semester_start > semester_end:
+        raise ValueError(
+            "Ngày bắt đầu học kỳ lớn hơn ngày kết thúc."
+        )
+
+    slot = (subject.time_slot or "").strip()
+
+    # Ví dụ: Thứ 2 - 7:00 đến 9:15
+    match = re.fullmatch(
+        r"(Thứ\s*[2-7]|Chủ\s*nhật|CN)"
+        r"\s*-\s*"
+        r"(\d{1,2}:\d{2})"
+        r"\s*(?:đến|-|–)\s*"
+        r"(\d{1,2}:\d{2})",
+        slot,
+        re.IGNORECASE,
+    )
+
+    if not match:
+        raise ValueError(
+            f"Lịch học không hợp lệ: {slot}"
+        )
+
+    weekday_text = match.group(1).lower()
+    weekday_text = re.sub(r"\s+", "", weekday_text)
+
+    weekday_map = {
+        "thứ2": 0,
+        "thứ3": 1,
+        "thứ4": 2,
+        "thứ5": 3,
+        "thứ6": 4,
+        "thứ7": 5,
+        "chủnhật": 6,
+        "cn": 6,
+    }
+
+    weekday = weekday_map[weekday_text]
+
+    start_time = datetime.strptime(
+        match.group(2), "%H:%M"
+    ).time()
+
+    end_time = datetime.strptime(
+        match.group(3), "%H:%M"
+    ).time()
+
+    if end_time <= start_time:
+        raise ValueError(
+            "Giờ kết thúc phải lớn hơn giờ bắt đầu."
+        )
+
+    start_date = semester_start
+
+    end_date = min(
+        semester_end,
+        now.date(),
+    )
+
+    if date_from is not None:
+        start_date = max(
+            start_date,
+            _parse_attendance_date(date_from),
+        )
+
+    if date_to is not None:
+        end_date = min(
+            end_date,
+            _parse_attendance_date(date_to),
+        )
+
+    if start_date > end_date:
+        return set()
+
+    days_until_session = (
+        weekday - start_date.weekday()
+    ) % 7
+
+    current_date = (
+        start_date
+        + timedelta(days=days_until_session)
+    )
+
+    session_dates = set()
+
+    while current_date <= end_date:
+        session_end = datetime.combine(
+            current_date,
+            end_time,
+            tzinfo=vn_timezone,
+        )
+
+        if session_end <= now:
+            session_dates.add(current_date)
+
+        current_date += timedelta(days=7)
+
+    return session_dates
 
 @bp.get("/subjects/<subject_id>/attendance-summary")
 @jwt_required()
@@ -247,43 +385,104 @@ def attendance_summary(subject_id):
     if allowed is not None and subject_id not in allowed:
         return api_error(403, "FORBIDDEN", "Bạn không có quyền xem thống kê của môn này.")
 
-    conditions = [CheckinHistory.subject_id == subject_id, CheckinHistory.deleted_at.is_(None)]
-    if d_from is not None:
-        conditions.append(CheckinHistory.checkin_date >= d_from)
-    if d_to is not None:
-        conditions.append(CheckinHistory.checkin_date <= d_to)
-    in_scope = and_(*conditions)
+    
+    # 1. Xác định các buổi học đã kết thúc.
+    try:
+        session_dates = _get_scheduled_session_dates(
+            subject,
+            date_from=d_from,
+            date_to=d_to,
+        )
+    except ValueError as exc:
+        return api_error(
+            422,
+            "VALIDATION_ERROR",
+            str(exc),
+        )
 
-    # Số buổi = số ngày khác nhau có ít nhất một lượt điểm danh của môn trong khoảng lọc.
-    total_sessions = (
-        db.session.query(func.count(func.distinct(CheckinHistory.checkin_date))).filter(in_scope).scalar() or 0
-    )
+    total_sessions = len(session_dates)
 
-    # Mỗi sinh viên đã ghi danh một dòng. Điều kiện ngày/môn đặt trong ON của outer join
-    present = func.count(func.distinct(CheckinHistory.checkin_date))
-    rows = (
-        db.session.query(Student.student_id, Student.full_name, present)
-        .join(Enrollment, Enrollment.student_id == Student.student_id)
-        .outerjoin(CheckinHistory, and_(CheckinHistory.student_id == Student.student_id, in_scope))
+    # 2. Lấy danh sách sinh viên đang ghi danh.
+    students = (
+        db.session.query(
+            Student.student_id,
+            Student.full_name,
+        )
+        .join(
+            Enrollment,
+            Enrollment.student_id == Student.student_id,
+        )
         .filter(
             Enrollment.subject_id == subject_id,
             Enrollment.deleted_at.is_(None),
             Enrollment.enrollment_status == "Enrolled",
             Student.deleted_at.is_(None),
         )
-        .group_by(Student.student_id, Student.full_name)
+        .distinct()
         .order_by(Student.student_id)
         .all()
     )
 
+    # 3. Lấy lịch sử điểm danh của môn.
+    checkins = (
+        db.session.query(
+            CheckinHistory.student_id,
+            CheckinHistory.checkin_date,
+        )
+        .filter(
+            CheckinHistory.subject_id == subject_id,
+            CheckinHistory.deleted_at.is_(None),
+        )
+        .all()
+    )
+
+    # 4. Gom các ngày điểm danh hợp lệ theo sinh viên.
+    present_dates = {}
+
+    for student_id, checkin_date in checkins:
+        try:
+            attendance_date = _parse_attendance_date(
+                checkin_date
+            )
+        except ValueError:
+            continue
+
+        if attendance_date not in session_dates:
+            continue
+
+        present_dates.setdefault(
+            student_id, set()
+        ).add(attendance_date)
+
+    # 5. Tính thống kê.
     items = []
-    for sid, full_name, present_count in rows:
-        present_count = int(present_count or 0)
+
+    for student_id, full_name in students:
+        present_count = len(
+            present_dates.get(student_id, set())
+        )
+
+        absent_count = max(
+            total_sessions - present_count,
+            0,
+        )
+
+        attendance_rate = (
+            round(present_count / total_sessions, 4)
+            if total_sessions
+            else 0.0
+        )
+
         items.append({
-            "student_id": sid,
+            "student_id": student_id,
             "full_name": full_name,
             "present_count": present_count,
-            "absent_count": max(total_sessions - present_count, 0),
-            "attendance_rate": round(present_count / total_sessions, 4) if total_sessions else 0.0,
+            "absent_count": absent_count,
+            "attendance_rate": attendance_rate,
         })
-    return jsonify({"subject_id": subject_id, "total_sessions": total_sessions, "items": items})
+
+    return jsonify({
+        "subject_id": subject_id,
+        "total_sessions": total_sessions,
+        "items": items,
+    })

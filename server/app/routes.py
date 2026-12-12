@@ -39,12 +39,11 @@ from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
 from app.tasks import process_csv_import, send_attendance_report_task
 from app.permissions import PermissionDenied
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date
 import re
 import uuid
 
 from app.auth import hash_password_sha256
-from datetime import datetime, timezone
 from app.services.face_matching_service import (
     FaceMatchingService,
     FaceServiceUnavailableError,
