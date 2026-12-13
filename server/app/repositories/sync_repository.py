@@ -776,7 +776,7 @@ class SyncRepository(BaseRepository):
             # Tuyệt đối KHÔNG tin face_embedding_512, face_embedding_512_model hay photo_sha256 từ client.
             # Chỉ xử lý qua luồng ảnh offline + chống trùng chung + FaceServiceClient (MBF).
             if raw_photo_data:
-                SyncRepository._process_student_offline_photo(obj, raw_photo_data)
+                SyncRepository._process_student_offline_photo(obj, raw_photo_data, is_new=is_new)
 
         elif table_name == "enrollments":
             student_id = item.get("student_id") or getattr(obj, "student_id", None)
@@ -914,7 +914,7 @@ class SyncRepository(BaseRepository):
             raise DuplicateFaceError(student_id=result.Student.student_id)
 
     @staticmethod
-    def _process_student_offline_photo(obj, raw_photo_data: str):
+    def _process_student_offline_photo(obj, raw_photo_data: str, is_new: bool = False):
         """
         Luồng xử lý ảnh offline khi Sync Push (Task 17):
         1. Giải mã & chuẩn hóa ảnh (JPEG <= 256KB, max 1024px) qua StudentPhotoService.
@@ -942,6 +942,10 @@ class SyncRepository(BaseRepository):
             decoded_bytes = base64.b64decode(compact_b64, validate=True)
             normalized_bytes = StudentPhotoService.normalize_avatar(decoded_bytes)
         except (binascii.Error, ValueError, PhotoValidationError) as exc:
+            if is_new:
+                raise ValueError(
+                    f"Dữ liệu ảnh chân dung (photo_base64) của sinh viên '{getattr(obj, 'student_id', '')}' không hợp lệ: {exc}"
+                ) from exc
             log.warning(
                 "Sync Push bỏ qua ảnh không hợp lệ cho sinh viên %s: %s",
                 getattr(obj, "student_id", None),

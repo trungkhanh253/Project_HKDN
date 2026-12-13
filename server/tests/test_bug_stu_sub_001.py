@@ -52,7 +52,7 @@ APP_OPENAPI_PATH = REPO_ROOT / "server" / "app" / "openapi.yml"
 
 def test_ast_get_subject_detail_enforces_require_auth_before_db_lookup():
     """Đảm bảo hàm `get_subject_detail` luôn gắn `@require_auth` và xác thực admin trước khi đọc DB."""
-    source = ROUTES_PATH.read_text(encoding="utf-8")
+    source = ROUTES_PATH.read_text(encoding="utf-8-sig")
     tree = ast.parse(source, filename=str(ROUTES_PATH))
 
     func_node = None

@@ -1,0 +1,6 @@
+student_id,full_name,email,phone
+SV_CSV_003,Lê Hoàng Nam,nam.lh@hkdn.edu.vn,0905111222
+SV_CSV_003,Lê Hoàng Nam Bản Trùng,nam.dup@hkdn.edu.vn,0905111222
+SV_CSV_BAD1,Nguyen Van 123,badname@hkdn.edu.vn,0905333444
+SV_CSV_BAD2,Phạm Minh Tuấn,email-sai-dinh-dang,abc_sdt_sai
+SV_CSV_001,Nguyễn Văn Trọng (Đã Cập Nhật CSV),trong.csv1@hkdn.edu.vn,0912345678

@@ -1,0 +1,2 @@
+subject_id,subject_name,semester_start_date,semester_end_date
+SUB_CSV_BAD_DATE,Môn Học Sai Ngày Học Kỳ,2026-12-31,2026-01-01

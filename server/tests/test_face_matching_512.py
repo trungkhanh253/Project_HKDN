@@ -148,11 +148,12 @@ def mock_db_env(monkeypatch):
         students[student_id] = stu
         return stu
 
-    def enroll(student_id: str, subject_id: str, deleted_at=None):
+    def enroll(student_id: str, subject_id: str, deleted_at=None, enrollment_status: str = "Enrolled"):
         enr = SimpleNamespace(
             student_id=student_id,
             subject_id=subject_id,
             deleted_at=deleted_at,
+            enrollment_status=enrollment_status,
         )
         enrollments.append(enr)
         return enr
@@ -210,6 +211,7 @@ def mock_db_env(monkeypatch):
         SimpleNamespace(
             student_id=MagicMock(),
             subject_id=MagicMock(),
+            enrollment_status=MagicMock(),
             deleted_at=MagicMock(is_=lambda x: ("is", x)),
             query=SimpleNamespace(filter_by=enrollment_filter_by),
         ),

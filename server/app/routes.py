@@ -1,4 +1,4 @@
-﻿import os
+import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -1601,6 +1601,10 @@ def get_admin_detail(admin_id: str):
 @api_bp.route("/import/csv", methods=["POST"])
 @require_auth
 def import_csv():
+    admin, err = _get_authenticated_admin()
+    if err:
+        return err
+
     if "file" not in request.files:
         return error_response(
             "MISSING_FILE",
@@ -1631,6 +1635,69 @@ def import_csv():
 
     import_type = request.form.get("type") or request.args.get("type")
     subject_id = request.form.get("subject_id") or request.args.get("subject_id")
+
+    # Kiểm tra phân quyền (RBAC) ngay tại cổng API trước khi đưa vào hàng đợi nền
+    import csv as _csv
+    import io as _io
+
+    clean_csv = csv_content.lstrip("\ufeff").strip()
+    reader = _csv.reader(_io.StringIO(clean_csv))
+    first_row = next(reader, [])
+    headers = [str(h).strip().lower() for h in first_row if h is not None]
+
+    resolved_type = (import_type or "").strip().lower()
+    if not resolved_type:
+        if "subject_name" in headers:
+            resolved_type = "subjects"
+        elif "admin_id" in headers or ("email" in headers and "role" in headers and "student_id" not in headers):
+            resolved_type = "admin"
+        else:
+            resolved_type = "students"
+
+    if admin.role != "SUPER_ADMIN":
+        if resolved_type in ("admin", "admins", "lecturer", "lecturers"):
+            return error_response(
+                "FORBIDDEN",
+                "Chỉ quản trị viên cấp cao (SUPER_ADMIN) mới có quyền nhập danh sách tài khoản quản trị/giảng viên.",
+                403,
+            )
+
+        if subject_id and not can_access_subject(subject_id):
+            return error_response(
+                "FORBIDDEN",
+                "Bạn không có quyền nhập dữ liệu CSV vào môn học của giảng viên khác.",
+                403,
+            )
+
+        dict_reader = _csv.DictReader(_io.StringIO(clean_csv))
+        for raw_r in dict_reader:
+            row_map = {str(k).strip().lower(): str(v).strip() for k, v in raw_r.items() if k is not None and v is not None}
+            if resolved_type in ("student", "students"):
+                row_subj = row_map.get("subject_id")
+                if row_subj and not can_access_subject(row_subj):
+                    return error_response(
+                        "FORBIDDEN",
+                        f"Bạn không có quyền ghi danh sinh viên vào môn học '{row_subj}'.",
+                        403,
+                    )
+            elif resolved_type in ("subject", "subjects"):
+                row_sid = row_map.get("subject_id") or row_map.get("subject_code")
+                row_inst = row_map.get("instructor_id")
+                row_creator = row_map.get("created_by")
+                if (row_inst and row_inst != admin.admin_id) or (row_creator and row_creator != admin.admin_id):
+                    return error_response(
+                        "FORBIDDEN",
+                        "Giảng viên chỉ được phép nhập môn học do chính mình phụ trách.",
+                        403,
+                    )
+                if row_sid:
+                    existing_subj = SubjectRepository.get_by_id(row_sid)
+                    if existing_subj and existing_subj.instructor_id != admin.admin_id:
+                        return error_response(
+                            "FORBIDDEN",
+                            f"Bạn không có quyền ghi đè môn học '{row_sid}' của giảng viên khác.",
+                            403,
+                        )
 
     conn = _get_redis_conn()
     queue = Queue("default", connection=conn)
@@ -1729,7 +1796,17 @@ def sync_push():
 def sync_pull():
     is_android_since_seq = "since_seq" in request.args
     if request.method == "POST":
-        body = request.get_json(silent=True) or {}
+        raw_payload = request.get_data(cache=True)
+        if raw_payload and raw_payload.strip():
+            body = request.get_json(silent=True)
+            if not isinstance(body, dict):
+                return error_response(
+                    "INVALID_JSON",
+                    "Body request của POST /sync/pull phải là một JSON object hợp lệ.",
+                    400,
+                )
+        else:
+            body = {}
         if "since_seq" in body:
             is_android_since_seq = True
         raw_after_seq = body.get(

@@ -124,7 +124,8 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
                     if row.get("phone"):
                         student.phone = row["phone"]
                     if row.get("checkin_password"):
-                        student.checkin_password = row["checkin_password"]
+                        from app.repositories.sync_repository import _format_checkin_password_on_push
+                        student.checkin_password = _format_checkin_password_on_push(row["checkin_password"])
                     if "photo_path" in row:
                         photo = row["photo_path"]
                         student.photo_path = None if (not photo or photo.upper() == "NULL") else photo
@@ -183,6 +184,21 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
                         db.session.add(subject)
 
                     subject.subject_name = subject_name
+                    raw_start = row.get("semester_start_date") or None
+                    raw_end = row.get("semester_end_date") or None
+                    if raw_start is not None or raw_end is not None:
+                        from app.repositories.subject_repository import validate_semester_dates
+                        norm_start, norm_end = validate_semester_dates(
+                            raw_start,
+                            raw_end,
+                            existing_start=subject.semester_start_date if not is_new else None,
+                            existing_end=subject.semester_end_date if not is_new else None,
+                            start_provided=raw_start is not None,
+                            end_provided=raw_end is not None,
+                        )
+                        row["semester_start_date"] = norm_start or ""
+                        row["semester_end_date"] = norm_end or ""
+
                     for field in (
                         "time_slot",
                         "created_by",
