@@ -442,3 +442,195 @@ def test_face_engine_extract_both():
     assert res.embedding_192.shape == (192,)
     assert np.linalg.norm(res.embedding_192) == pytest.approx(1.0, abs=1e-5)
 
+
+def test_mbf_recognizer_real_model():
+    """Kiểm tra model thật w600k_mbf.onnx: khởi tạo, tensor I/O, preprocessing, 512D float32, L2-norm, ổn định."""
+    import os
+    from app.engine.mbf import MBF_DIM, MbfRecognizer
+
+    model_path = os.path.join("models", "w600k_mbf.onnx")
+    if not os.path.exists(model_path):
+        pytest.skip("Không có file model w600k_mbf.onnx")
+
+    rec = MbfRecognizer(model_path, ["CPUExecutionProvider"])
+    assert rec.input_name == "input.1"
+    assert rec.output_name == "516"
+    assert rec.input_shape[1:] == (3, 112, 112)
+    assert rec.output_shape[-1] == MBF_DIM
+
+    dummy = np.random.RandomState(42).randint(0, 256, (112, 112, 3), dtype=np.uint8)
+    emb1 = rec.embed(dummy)
+    emb2 = rec.embed(dummy)
+
+    assert emb1.shape == (512,)
+    assert emb1.dtype == np.float32
+    assert np.all(np.isfinite(emb1))
+    assert np.linalg.norm(emb1) == pytest.approx(1.0, abs=1e-5)
+    np.testing.assert_allclose(emb1, emb2, atol=1e-6)
+
+
+def test_face_engine_model_selection_r50_and_mbf_isolated():
+    """Kiểm tra FaceEngine chọn đúng r50 (mặc định) và mbf độc lập, từ chối model không hợp lệ."""
+    from app.config import Settings
+    from app.engine import FaceEngine
+    from app.engine.types import DetectedFace
+
+    class FakeDet:
+        def detect(self, img):
+            return [DetectedFace(np.array([10, 10, 100, 100.]), 0.95, ARCFACE_TEMPLATE.copy())]
+
+    class FakeRec:
+        def __init__(self, fill):
+            self.fill = fill
+            self.calls = 0
+
+        def embed(self, aligned):
+            self.calls += 1
+            return l2_normalize(np.full(512, self.fill, dtype=np.float32))
+
+    class FakeMfn:
+        def embed(self, aligned):
+            return l2_normalize(np.ones(192, dtype=np.float32))
+
+    eng = FaceEngine.__new__(FaceEngine)
+    eng.s = Settings()
+    eng.detector = FakeDet()
+    eng.recognizer = FakeRec(1.0)
+    eng._recognizers = {"r50": eng.recognizer, "mbf": FakeRec(2.0)}
+    eng.mobilefacenet = FakeMfn()
+
+    img = np.zeros((150, 150, 3), np.uint8)
+    r_def = eng.extract(img, extract_192=True)
+    r_r50 = eng.extract(img, model_name="r50")
+    r_mbf = eng.extract(img, model_name="mbf", extract_192=True)
+
+    assert r_def.model_name == "r50"
+    assert r_r50.model_name == "r50"
+    assert r_mbf.model_name == "mbf"
+    assert eng._recognizers["r50"].calls == 2
+    assert eng._recognizers["mbf"].calls == 1
+    assert r_mbf.embedding_192 is not None and r_mbf.embedding_192.shape == (192,)
+
+    with pytest.raises(ValueError, match="không được hỗ trợ"):
+        eng.extract(img, model_name="invalid_model")
+
+
+# ---------------------------------------------------------------------------
+# Kiểm thử Phase B2: Multi-model FaceStore (R50 + MBF) & Migration
+# ---------------------------------------------------------------------------
+
+def test_store_multi_model_enroll_isolation_and_validation():
+    """DB mới enroll được r50 và mbf, gallery tách biệt theo model, từ chối model/dim/NaN/Inf."""
+    st = FaceStore(":memory:")
+    v_r50 = l2_normalize(np.random.RandomState(10).randn(512))
+    v_mbf = l2_normalize(np.random.RandomState(20).randn(512))
+
+    rec_r50 = st.add(v_r50, "sv_r50", 0.95, model="r50")
+    rec_mbf = st.add(v_mbf, "sv_mbf", 0.96, model="mbf")
+
+    assert rec_r50.model == "r50"
+    assert rec_mbf.model == "mbf"
+    assert st.get(rec_r50.id).model == "r50"
+    assert st.get(rec_mbf.id).model == "mbf"
+    assert st.count() == 2
+    assert st.count("r50") == 1
+    assert st.count("mbf") == 1
+
+    # Gallery r50 chỉ chứa r50; gallery mbf chỉ chứa mbf
+    meta_r50, mat_r50 = st.gallery(model="r50")
+    meta_mbf, mat_mbf = st.gallery(model="mbf")
+    assert len(meta_r50) == 1 and meta_r50[0][0] == rec_r50.id and np.allclose(mat_r50[0], v_r50)
+    assert len(meta_mbf) == 1 and meta_mbf[0][0] == rec_mbf.id and np.allclose(mat_mbf[0], v_mbf)
+
+    # Xóa MBF không ảnh hưởng R50
+    assert st.delete(rec_mbf.id)
+    assert st.get(rec_r50.id) is not None and st.count("r50") == 1 and st.count("mbf") == 0
+
+    # Từ chối model không hợp lệ
+    with pytest.raises(ValueError, match="không được hỗ trợ"):
+        st.add(v_r50, "bad_model", 0.9, model="arcface_v99")
+
+    # Từ chối sai dimension (vd 192D hoặc 128D)
+    with pytest.raises(ValueError, match="512"):
+        st.add(np.ones(192, dtype=np.float32), "bad_dim", 0.9, model="r50")
+
+    # Từ chối NaN và Inf
+    bad_nan = v_r50.copy()
+    bad_nan[0] = np.nan
+    with pytest.raises(ValueError, match="NaN"):
+        st.add(bad_nan, "bad_nan", 0.9, model="mbf")
+
+    bad_inf = v_r50.copy()
+    bad_inf[10] = np.inf
+    with pytest.raises(ValueError, match="Inf"):
+        st.add(bad_inf, "bad_inf", 0.9, model="r50")
+
+
+def test_store_legacy_db_migration_preserves_data_and_is_idempotent(tmp_path):
+    """DB cũ (không có cột model) được migrate idempotent, toàn bộ bản ghi cũ thành 'r50' và giữ nguyên embedding."""
+    import sqlite3
+
+    db_file = str(tmp_path / "legacy_faces.db")
+    old_vec = l2_normalize(np.random.RandomState(77).randn(512)).astype(np.float32)
+
+    # Tạo DB theo đúng schema cũ (trước Phase B2)
+    conn = sqlite3.connect(db_file)
+    conn.execute(
+        """CREATE TABLE faces(
+               id TEXT PRIMARY KEY,
+               label TEXT,
+               embedding BLOB NOT NULL,
+               det_score REAL,
+               created_at REAL NOT NULL)"""
+    )
+    conn.execute(
+        "INSERT INTO faces(id,label,embedding,det_score,created_at) VALUES (?,?,?,?,?)",
+        ("legacy_01", "sinh_vien_cu", old_vec.tobytes(), 0.91, 1700000000.0),
+    )
+    conn.commit()
+    conn.close()
+
+    # Mở bằng FaceStore mới lần 1 (chạy migration) và lần 2 (kiểm tra idempotent)
+    st1 = FaceStore(db_file)
+    st1._conn.close()
+    st2 = FaceStore(db_file)
+
+    got = st2.get("legacy_01")
+    assert got is not None
+    assert got.id == "legacy_01"
+    assert got.label == "sinh_vien_cu"
+    assert got.det_score == pytest.approx(0.91)
+    assert got.created_at == pytest.approx(1700000000.0)
+    assert got.model == "r50"
+    np.testing.assert_array_equal(got.embedding, old_vec)
+
+    # Kiểm tra có thể enroll thêm MBF vào DB đã migrate mà không ảnh hưởng bản ghi cũ
+    new_mbf = l2_normalize(np.random.RandomState(88).randn(512)).astype(np.float32)
+    rec_mbf = st2.add(new_mbf, "sinh_vien_mbf", 0.98, model="mbf")
+
+    meta_r50, _ = st2.gallery("r50")
+    meta_mbf, _ = st2.gallery("mbf")
+    assert [m[0] for m in meta_r50] == ["legacy_01"]
+    assert [m[0] for m in meta_mbf] == [rec_mbf.id]
+    st2._conn.close()
+
+
+def test_mbf_recognizer_error_handling():
+    """Kiểm tra MbfRecognizer xử lý rõ ràng khi thiếu file model hoặc ảnh đầu vào không hợp lệ."""
+    import os
+    from app.engine.mbf import MbfRecognizer
+
+    with pytest.raises(FileNotFoundError):
+        MbfRecognizer("models/nonexistent_mbf.onnx", ["CPUExecutionProvider"])
+
+    model_path = os.path.join("models", "w600k_mbf.onnx")
+    if not os.path.exists(model_path):
+        pytest.skip("Không có file model w600k_mbf.onnx")
+
+    rec = MbfRecognizer(model_path, ["CPUExecutionProvider"])
+    with pytest.raises(ValueError, match="BGR"):
+        rec.embed(np.zeros((0, 0, 3), dtype=np.uint8))
+
+
+
+

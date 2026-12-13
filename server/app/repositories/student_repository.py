@@ -3,7 +3,9 @@ from app.models import Student, Enrollment, Subject
 from app.repositories.base_repository import BaseRepository
 import sqlalchemy as sa
 import math
-
+from app.services.checkin_password_service import (
+    normalize_checkin_password,
+)
 class StudentRepository(BaseRepository):
     @staticmethod
     def get_by_id(student_id: str, include_deleted: bool = False):
@@ -129,7 +131,12 @@ class StudentRepository(BaseRepository):
         Tạo mới sinh viên, nếu có subject_id sẽ tự động tạo enrollment ghi danh môn học.
         """
         data = StudentRepository.validate_student_embeddings(data)
-
+        if "checkin_password" in data:
+            data["checkin_password"] = (
+                normalize_checkin_password(
+                    data["checkin_password"]
+                )
+            )
         student_id = data.get("student_id")
         existing = Student.query.filter_by(student_id=student_id).first()
         now = BaseRepository.get_current_time()
@@ -207,6 +214,14 @@ class StudentRepository(BaseRepository):
             return None
         
         data = StudentRepository.validate_student_embeddings(data)
+
+        if "checkin_password" in data:
+            data["checkin_password"] = (
+                normalize_checkin_password(
+                    data["checkin_password"]
+                )
+            )
+
         now = BaseRepository.get_current_time()
         for field in (
             "full_name",
@@ -258,6 +273,14 @@ class StudentRepository(BaseRepository):
         student_data = student_data.copy()
         student_data.pop("face_embedding_512", None)
 
+
+        if "checkin_password" in student_data:
+            student_data["checkin_password"] = (
+                normalize_checkin_password(
+                    student_data["checkin_password"]
+                )
+            )
+            
         if "face_embedding" in student_data:
             student_data["face_embedding"] = (
                 StudentRepository.validate_embedding(

@@ -11,6 +11,7 @@ import numpy as np
 from ..config import Settings
 from .align import align_face, roll_angle_degrees
 from .arcface import ArcFaceRecognizer
+from .mbf import MbfRecognizer
 from .mobilefacenet import MOBILEFACENET_DIM, MobileFaceNetRecognizer
 from .retinaface import RetinaFaceDetector
 from .scrfd import ScrfdDetector
@@ -47,6 +48,7 @@ class FaceResult:
     aligned: Optional[np.ndarray] = None  # ảnh mặt 112x112 (BGR)
     embedding_192: Optional[np.ndarray] = None  # (192,) float32, L2-normalized từ MobileFaceNet
     detector_name: str = "retinaface"
+    model_name: str = "r50"
 
 
 class FaceEngine:
@@ -59,8 +61,14 @@ class FaceEngine:
         # Khởi tạo detector mặc định (retinaface hoặc scrfd)
         self.detector = self._init_detector(settings.detector_backend)
 
-        # Bộ trích xuất ArcFace (512 chiều)
+        # Bộ trích xuất ArcFace (512 chiều, mặc định R50)
         self.recognizer = ArcFaceRecognizer(os.path.join(d, settings.arcface_model), self.providers)
+        self._recognizers = {"r50": self.recognizer}
+
+        # Bộ trích xuất MBF (512 chiều, tùy chọn độc lập)
+        mbf_file = os.path.join(d, getattr(settings, "arcface_mbf_model", "w600k_mbf.onnx"))
+        if os.path.exists(mbf_file):
+            self._recognizers["mbf"] = MbfRecognizer(mbf_file, self.providers)
 
         # Bộ trích xuất MobileFaceNet (192 chiều)
         mfn_file = os.path.join(d, getattr(settings, "mobilefacenet_model", "mobile_face_net.tflite"))
@@ -84,6 +92,32 @@ class FaceEngine:
                                      self.s.det_input_size)
         self._detectors[name] = det
         return det
+
+    def _init_recognizer(self, name: Optional[str] = None):
+        key = (name or "r50").strip().lower()
+        if key not in ("r50", "mbf"):
+            raise ValueError(f"Model 512D không được hỗ trợ: '{name}'. Chỉ hỗ trợ 'r50' hoặc 'mbf'.")
+        if key == "r50":
+            rec = getattr(self, "recognizer", None)
+            if rec is not None:
+                return rec
+        recs = getattr(self, "_recognizers", None)
+        if recs is None:
+            recs = {}
+            self._recognizers = recs
+        if key in recs:
+            return recs[key]
+        d = self.s.models_dir
+        providers = getattr(self, "providers", None) or [
+            p.strip() for p in self.s.providers.split(",") if p.strip()
+        ]
+        if key == "mbf":
+            mbf_path = os.path.join(d, getattr(self.s, "arcface_mbf_model", "w600k_mbf.onnx"))
+            rec = MbfRecognizer(mbf_path, providers)
+        else:
+            rec = ArcFaceRecognizer(os.path.join(d, self.s.arcface_model), providers)
+        recs[key] = rec
+        return rec
 
     # -- phát hiện + xoay thẳng ảnh -----------------------------------------------------
     def _detect_upright(self, img: np.ndarray, detector=None) -> tuple[np.ndarray, List[DetectedFace], int]:
@@ -113,7 +147,10 @@ class FaceEngine:
 
     def extract(self, img_bgr: np.ndarray, keep_aligned: bool = False,
                 detector_backend: Optional[str] = None,
-                extract_192: bool = False) -> FaceResult:
+                extract_192: bool = False,
+                model_name: Optional[str] = None) -> FaceResult:
+        rec_key = (model_name or "r50").strip().lower()
+        rec = self._init_recognizer(rec_key)
         det = self._init_detector(detector_backend) if detector_backend else getattr(self, "detector", None)
         det_name = (detector_backend or getattr(self.s, "detector_backend", "retinaface")).lower()
 
@@ -122,7 +159,7 @@ class FaceEngine:
             raise MultipleFacesError(len(faces))
         face = faces[0]
         aligned = align_face(upright, face.kps, 112)
-        emb = self.recognizer.embed(aligned)
+        emb = rec.embed(aligned)
 
         emb_192 = None
         if extract_192 and getattr(self, "mobilefacenet", None) is not None:
@@ -139,6 +176,7 @@ class FaceEngine:
             aligned=aligned if keep_aligned else None,
             embedding_192=emb_192,
             detector_name=det_name,
+            model_name=rec_key,
         )
 
     def extract_both(self, img_bgr: np.ndarray, detector_backend: Optional[str] = None,

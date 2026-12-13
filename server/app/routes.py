@@ -19,7 +19,16 @@ from app.services.token_revocation_service import (
 )
 
 from app import db
-from app.models import Admin, Subject, Student, Enrollment, CheckinHistory, EmailRecipient
+from app.models import (
+    Admin,
+    Subject,
+    Student,
+    Enrollment,
+    CheckinHistory,
+    EmailRecipient,
+    StudentAccount,
+)
+
 from app.auth import (
     ACCESS_TOKEN_EXPIRES,
     create_jwt_token,
@@ -27,20 +36,26 @@ from app.auth import (
     extract_bearer_token,
     verify_password,
     require_auth,
+    hash_password,
+    create_student_token,
+    valid_student_session,
 )
 from app.repositories.student_repository import StudentRepository
-from app.repositories.subject_repository import SubjectRepository, validate_semester_dates
+from app.repositories.subject_repository import (
+    SubjectRepository,
+    validate_enrollment_status,
+    validate_semester_dates,
+)
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.checkin_repository import CheckinRepository
 from app.repositories.admin_repository import AdminRepository
 from app.tasks import process_csv_import, send_attendance_report_task
 from app.permissions import PermissionDenied
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date
 import re
 import uuid
 
 from app.auth import hash_password_sha256
-from datetime import datetime, timezone
 from app.services.face_matching_service import (
     FaceMatchingService,
     FaceServiceUnavailableError,
@@ -59,9 +74,12 @@ from app.services.student_photo_service import (
 )
 
 from app.services.face_service_client import (
+    FaceServiceAuthError,
+    FaceServiceModelMismatchError,
     FaceServiceUnavailableError,
     FaceServiceTimeoutError,
     InvalidImageFormatError,
+    InvalidModelError,
     NoFaceDetectedError,
     MultipleFacesDetectedError
 )
@@ -321,26 +339,44 @@ def auth_change_password():
         "message": "Đổi mật khẩu thành công. Vui lòng đăng nhập lại."
     }), 200
 
+
 @api_bp.route("/auth/login", methods=["POST"])
 def auth_login():
     data = request.get_json(silent=True)
+
     if not isinstance(data, dict):
         return error_response(
             "INVALID_JSON",
-            "Body request phải là JSON hợp lệ chứa email (hoặc username) và password.",
+            "Body request phải là JSON hợp lệ.",
             400,
         )
 
-    identifier = (data.get("email") or data.get("username") or data.get("admin_id") or "").strip()
+    identifier = (
+        data.get("email")
+        or data.get("username")
+        or data.get("admin_id")
+        or ""
+    )
+
     password = data.get("password") or ""
+
+    if not isinstance(identifier, str) or not isinstance(password, str):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Email và password phải là chuỗi.",
+            422,
+        )
+
+    identifier = identifier.strip()
 
     if not identifier or not password:
         return error_response(
             "VALIDATION_ERROR",
-            "Vui lòng cung cấp đầy đủ email (hoặc username) và password.",
+            "Vui lòng cung cấp đầy đủ email và password.",
             422,
         )
 
+    # 1. Tìm tài khoản Admin trước.
     admin = (
         Admin.query.filter(
             (Admin.email == identifier)
@@ -350,45 +386,95 @@ def auth_login():
         ).first()
     )
 
-    if not admin or not verify_password(password, admin.password):
+    # 2. Nếu tồn tại Admin, xử lý đăng nhập Admin.
+    if admin is not None:
+        if not verify_password(password, admin.password):
+            return error_response(
+                "INVALID_CREDENTIALS",
+                "Email hoặc mật khẩu không chính xác.",
+                401,
+            )
+
+        if admin.role not in ("ADMIN", "SUPER_ADMIN"):
+            return error_response(
+                "FORBIDDEN",
+                "Vai trò không được hỗ trợ.",
+                403,
+            )
+
+        access_token = create_jwt_token(
+            admin_id=admin.admin_id,
+            email=admin.email,
+            role=admin.role,
+            token_type="access",
+        )
+
+        refresh_token = create_jwt_token(
+            admin_id=admin.admin_id,
+            email=admin.email,
+            role=admin.role,
+            token_type="refresh",
+        )
+
+        return jsonify({
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": "Bearer",
+            "expires_in": ACCESS_TOKEN_EXPIRES,
+            "admin": {
+                "admin_id": admin.admin_id,
+                "uuid": admin.uuid,
+                "email": admin.email,
+                "full_name": admin.full_name,
+                "role": admin.role,
+                "is_first_login": admin.is_first_login,
+            },
+        }), 200
+
+    # 3. Nếu không có Admin, tìm tài khoản Student.
+    account = (
+        StudentAccount.query
+        .join(
+            Student,
+            Student.student_id == StudentAccount.student_id,
+        )
+        .filter(
+            StudentAccount.email == identifier,
+            StudentAccount.deleted_at.is_(None),
+            Student.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if account is None or not verify_password(
+        password, account.password
+    ):
         return error_response(
             "INVALID_CREDENTIALS",
             "Email hoặc mật khẩu không chính xác.",
             401,
         )
 
-    access_token = create_jwt_token(
-        admin_id=admin.admin_id,
-        email=admin.email,
-        role=admin.role,
-        token_type="access",
-    )
-    refresh_token = create_jwt_token(
-        admin_id=admin.admin_id,
-        email=admin.email,
-        role=admin.role,
+    # 4. Nâng cấp hash cũ của Student nếu cần.
+    if not account.password.startswith("pbkdf2_sha256$"):
+        account.password = hash_password(password)
+        db.session.commit()
+
+    # 5. Tạo JWT cho Student.
+    access_token = create_student_token(account)
+
+    refresh_token = create_student_token(
+        account,
         token_type="refresh",
     )
 
-    return (
-        jsonify(
-            {
-                "access_token": access_token,
-                "refresh_token": refresh_token,
-                "token_type": "Bearer",
-                "expires_in": ACCESS_TOKEN_EXPIRES,
-                "admin": {
-                    "admin_id": admin.admin_id,
-                    "uuid": admin.uuid,
-                    "email": admin.email,
-                    "full_name": admin.full_name,
-                    "role": admin.role,
-                    "is_first_login": admin.is_first_login,
-                },
-            }
-        ),
-        200,
-    )
+    return jsonify({
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "Bearer",
+        "expires_in": ACCESS_TOKEN_EXPIRES,
+        "student": account.to_dict(),
+    }), 200
 
 
 @api_bp.route("/auth/logout", methods=["POST"])
@@ -423,7 +509,12 @@ def auth_logout():
             expected_type="refresh",
         )
 
-        if access_payload["sub"] != refresh_payload["sub"]:
+        if (access_payload["sub"] != refresh_payload["sub"]
+            or (access_payload.get("principal_type") or "admin")
+            != (refresh_payload.get("principal_type") or "admin")
+            or access_payload.get("role")
+            != refresh_payload.get("role")
+        ):
             return error_response(
                 "TOKEN_MISMATCH",
                 "Access Token và Refresh Token không thuộc cùng tài khoản.",
@@ -488,12 +579,55 @@ def auth_refresh():
             503
         )
 
-    new_access_token = create_jwt_token(
-        admin_id=payload.get("sub", ""),
-        email=payload.get("email", ""),
-        role=payload.get("role", "ADMIN"),
-        token_type="access",
-    )
+    
+    if payload.get("principal_type") == "student":
+        account = db.session.get(
+            StudentAccount,
+            payload.get("sub"),
+        )
+
+        if not valid_student_session(payload, account):
+            return error_response(
+                "INVALID_TOKEN",
+                "Phiên đã hết hiệu lực. Vui lòng đăng nhập lại.",
+                401,
+            )
+
+        new_access_token = create_student_token(account)
+    else:
+        if (
+            payload.get("principal_type") not in (None, "admin")
+            or payload.get("role") not in ("ADMIN", "SUPER_ADMIN")
+        ):
+            return error_response(
+                "INVALID_TOKEN",
+                "Loại tài khoản không hợp lệ.",
+                401,
+            )
+
+        admin = Admin.query.filter_by(
+            admin_id=payload.get("sub"),
+            deleted_at=None,
+        ).first()
+
+        if (
+            admin is None
+            or admin.role not in ("ADMIN", "SUPER_ADMIN")
+            or admin.role != payload.get("role")
+        ):
+            return error_response(
+                "INVALID_TOKEN",
+                "Tài khoản không còn hoạt động hoặc quyền đã thay đổi.",
+                401,
+            )
+
+        new_access_token = create_jwt_token(
+            admin_id=admin.admin_id,
+            email=admin.email,
+            role=admin.role,
+            token_type="access",
+        )
+
 
     return (
         jsonify(
@@ -536,33 +670,125 @@ def auth_me():
             503
         )
 
-    admin_id = payload.get("sub")
-    admin = Admin.query.filter_by(admin_id=admin_id, deleted_at=None).first()
-    if not admin:
-        return error_response("ADMIN_NOT_FOUND", "Không tìm thấy tài khoản quản trị viên.", 404)
+    
+    principal_id = payload.get("sub")
 
-    return jsonify({"admin": admin.to_dict(include_password=False)}), 200
+    if payload.get("principal_type") == "student":
+        account = db.session.get(
+            StudentAccount,
+            principal_id,
+        )
+
+        if not valid_student_session(payload, account):
+            return error_response(
+                "INVALID_TOKEN",
+                "Phiên đã hết hiệu lực. Vui lòng đăng nhập lại.",
+                401,
+            )
+
+        return jsonify({
+            "student": account.to_dict()
+        }), 200
+
+    if (
+        payload.get("principal_type") not in (None, "admin")
+        or payload.get("role") not in ("ADMIN", "SUPER_ADMIN")
+    ):
+        return error_response(
+            "FORBIDDEN",
+            "Loại tài khoản không được hỗ trợ.",
+            403,
+        )
+
+    admin = Admin.query.filter_by(
+        admin_id=principal_id,
+        deleted_at=None,
+    ).first()
+
+    if not admin:
+        return error_response(
+            "ADMIN_NOT_FOUND",
+            "Không tìm thấy tài khoản quản trị viên.",
+            404,
+        )
+
+    if admin.role != payload.get("role"):
+        return error_response(
+            "INVALID_TOKEN",
+            "Quyền tài khoản đã thay đổi.",
+            401,
+        )
+
+    return jsonify({
+        "admin": admin.to_dict(include_password=False)
+    }), 200
+
+
 
 
 def _get_authenticated_admin():
     token = extract_bearer_token()
+
     if not token:
         return None, error_response(
             "MISSING_TOKEN",
-            "Thiếu token xác thực trong header Authorization (Bearer <token>).",
+            "Thiếu token xác thực.",
             401,
         )
+
     try:
-        payload = decode_jwt_token(token, expected_type="access")
+        payload = decode_jwt_token(
+            token,
+            expected_type="access",
+        )
+
     except ValueError as exc:
-        return None, error_response("INVALID_TOKEN", str(exc), 401)
+        return None, error_response(
+            "INVALID_TOKEN",
+            str(exc),
+            401,
+        )
+
+    except RedisError:
+        return None, error_response(
+            "AUTH_SERVICE_UNAVAILABLE",
+            "Dịch vụ xác thực tạm thời không khả dụng.",
+            503,
+        )
+
+    if (
+        payload.get("principal_type") not in (None, "admin")
+        or payload.get("role") not in ("ADMIN", "SUPER_ADMIN")
+    ):
+        return None, error_response(
+            "FORBIDDEN",
+            "Yêu cầu tài khoản quản trị viên.",
+            403,
+        )
 
     admin_id = payload.get("sub")
-    admin = Admin.query.filter_by(admin_id=admin_id, deleted_at=None).first()
+
+    admin = Admin.query.filter_by(
+        admin_id=admin_id,
+        deleted_at=None,
+    ).first()
+
     if not admin:
-        return None, error_response("ADMIN_NOT_FOUND", "Không tìm thấy tài khoản quản trị viên.", 404)
+        return None, error_response(
+            "ADMIN_NOT_FOUND",
+            "Không tìm thấy tài khoản quản trị viên.",
+            404,
+        )
+
+    if admin.role != payload.get("role"):
+        return None, error_response(
+            "INVALID_TOKEN",
+            "Quyền tài khoản đã thay đổi.",
+            401,
+        )
 
     return admin, None
+
 
 
 # ==========================================
@@ -818,6 +1044,24 @@ def create_student():
             504
         )
 
+    except FaceServiceAuthError:
+        db.session.rollback()
+        current_app.logger.error("Face Service tu choi API key.")
+        return error_response(
+            "FACE_SERVICE_AUTH_ERROR",
+            "Server không xác thực được với Face Service (kiểm tra API key).",
+            502
+        )
+
+    except (FaceServiceModelMismatchError, InvalidModelError):
+        db.session.rollback()
+        current_app.logger.error("Face Service tra sai/khong ho tro model.")
+        return error_response(
+            "FACE_SERVICE_MODEL_MISMATCH",
+            "Face Service trả về mô hình không khớp (cần model mbf 512).",
+            502
+        )
+
     except FaceServiceUnavailableError:
         db.session.rollback()
         return error_response(
@@ -974,11 +1218,11 @@ def update_student(student_id: str):
         InvalidImageFormatError,
         NoFaceDetectedError,
         MultipleFacesDetectedError
-    ):
+    ) as exc:
         db.session.rollback()
         return error_response(
             "INVALID_FACE_IMAGE",
-            "Ảnh không đáp ứng yêu cầu nhận diện khuôn mặt.",
+            str(exc) or "Ảnh không đáp ứng yêu cầu nhận diện khuôn mặt.",
             422
         )
 
@@ -988,6 +1232,24 @@ def update_student(student_id: str):
             "FACE_SERVICE_TIMEOUT",
             "Face Service xử lý quá thời gian.",
             504
+        )
+
+    except FaceServiceAuthError:
+        db.session.rollback()
+        current_app.logger.error("Face Service tu choi API key.")
+        return error_response(
+            "FACE_SERVICE_AUTH_ERROR",
+            "Server không xác thực được với Face Service (kiểm tra API key).",
+            502
+        )
+
+    except (FaceServiceModelMismatchError, InvalidModelError):
+        db.session.rollback()
+        current_app.logger.error("Face Service tra sai/khong ho tro model.")
+        return error_response(
+            "FACE_SERVICE_MODEL_MISMATCH",
+            "Face Service trả về mô hình không khớp (cần model mbf 512).",
+            502
         )
 
     except FaceServiceUnavailableError:
@@ -1011,6 +1273,7 @@ def update_student(student_id: str):
 
     except Exception:
         db.session.rollback()
+        current_app.logger.exception("Student update failed")
         return error_response(
             "INTERNAL_ERROR",
             "Không thể cập nhật sinh viên.",
@@ -1497,7 +1760,11 @@ def enroll_student_to_subject(subject_id: str):
     if not student_id:
         return error_response("VALIDATION_ERROR", "Trường student_id là bắt buộc.", 422)
 
-    enrollment_status = data.get("enrollment_status", "Enrolled")
+    raw_enrollment_status = data.get("enrollment_status", "Enrolled")
+    try:
+        enrollment_status = validate_enrollment_status(raw_enrollment_status)
+    except ValueError as exc:
+        return error_response("VALIDATION_ERROR", str(exc), 422)
 
     if enrollment_status == "ACTIVE":
         enrollment_status = "Enrolled"
@@ -1699,16 +1966,29 @@ def import_csv():
                             403,
                         )
 
-    conn = _get_redis_conn()
-    queue = Queue("default", connection=conn)
-    job = queue.enqueue(
-        process_csv_import,
-        csv_content,
-        import_type,
-        subject_id,
-        job_timeout=300,
-        result_ttl=86400,
-    )
+    current_admin = getattr(g, "current_admin", None) or admin
+    try:
+        conn = _get_redis_conn()
+        queue = Queue("default", connection=conn)
+        job = queue.enqueue(
+            process_csv_import,
+            csv_content,
+            import_type,
+            subject_id,
+            job_timeout=300,
+            result_ttl=86400,
+            meta={
+                "owner_admin_id": current_admin.admin_id if current_admin else None,
+                "subject_id": subject_id,
+                "job_type": "csv_import",
+            },
+        )
+    except Exception as exc:
+        return error_response(
+            "JOB_QUEUE_UNAVAILABLE",
+            f"Dịch vụ hàng đợi Redis tạm thời không khả dụng: {str(exc)}",
+            503,
+        )
 
     return (
         jsonify(
@@ -1725,9 +2005,16 @@ def import_csv():
 @api_bp.route("/jobs/<string:job_id>", methods=["GET"])
 @require_auth
 def get_job_status(job_id: str):
-    conn = _get_redis_conn()
+    current_admin = getattr(g, "current_admin", None)
+    if current_admin is None:
+        current_admin, err = _get_authenticated_admin()
+        if err:
+            return err
+
     try:
+        conn = _get_redis_conn()
         job = Job.fetch(job_id, connection=conn)
+        raw_status = job.get_status(refresh=True)
     except NoSuchJobError:
         return error_response(
             "JOB_NOT_FOUND",
@@ -1736,12 +2023,29 @@ def get_job_status(job_id: str):
         )
     except Exception as exc:
         return error_response(
-            "JOB_FETCH_ERROR",
-            f"Không thể truy vấn trạng thái job: {str(exc)}",
-            404,
+            "JOB_QUEUE_UNAVAILABLE",
+            f"Không thể kết nối dịch vụ hàng đợi để truy vấn trạng thái job: {str(exc)}",
+            503,
         )
 
-    raw_status = job.get_status(refresh=True)
+    if current_admin.role != "SUPER_ADMIN":
+        job_meta = getattr(job, "meta", None) or {}
+        owner_admin_id = job_meta.get("owner_admin_id")
+        job_subject_id = job_meta.get("subject_id")
+        authorized = False
+        if owner_admin_id and owner_admin_id == current_admin.admin_id:
+            authorized = True
+        elif job_subject_id:
+            subj = SubjectRepository.get_by_id(job_subject_id)
+            if subj and subj.instructor_id == current_admin.admin_id:
+                authorized = True
+        if not authorized:
+            return error_response(
+                "FORBIDDEN",
+                "Bạn không có quyền xem trạng thái tác vụ nền này.",
+                403,
+            )
+
     status_str = raw_status.value if hasattr(raw_status, "value") else str(raw_status)
 
     return (
@@ -2271,7 +2575,7 @@ def delete_subject_email_recipient(subject_id: str, email_id: int):
 @api_bp.route("/subjects/<string:subject_id>/send-report", methods=["POST"])
 @require_auth
 def send_subject_attendance_report(subject_id: str):
-    _, _, err = _check_subject_access_for_email(subject_id)
+    current_admin, _, err = _check_subject_access_for_email(subject_id)
     if err:
         return err
     selected_count = EmailRecipient.query.filter_by(
@@ -2343,16 +2647,28 @@ def send_subject_attendance_report(subject_id: str):
             422,
         )
 
-    conn = _get_redis_conn()
-    queue = Queue("default", connection=conn)
-    job = queue.enqueue(
-        send_attendance_report_task,
-        subject_id,
-        date_from,
-        date_to,
-        job_timeout=300,
-        result_ttl=86400,
-    )
+    try:
+        conn = _get_redis_conn()
+        queue = Queue("default", connection=conn)
+        job = queue.enqueue(
+            send_attendance_report_task,
+            subject_id,
+            date_from,
+            date_to,
+            job_timeout=300,
+            result_ttl=86400,
+            meta={
+                "owner_admin_id": current_admin.admin_id,
+                "subject_id": subject_id,
+                "job_type": "send_report",
+            },
+        )
+    except Exception as exc:
+        return error_response(
+            "JOB_QUEUE_UNAVAILABLE",
+            f"Dịch vụ hàng đợi Redis tạm thời không khả dụng: {str(exc)}",
+            503,
+        )
 
     return (
         jsonify(

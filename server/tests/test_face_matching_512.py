@@ -148,7 +148,12 @@ def mock_db_env(monkeypatch):
         students[student_id] = stu
         return stu
 
-    def enroll(student_id: str, subject_id: str, deleted_at=None, enrollment_status: str = "Enrolled"):
+    def enroll(
+        student_id: str,
+        subject_id: str,
+        deleted_at=None,
+        enrollment_status: str = "Enrolled",
+    ):
         enr = SimpleNamespace(
             student_id=student_id,
             subject_id=subject_id,
@@ -236,7 +241,11 @@ def mock_db_env(monkeypatch):
             sub_id = current_subject_holder["subject_id"]
             res = []
             for e in enrollments:
-                if e.subject_id == sub_id and e.deleted_at is None:
+                if (
+                    e.subject_id == sub_id
+                    and e.deleted_at is None
+                    and e.enrollment_status == "Enrolled"
+                ):
                     stu = students.get(e.student_id)
                     if stu is not None and stu.deleted_at is None:
                         res.append(stu)
