@@ -52,7 +52,7 @@ info:
     - Không giả định mọi API đều loại bỏ dữ liệu sinh trắc học. - Các ví dụ trong tài liệu là dữ liệu minh họa.
 
     Bản tích hợp 12/12/2026: Student accounts, Student self-service, Attendance Sessions, Collaboration (bao gồm 5 API
-    Remote Attendance Exceptions có route trong source). Context Policy đã có route; QR Attendance và Admin Lifecycle API chưa đưa vào.
+    Remote Attendance Exceptions có route trong source). Context Policy đã có route; QR Attendance đã triển khai 4 API trực tuyến; Admin Lifecycle API chưa đưa vào.
     Các API mới chỉ có prefix /api/v1. Bản đối chiếu từ OpenAPI gần nhất đã gửi, source nhóm 2 và các đoạn code tích
     hợp; cần đối chiếu lại source nhóm 1 hiện hành trước khi phát hành.'
 servers:
@@ -84,6 +84,8 @@ tags:
 - name: Student self-service
 - name: Attendance sessions
 - name: Collaboration
+- name: QR Attendance
+  description: Điểm danh QR trực tuyến kết hợp Context Policy và xác thực khuôn mặt.
 components:
   securitySchemes:
     BearerAuth:
@@ -7348,5 +7350,403 @@ paths:
                       maximum: -20
                   description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
                     hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
+
+  /attendance/qr/capabilities:
+    get:
+      tags:
+      - QR Attendance
+      summary: Kiểm tra khả năng hỗ trợ điểm danh QR
+      description: API công khai, trả về cấu hình hỗ trợ QR của Server.
+      x-status: implemented
+      security: []
+      servers:
+      - url: /api/v1
+      responses:
+        '200':
+          description: Cấu hình QR Attendance
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - qr_supported
+                - online_required
+                - context_contract
+                - context_modes
+                - prepare_required
+                properties:
+                  qr_supported:
+                    type: boolean
+                    example: true
+                  online_required:
+                    type: boolean
+                    example: true
+                  context_contract:
+                    type: string
+                    example: IRIAEGIS_CONTEXT_V1
+                  context_modes:
+                    type: array
+                    items:
+                      type: string
+                      enum: ['OFF', GPS, WIFI, BOTH, ANY]
+                  prepare_required:
+                    type: boolean
+                    example: true
+
+  /subjects/{subject_id}/sessions/{session_id}/qr/tickets:
+    post:
+      tags:
+      - QR Attendance
+      summary: Tạo QR Ticket cho buổi học
+      description: |
+        Yêu cầu ADMIN phụ trách môn học hoặc SUPER_ADMIN.
+        Session phải OPEN và nằm trong khung giờ điểm danh.
+        QR Ticket được ký bằng HMAC-SHA256 và có hiệu lực 30 giây.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      servers:
+      - url: /api/v1
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '201':
+          description: Tạo QR Ticket thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket:
+                    type: string
+                  ticket_id:
+                    type: string
+                    format: uuid
+                  subject_id:
+                    type: string
+                  session_id:
+                    type: string
+                    format: uuid
+                  expires_at_ms:
+                    type: integer
+                    format: int64
+                  ttl_seconds:
+                    type: integer
+                    example: 30
+        '401':
+          description: Token không hợp lệ hoặc bị thiếu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền tạo QR Ticket
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy môn học hoặc Session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            SESSION_NOT_OPEN, CHECKIN_WINDOW_CLOSED
+            hoặc CONTEXT_POLICY_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /student/me/qr-check-ins/prepare:
+    post:
+      tags:
+      - QR Attendance
+      summary: Chuẩn bị điểm danh QR
+      description: |
+        Yêu cầu JWT của STUDENT.
+        Kiểm tra QR Ticket, Session, Enrollment, Roster và Context Policy.
+        Tạo Exchange có hiệu lực 120 giây.
+        Chưa ghi nhận kết quả điểm danh tại bước này.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      servers:
+      - url: /api/v1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - ticket
+              - client_event_id
+              properties:
+                ticket:
+                  type: string
+                  maxLength: 4096
+                client_event_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Trả lại Exchange hợp lệ đã được tạo trước đó
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exchange_id:
+                    type: string
+                    format: uuid
+                  client_event_id:
+                    type: string
+                    format: uuid
+                  subject_id:
+                    type: string
+                  session_id:
+                    type: string
+                    format: uuid
+                  expires_at_ms:
+                    type: integer
+                    format: int64
+        '201':
+          description: Tạo Exchange thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exchange_id:
+                    type: string
+                    format: uuid
+                  client_event_id:
+                    type: string
+                    format: uuid
+                  subject_id:
+                    type: string
+                  session_id:
+                    type: string
+                    format: uuid
+                  expires_at_ms:
+                    type: integer
+                    format: int64
+        '401':
+          description: Token không hợp lệ hoặc bị thiếu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Sai vai trò, NOT_ENROLLED hoặc NOT_IN_ROSTER
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy dữ liệu liên quan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            QR_TICKET_STALE, SESSION_CONFLICT,
+            CHECKIN_WINDOW_CLOSED, POLICY_CONFLICT,
+            ATTENDANCE_ALREADY_RECORDED,
+            CLIENT_EVENT_CONFLICT hoặc QR_EXCHANGE_EXPIRED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: VALIDATION_ERROR hoặc INVALID_QR_TICKET
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /student/me/qr-check-ins:
+    post:
+      tags:
+      - QR Attendance
+      summary: Xác thực và hoàn tất điểm danh QR
+      description: |
+        Yêu cầu JWT của STUDENT.
+        Kiểm tra Exchange, Client Event ID và Context Policy.
+        Xác thực khuôn mặt 1:1 thông qua Face Service.
+        Ghi StudentQrCommit, SessionResult và AuditEvent.
+        Request lặp lại với cùng nội dung có thể nhận HTTP 200.
+        Thay đổi nội dung của request đã commit sẽ nhận HTTP 409.
+        Context là dữ liệu do client cung cấp, không phải bằng chứng
+        đáng tin cậy tuyệt đối về vị trí vật lý.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      servers:
+      - url: /api/v1
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - exchange_id
+              - client_event_id
+              - context
+              - photo
+              properties:
+                exchange_id:
+                  type: string
+                  format: uuid
+                client_event_id:
+                  type: string
+                  format: uuid
+                context:
+                  type: string
+                  description: |
+                    Chuỗi JSON chứa dữ liệu Context.
+                    Các trường được hỗ trợ gồm lat, lon, accuracy,
+                    age_ms, mock, bssid, rssi và wifi_age_ms.
+                    Sử dụng {} nếu Context Policy là OFF.
+                  example: '{"lat":10.762622,"lon":106.660172,"accuracy":10,"age_ms":1000,"mock":false,"bssid":"aa:bb:cc:dd:ee:01","rssi":-50,"wifi_age_ms":1000}'
+                photo:
+                  type: string
+                  format: binary
+                  description: Ảnh khuôn mặt, tối đa 5 MB.
+      responses:
+        '200':
+          description: Trả lại kết quả của request đã commit
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exchange_id:
+                    type: string
+                    format: uuid
+                  client_event_id:
+                    type: string
+                    format: uuid
+                  session_id:
+                    type: string
+                    format: uuid
+                  student_id:
+                    type: string
+                  status:
+                    type: string
+                    enum: [ON_TIME, LATE]
+                  method:
+                    type: string
+                    enum: [FACE]
+                  committed:
+                    type: boolean
+                    example: true
+        '201':
+          description: Điểm danh thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exchange_id:
+                    type: string
+                    format: uuid
+                  client_event_id:
+                    type: string
+                    format: uuid
+                  session_id:
+                    type: string
+                    format: uuid
+                  student_id:
+                    type: string
+                  status:
+                    type: string
+                    enum: [ON_TIME, LATE]
+                  method:
+                    type: string
+                    enum: [FACE]
+                  committed:
+                    type: boolean
+                    example: true
+        '401':
+          description: Token không hợp lệ hoặc bị thiếu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Sai vai trò, NOT_ENROLLED hoặc NOT_IN_ROSTER
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: QR_EXCHANGE_NOT_FOUND hoặc dữ liệu liên quan không tồn tại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            CLIENT_EVENT_CONFLICT, QR_EXCHANGE_EXPIRED,
+            SESSION_CONFLICT, CHECKIN_WINDOW_CLOSED,
+            ATTENDANCE_ALREADY_RECORDED, POLICY_CONFLICT
+            hoặc RESULT_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: IMAGE_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: |
+            VALIDATION_ERROR, INVALID_IMAGE, INVALID_CONTEXT,
+            LOCATION_MISSING, LOCATION_STALE,
+            LOCATION_INACCURATE, OUTSIDE_RADIUS, MOCK_LOCATION,
+            WIFI_MISSING, WIFI_STALE, WIFI_MISMATCH, WIFI_WEAK
+            hoặc FACE_VERIFICATION_FAILED và các lỗi xác thực khuôn mặt khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: FACE_SERVICE_ERROR hoặc dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 security:
 - BearerAuth: []

@@ -380,7 +380,8 @@ def create_app():
             "service": "attendance-server"
         }, 200        
         
-         
+    from app.qr_routes import qr_bp
+    app.register_blueprint(qr_bp, url_prefix="/api/v1")     
 
     return app
 
