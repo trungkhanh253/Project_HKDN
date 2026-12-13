@@ -1,0 +1,428 @@
+{
+  "info": {
+    "name": "Project_HKDN - Cum 4 (Minh Tuyen - Diem danh & Thong ke, STT 23-28)",
+    "description": "Bo Postman Collection kiem thu 6 API (STT 23-28).\n\nHuong dan nhanh:\n1. Import file nay vao Postman.\n2. Bam chuot phai vao Collection -> Run collection (hoac chay thu muc '00. Setup' truoc).\n3. Tat ca request tu dong tao du lieu mau, luu token/ID va tu cham PASS/FAIL!",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:5000" },
+    { "key": "api_prefix", "value": "/api/v1" },
+    { "key": "super_email", "value": "admin@hkdn.edu.vn" },
+    { "key": "super_password", "value": "admin123" },
+    { "key": "super_token", "value": "" },
+    { "key": "student_id", "value": "" },
+    { "key": "subject_id", "value": "" },
+    { "key": "uuid_1", "value": "" },
+    { "key": "checkin_id_1", "value": "" },
+    { "key": "checkin_id_2", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "00. Setup (Dang nhap & Tao du lieu mau)",
+      "item": [
+        {
+          "name": "00.1 Login Super Admin",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const rnd = Math.floor(100000 + Math.random() * 900000);",
+                  "pm.collectionVariables.set('student_id', 'SV_PM_' + rnd);",
+                  "pm.collectionVariables.set('subject_id', 'MH_PM_' + rnd);",
+                  "pm.collectionVariables.set('uuid_1', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 Login Super Admin', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.collectionVariables.set('super_token', pm.response.json().access_token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{super_email}}\",\n  \"password\": \"{{super_password}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/auth/login"
+          }
+        },
+        {
+          "name": "00.2 Tao Sinh vien mau",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tao sinh vien thanh cong (200/201)', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"full_name\": \"Nguyen Van Test\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/students"
+          }
+        },
+        {
+          "name": "00.3 Tao Mon hoc mau (co lich hoc)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tao mon hoc thanh cong (200/201)', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject_id\": \"{{subject_id}}\",\n  \"subject_name\": \"Mon Test Postman\",\n  \"semester_start_date\": \"2026-12-01\",\n  \"semester_end_date\": \"2026-12-31\",\n  \"time_slot\": \"Thứ 5 - 07:00 đến 09:15\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects"
+          }
+        },
+        {
+          "name": "00.4 Ghi danh Sinh vien vao Mon hoc",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Ghi danh thanh cong (200/201)', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_id}}/students"
+          }
+        }
+      ]
+    },
+    {
+      "name": "23. GET /health - Kiem tra server song/chet",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 & status healthy', function () {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(pm.response.json().status).to.eql('healthy');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}{{api_prefix}}/health"
+      }
+    },
+    {
+      "name": "24. POST /attendance",
+      "item": [
+        {
+          "name": "24.1 Diem danh hop le (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.created).to.eql(true);",
+                  "    pm.collectionVariables.set('checkin_id_1', data.checkin.checkin_id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"subject_id\": \"{{subject_id}}\",\n  \"checkin_date\": \"2026-12-03\",\n  \"checkin_time\": \"08:00:00\",\n  \"uuid\": \"{{uuid_1}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance"
+          }
+        },
+        {
+          "name": "24.2 Diem danh trung UUID (200 already_exists)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 already_exists', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().created).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"subject_id\": \"{{subject_id}}\",\n  \"checkin_date\": \"2026-12-03\",\n  \"checkin_time\": \"08:00:00\",\n  \"uuid\": \"{{uuid_1}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance"
+          }
+        },
+        {
+          "name": "24.3 Diem danh SV khong ton tai (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404 Student Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"SV_KHONG_TON_TAI_999\",\n  \"subject_id\": \"{{subject_id}}\",\n  \"checkin_date\": \"2026-12-03\",\n  \"checkin_time\": \"08:00:00\",\n  \"uuid\": \"{{$guid}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance"
+          }
+        },
+        {
+          "name": "24.4 Diem danh buoi thu 2 (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201 Created buoi 2', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.collectionVariables.set('checkin_id_2', pm.response.json().checkin.checkin_id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"subject_id\": \"{{subject_id}}\",\n  \"checkin_date\": \"2026-12-10\",\n  \"checkin_time\": \"08:00:00\",\n  \"uuid\": \"{{$guid}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance"
+          }
+        }
+      ]
+    },
+    {
+      "name": "25. GET /attendance - Lay danh sach diem danh",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 & co du lieu', function () {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(pm.response.json().total).to.be.at.least(1);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+        },
+        "method": "GET",
+        "url": "{{base_url}}{{api_prefix}}/attendance?subject_id={{subject_id}}&limit=20&offset=0"
+      }
+    },
+    {
+      "name": "26. GET /checkins - Lich su diem danh (Web)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 & co du lieu', function () {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(pm.response.json().total).to.be.at.least(1);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+        },
+        "method": "GET",
+        "url": "{{base_url}}{{api_prefix}}/checkins?subject_id={{subject_id}}&limit=20&offset=0"
+      }
+    },
+    {
+      "name": "27. DELETE /checkins/{checkin_id}",
+      "item": [
+        {
+          "name": "27.1 Xoa mem luot diem danh (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "url": "{{base_url}}{{api_prefix}}/checkins/{{checkin_id_2}}"
+          }
+        },
+        {
+          "name": "27.2 Xoa lai ID da xoa (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "url": "{{base_url}}{{api_prefix}}/checkins/{{checkin_id_2}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "28. GET /subjects/{subject_id}/attendance-summary - Thong ke",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 & present_count == 1 sau khi xoa mem', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.total_sessions).to.eql(2);",
+              "    pm.expect(data.items[0].present_count).to.eql(1);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{super_token}}", "type": "string" }]
+        },
+        "method": "GET",
+        "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_id}}/attendance-summary?date_from=2026-12-01&date_to=2026-12-31"
+      }
+    }
+  ]
+}
