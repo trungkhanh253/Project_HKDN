@@ -14,7 +14,7 @@ import base64
 import cv2 as _cv2
 
 from .config import Settings
-from .db import FaceStore
+from .db import FaceStore, normalize_model_name
 from .engine import FaceEngine, FaceResult, MultipleFacesError, NoFaceError
 from .engine.align import AlignmentError
 from .engine.image import decode_image
@@ -125,6 +125,14 @@ def _result_text(matched: bool) -> str:
     return "Match" if matched else "0 Match"
 
 
+def _threshold_for_model(c: Settings, model_key: str, override: Optional[float]) -> float:
+    if override is not None:
+        return override
+    if model_key == "mbf":
+        return float(getattr(c, "mbf_match_threshold", c.match_threshold))
+    return float(c.match_threshold)
+
+
 def _info(r: FaceResult) -> FaceInfo:
     return FaceInfo(bbox=r.bbox, landmarks=r.landmarks, det_score=r.det_score, face_count=r.face_count,
                     rotation_applied=r.rotation_applied, roll_degrees=r.roll_degrees)
@@ -172,15 +180,22 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
 
-    def run_extract(eng, img: np.ndarray, detector: Optional[str] = None, extract_192: bool = False) -> FaceResult:
+    def run_extract(eng, img: np.ndarray, detector: Optional[str] = None, extract_192: bool = False,
+                    model: Optional[str] = None) -> FaceResult:
+        model_key = (model or "r50").strip().lower()
+        if model_key not in ("r50", "mbf"):
+            raise HTTPException(422, f"Model 512D không được hỗ trợ: '{model}'. Chỉ hỗ trợ 'r50' hoặc 'mbf'.")
         try:
             try:
-                res = eng.extract(img, detector_backend=detector, extract_192=extract_192)
+                res = eng.extract(img, detector_backend=detector, extract_192=extract_192, model_name=model_key)
             except TypeError:
-                res = eng.extract(img)
-        except (NoFaceError, AlignmentError) as e:
-            raise HTTPException(422, str(e))
-        except MultipleFacesError as e:
+                if model_key != "r50":
+                    raise HTTPException(422, f"Engine hiện tại chưa hỗ trợ lựa chọn model '{model_key}'.")
+                try:
+                    res = eng.extract(img, detector_backend=detector, extract_192=extract_192)
+                except TypeError:
+                    res = eng.extract(img)
+        except (NoFaceError, AlignmentError, MultipleFacesError, ValueError, FileNotFoundError) as e:
             raise HTTPException(422, str(e))
 
         if getattr(res, "face_count", 1) > 1:
@@ -200,36 +215,50 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
         file: UploadFile = File(...),
         detector: Optional[str] = Query(None, description="retinaface hoặc scrfd"),
         include_192: bool = Query(True, description="Có xuất kèm vector 192 chiều không"),
+        model: Optional[str] = Query(None, description="r50 (mặc định) hoặc mbf"),
         eng=Depends(get_engine),
         c: Settings = Depends(get_cfg),
     ):
-        """ -> xuất vector 512 (ArcFace) và 192 (MobileFaceNet) cho RetinaFace / SCRFD."""
-        r = run_extract(eng, await read_image(file, c), detector=detector, extract_192=include_192)
+        """ -> xuất vector 512 (ArcFace R50 hoặc MBF) và 192 (MobileFaceNet) cho RetinaFace / SCRFD."""
+        r = run_extract(eng, await read_image(file, c), detector=detector, extract_192=include_192, model=model)
         v192 = r.embedding_192.tolist() if getattr(r, "embedding_192", None) is not None else None
         return EmbeddingResponse(
             dim=EMBEDDING_DIM,
-            embedding=r.embedding.tolist(),   
+            embedding=r.embedding.tolist(),
             face=_info(r),
             dim_192=192 if v192 is not None else None,
             embedding_192=v192,
             detector=getattr(r, "detector_name", c.detector_backend),
+            model=getattr(r, "model_name", (model or "r50").strip().lower()),
         )
 
     @app.post("/v1/faces", response_model=EnrollResponse, dependencies=[Depends(check_key)])
     async def enroll(file: UploadFile = File(...), label: Optional[str] = Form(None),
-                     return_embedding: bool = Form(False), eng=Depends(get_engine),
+                     return_embedding: bool = Form(False),
+                     model: Optional[str] = Form(None, description="r50 (mặc định) hoặc mbf"),
+                     eng=Depends(get_engine),
                      db: FaceStore = Depends(get_store), c: Settings = Depends(get_cfg)):
-        """Bước 1: nhận ảnh người thứ nhất, sinh vector 512-d và lưu vào DB."""
-        r = run_extract(eng, await read_image(file, c))
-        rec = db.add(r.embedding, label, r.det_score)
+        """Bước 1: nhận ảnh người thứ nhất, sinh vector 512-d và lưu vào DB theo model."""
+        r = run_extract(eng, await read_image(file, c), model=model)
+        model_key = getattr(r, "model_name", normalize_model_name(model))
+        try:
+            rec = db.add(r.embedding, label, r.det_score, model=model_key)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
         return EnrollResponse(id=rec.id, label=label, dim=EMBEDDING_DIM,
-                              embedding=r.embedding.tolist() if return_embedding else None, face=_info(r))
+                              embedding=r.embedding.tolist() if return_embedding else None,
+                              face=_info(r), model=rec.model)
 
     @app.get("/v1/faces", response_model=List[FaceSummary], dependencies=[Depends(check_key)])
     def list_faces(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                   model: Optional[str] = Query(None, description="Lọc theo model: r50 hoặc mbf"),
                    db: FaceStore = Depends(get_store)):
-        return [FaceSummary(id=x.id, label=x.label, det_score=x.det_score, created_at=x.created_at)
-                for x in db.list(limit, offset)]
+        try:
+            model_key = normalize_model_name(model) if model is not None else None
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return [FaceSummary(id=x.id, label=x.label, det_score=x.det_score, created_at=x.created_at, model=x.model)
+                for x in db.list(limit, offset, model=model_key)]
 
     @app.delete("/v1/faces/{face_id}", dependencies=[Depends(check_key)])
     def delete_face(face_id: str, db: FaceStore = Depends(get_store)):
@@ -239,48 +268,80 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
 
     @app.post("/v1/faces/{face_id}/match", response_model=MatchResponse, dependencies=[Depends(check_key)])
     async def match_with_stored(face_id: str, file: UploadFile = File(...),
-                                threshold: Optional[float] = Form(0.40, description="Ngưỡng (mặc định 0.40)"),
+                                threshold: Optional[float] = Form(None, description="Ngưỡng (mặc định theo model)"),
+                                model: Optional[str] = Form(None, description="r50 (mặc định) hoặc mbf"),
                                 eng=Depends(get_engine), db: FaceStore = Depends(get_store),
                                 c: Settings = Depends(get_cfg)):
-        """Bước 2: ảnh người thứ hai -> vector 512-d -> so khớp với vector đã lưu (face_id)."""
+        """Bước 2: ảnh người thứ hai -> vector 512-d -> so khớp cùng model với vector đã lưu (face_id)."""
+        try:
+            query_model = normalize_model_name(model)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
         ref = db.get(face_id)
         if ref is None:
             raise HTTPException(404, "Không tìm thấy face_id (có thể đã hết hạn)")
-        r = run_extract(eng, await read_image(file, c))
-        thr = c.match_threshold if threshold is None else threshold
+        if ref.model != query_model:
+            raise HTTPException(
+                422,
+                f"Model không khớp: bản ghi '{face_id}' thuộc model '{ref.model}', "
+                f"nhưng truy vấn đang dùng model '{query_model}'. Không được so khớp chéo model.",
+            )
+        r = run_extract(eng, await read_image(file, c), model=query_model)
+        actual_model = getattr(r, "model_name", query_model)
+        if actual_model != ref.model:
+            raise HTTPException(
+                422,
+                f"Model không khớp: bản ghi '{face_id}' thuộc model '{ref.model}', nhận '{actual_model}'.",
+            )
+        thr = _threshold_for_model(c, ref.model, threshold)
         sim = cosine_similarity(ref.embedding, r.embedding)
         ok = is_match(sim, thr)
         return MatchResponse(result=_result_text(ok), match=int(ok), similarity=sim, distance=1 - sim,
-                             threshold=thr, reference_id=face_id, face_b=_info(r))
+                             threshold=thr, reference_id=face_id, face_b=_info(r), model=ref.model)
 
     @app.post("/v1/compare", response_model=MatchResponse, dependencies=[Depends(check_key)])
     async def compare(file_a: UploadFile = File(...), file_b: UploadFile = File(...),
-                      threshold: Optional[float] = Form(0.40, description="Ngưỡng so khớp (mặc định 0.40)"),
+                      threshold: Optional[float] = Form(None, description="Ngưỡng so khớp (mặc định theo model)"),
+                      model: Optional[str] = Form(None, description="r50 (mặc định) hoặc mbf"),
                       eng=Depends(get_engine), c: Settings = Depends(get_cfg)):
-        """So khớp trực tiếp 2 ảnh, không lưu DB."""
-        ra = run_extract(eng, await read_image(file_a, c))
-        rb = run_extract(eng, await read_image(file_b, c))
-        thr = c.match_threshold if threshold is None else threshold
+        """So khớp trực tiếp 2 ảnh cùng model, không lưu DB."""
+        try:
+            model_key = normalize_model_name(model)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        ra = run_extract(eng, await read_image(file_a, c), model=model_key)
+        rb = run_extract(eng, await read_image(file_b, c), model=model_key)
+        ma = getattr(ra, "model_name", model_key)
+        mb = getattr(rb, "model_name", model_key)
+        if ma != mb:
+            raise HTTPException(422, f"Model không khớp giữa 2 ảnh: '{ma}' vs '{mb}'.")
+        thr = _threshold_for_model(c, ma, threshold)
         sim = cosine_similarity(ra.embedding, rb.embedding)
         ok = is_match(sim, thr)
         return MatchResponse(result=_result_text(ok), match=int(ok), similarity=sim, distance=1 - sim,
-                             threshold=thr, face_a=_info(ra), face_b=_info(rb))
+                             threshold=thr, face_a=_info(ra), face_b=_info(rb), model=ma)
 
     @app.post("/v1/identify", response_model=IdentifyResponse, dependencies=[Depends(check_key)])
     async def identify(file: UploadFile = File(...), top_k: int = Form(5),
-                       threshold: Optional[float] = Form(0.40, description="Ngưỡng so khớp (mặc định 0.40)"),
+                       threshold: Optional[float] = Form(None, description="Ngưỡng so khớp (mặc định theo model)"),
+                       model: Optional[str] = Form(None, description="r50 (mặc định) hoặc mbf"),
                        eng=Depends(get_engine), db: FaceStore = Depends(get_store), c: Settings = Depends(get_cfg)):
-        """1:N – tìm các vector giống nhất trong DB (1 phép nhân ma trận NumPy)."""
-        r = run_extract(eng, await read_image(file, c))
-        thr = c.match_threshold if threshold is None else threshold
-        meta, mat = db.gallery()
+        """1:N – tìm các vector giống nhất trong DB cùng model (1 phép nhân ma trận NumPy)."""
+        try:
+            model_key = normalize_model_name(model)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        r = run_extract(eng, await read_image(file, c), model=model_key)
+        actual_model = getattr(r, "model_name", model_key)
+        thr = _threshold_for_model(c, actual_model, threshold)
+        meta, mat = db.gallery(model=actual_model)
         sims = batch_cosine_similarity(r.embedding, mat)
         order = np.argsort(-sims)[:max(1, min(top_k, 50))]
         cands = [IdentifyCandidate(id=meta[i][0], label=meta[i][1], similarity=float(sims[i]),
                                    match=int(is_match(float(sims[i]), thr))) for i in order]
         ok = bool(cands and cands[0].match)
         return IdentifyResponse(result=_result_text(ok), match=int(ok), threshold=thr, candidates=cands,
-                                face=_info(r))
+                                face=_info(r), model=actual_model)
 
     @app.exception_handler(Exception)
     async def unhandled(_, exc: Exception):

@@ -9,7 +9,9 @@ from app.models import Admin, Subject, Student, Enrollment, CheckinHistory, Emai
 from app.repositories.base_repository import BaseRepository
 from app.auth import hash_password_sha256
 from app.validators import validate_student_fields
-
+from app.services.checkin_password_service import (
+    normalize_checkin_password,
+)
 
 def process_csv_import(csv_content: str, import_type: str = None, default_subject_id: str = None) -> dict:
     """
@@ -30,7 +32,11 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
 
         try:
             # Đọc file CSV bằng pandas, ép kiểu chuỗi toàn bộ để bảo toàn số 0 ở đầu
-            df = pd.read_csv(io.StringIO(csv_content.strip()), dtype=str).fillna('')
+            df = pd.read_csv(
+                io.StringIO(csv_content),
+                dtype=str,
+                keep_default_na=False,
+            )
         except Exception as e:
             raise ValueError(f"Lỗi đọc file CSV: {str(e)}")
 
@@ -77,7 +83,15 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
 
         for idx, raw_row in df.iterrows():
             line_num = idx + 2  # idx bắt đầu từ 0, dòng 1 là header -> dòng dữ liệu bắt đầu từ 2
-            row = {str(k).strip().lower(): str(v).strip() if v is not None else "" for k, v in raw_row.items() if k is not None}
+            row = {
+                str(k).strip().lower(): (
+                    str(v)
+                    if str(k).strip().lower() == "checkin_password"
+                    else str(v).strip()
+                ) if v is not None else ""
+                for k, v in raw_row.items()
+                if k is not None
+            }
             
             if not any(row.values()):
                 continue
@@ -108,7 +122,12 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
                         errors.append(f"Dòng {line_num}: Trùng mã sinh viên '{student_id}' ngay trong file CSV.")
                         continue
                     seen_keys.add(student_id)
+                    checkin_password = None
 
+                    if row.get("checkin_password", "") != "":
+                        checkin_password = normalize_checkin_password(
+                            row["checkin_password"]
+                        )
                     student = Student.query.filter_by(student_id=student_id).first()
                     is_new = student is None
                     if is_new:
@@ -123,8 +142,8 @@ def process_csv_import(csv_content: str, import_type: str = None, default_subjec
                         student.email = row["email"]
                     if row.get("phone"):
                         student.phone = row["phone"]
-                    if row.get("checkin_password"):
-                        student.checkin_password = row["checkin_password"]
+                    if checkin_password is not None:
+                        student.checkin_password = checkin_password
                     if "photo_path" in row:
                         photo = row["photo_path"]
                         student.photo_path = None if (not photo or photo.upper() == "NULL") else photo
@@ -316,6 +335,7 @@ def send_attendance_report_task(
 
         sent_count = 0
         smtp_status = "skipped_no_recipients"
+        attachment_filename = None
 
         if recipient_emails:
             host = os.getenv("SMTP_HOST", "smtp-relay.brevo.com")
@@ -323,6 +343,48 @@ def send_attendance_report_task(
             username = os.getenv("SMTP_USERNAME")
             password = os.getenv("SMTP_PASSWORD")
             sender = os.getenv("MAIL_FROM")
+
+            student_ids = sorted(
+                {
+                    getattr(item, "student_id", None)
+                    for item in checkins
+                    if getattr(item, "student_id", None)
+                }
+            )
+            student_names = {}
+            if student_ids:
+                students = Student.query.filter(Student.student_id.in_(student_ids)).all()
+                student_names = {
+                    s.student_id: (s.full_name or "")
+                    for s in students
+                }
+
+            csv_buffer = io.StringIO()
+            writer = csv.writer(csv_buffer)
+            writer.writerow(
+                [
+                    "checkin_id",
+                    "student_id",
+                    "student_name",
+                    "subject_id",
+                    "checkin_date",
+                    "checkin_time",
+                ]
+            )
+            for item in checkins:
+                sid = getattr(item, "student_id", "") or ""
+                writer.writerow(
+                    [
+                        getattr(item, "checkin_id", ""),
+                        sid,
+                        student_names.get(sid, ""),
+                        getattr(item, "subject_id", subject.subject_id) or subject.subject_id,
+                        getattr(item, "checkin_date", "") or "",
+                        getattr(item, "checkin_time", "") or "",
+                    ]
+                )
+            csv_bytes = ("\ufeff" + csv_buffer.getvalue()).encode("utf-8")
+            attachment_filename = f"attendance_report_{subject.subject_id}.csv"
 
             if all([username, password, sender]):
                 period_str = (
@@ -338,6 +400,13 @@ def send_attendance_report_task(
                     f"Báo cáo điểm danh môn: {subject.subject_name} ({subject.subject_id}){period_str}\n"
                     f"- Tổng số sinh viên ghi danh: {total_enrollments}\n"
                     f"- Tổng số lượt điểm danh ghi nhận: {len(checkins)}\n"
+                    f"- Chi tiết điểm danh được đính kèm trong tệp {attachment_filename}.\n"
+                )
+                msg.add_attachment(
+                    csv_bytes,
+                    maintype="text",
+                    subtype="csv",
+                    filename=attachment_filename,
                 )
                 try:
                     with smtplib.SMTP(host, port, timeout=15) as smtp:
@@ -347,7 +416,7 @@ def send_attendance_report_task(
                     sent_count = len(recipient_emails)
                     smtp_status = "sent"
                 except Exception as exc:
-                    smtp_status = f"smtp_error: {str(exc)}"
+                    raise RuntimeError(f"smtp_error: {str(exc)}") from exc
             else:
                 smtp_status = "simulated_no_smtp_config"
                 sent_count = len(recipient_emails)
@@ -362,5 +431,6 @@ def send_attendance_report_task(
             "sent_count": sent_count,
             "total_enrollments": total_enrollments,
             "total_checkins": len(checkins),
+            "attachment_filename": attachment_filename,
             "smtp_status": smtp_status,
         }

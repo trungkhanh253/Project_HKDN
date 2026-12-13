@@ -1,0 +1,965 @@
+{
+  "info": {
+    "name": "Project_HKDN - Cum 5 (Pham Trong Linh - Email Recipients, Send Report & Jobs, STT 29-34)",
+    "description": "Bo Postman Collection kiem thu 6 API Cum 5 (STT 29-34): GET/POST/PUT/DELETE /subjects/{subject_id}/email-recipients, POST /subjects/{subject_id}/send-report, GET /jobs/{job_id}.\n\nHuong dan nhanh:\n1. Import file nay vao Postman.\n2. Dam bao Docker dang chay du 5 container (dac biet hkdn_api, hkdn_postgres, hkdn_redis, hkdn_worker).\n3. Bam Run toan bo Collection (hoac chay thu muc '00. Setup' truoc va tich 'Keep variable values'). Tat ca request deu tu dong luu token, subject_id, email_id, job_id va tu cham PASS/FAIL!",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:5000" },
+    { "key": "api_prefix", "value": "/api/v1" },
+    { "key": "super_email", "value": "admin@hkdn.edu.vn" },
+    { "key": "super_password", "value": "admin123" },
+    { "key": "gv_email", "value": "lecturer@hkdn.edu.vn" },
+    { "key": "gv_password", "value": "lecturer123" },
+    { "key": "super_token", "value": "" },
+    { "key": "gv_token", "value": "" },
+    { "key": "subject_gv", "value": "" },
+    { "key": "subject_empty", "value": "" },
+    { "key": "subject_other", "value": "" },
+    { "key": "student_id", "value": "" },
+    { "key": "email_addr_1", "value": "" },
+    { "key": "email_addr_2", "value": "" },
+    { "key": "email_id_1", "value": "" },
+    { "key": "email_id_2", "value": "" },
+    { "key": "job_id_gv", "value": "" },
+    { "key": "job_id_empty", "value": "" },
+    { "key": "job_id_super", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "00. Setup (Dang nhap & Khoi tao mon hoc + diem danh mau)",
+      "item": [
+        {
+          "name": "00.1 Login Super Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 Login Super Admin', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.collectionVariables.set('super_token', pm.response.json().access_token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{super_email}}\",\n  \"password\": \"{{super_password}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/auth/login"
+          }
+        },
+        {
+          "name": "00.2 Login Giang vien (ADMIN)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const rnd = Math.floor(100000 + Math.random() * 900000);",
+                  "pm.collectionVariables.set('subject_gv', 'MH_PM_CL5_GV_' + rnd);",
+                  "pm.collectionVariables.set('subject_empty', 'MH_PM_CL5_EM_' + rnd);",
+                  "pm.collectionVariables.set('subject_other', 'MH_PM_CL5_OT_' + rnd);",
+                  "pm.collectionVariables.set('student_id', 'SV_PM_CL5_' + rnd);",
+                  "pm.collectionVariables.set('email_addr_1', 'linh1-' + rnd + '@example.com');",
+                  "pm.collectionVariables.set('email_addr_2', 'linh2-' + rnd + '@example.com');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 Login Lecturer', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.collectionVariables.set('gv_token', pm.response.json().access_token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{gv_email}}\",\n  \"password\": \"{{gv_password}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/auth/login"
+          }
+        },
+        {
+          "name": "00.3 Giang vien tao mon hoc co du lieu (subject_gv)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tao mon subject_gv thanh cong 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject_id\": \"{{subject_gv}}\",\n  \"subject_name\": \"Mon Cum 5 Co Diem Danh\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects"
+          }
+        },
+        {
+          "name": "00.4 Giang vien tao mon hoc rong (subject_empty)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tao mon subject_empty thanh cong 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject_id\": \"{{subject_empty}}\",\n  \"subject_name\": \"Mon Cum 5 Khong Du Lieu\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects"
+          }
+        },
+        {
+          "name": "00.5 Super Admin tao mon rieng (subject_other - ngoai quyen GV)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tao mon subject_other thanh cong 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{super_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject_id\": \"{{subject_other}}\",\n  \"subject_name\": \"Mon Rieng Cua Super Admin\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects"
+          }
+        },
+        {
+          "name": "00.6 Tao SV cho subject_gv",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tao SV mau thanh cong 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"full_name\": \"Pham Trong Linh Mau\",\n  \"subject_id\": \"{{subject_gv}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/students"
+          }
+        },
+        {
+          "name": "00.7 Ghi 1 luot diem danh mau cho subject_gv",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Ghi diem danh mau thanh cong 201', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"subject_id\": \"{{subject_gv}}\",\n  \"checkin_date\": \"2026-12-12\",\n  \"checkin_time\": \"08:15:00\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance"
+          }
+        }
+      ]
+    },
+    {
+      "name": "01. API 29 & 30 - GET & POST email-recipients",
+      "item": [
+        {
+          "name": "01.1 GET email-recipients khong token -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Khong token tra 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients"
+          }
+        },
+        {
+          "name": "01.2 GET email-recipients mon khong ton tai -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mon khong ton tai tra 404', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/subjects/MH_KHONG_TON_TAI_999/email-recipients"
+          }
+        },
+        {
+          "name": "01.3 GET email-recipients Giang vien xem mon nguoi khac -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('GV xem mon nguoi khac bi chan 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_other}}/email-recipients"
+          }
+        },
+        {
+          "name": "01.4 POST them email 1 hop le (khoang trang + chu hoa) -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Them email 1 thanh cong 201 & chuan hoa lowercase', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const rec = pm.response.json();",
+                  "    pm.expect(rec.email_address).to.eql(pm.collectionVariables.get('email_addr_1'));",
+                  "    pm.collectionVariables.set('email_id_1', rec.email_id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email_address\": \"  {{email_addr_1}}  \",\n  \"recipient_name\": \"Nguoi Nhan 1\",\n  \"is_selected\": true\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients"
+          }
+        },
+        {
+          "name": "01.5 POST them email 2 hop le -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Them email 2 thanh cong 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.collectionVariables.set('email_id_2', pm.response.json().email_id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email_address\": \"{{email_addr_2}}\",\n  \"recipient_name\": \"Nguoi Nhan 2\",\n  \"is_selected\": true\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients"
+          }
+        },
+        {
+          "name": "01.6 POST them email trung trong cung mon -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trung email tra 409 EMAIL_RECIPIENT_CONFLICT', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('EMAIL_RECIPIENT_CONFLICT');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email_address\": \"{{email_addr_1}}\",\n  \"recipient_name\": \"Trung Email\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients"
+          }
+        },
+        {
+          "name": "01.7 POST them email sai dinh dang -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Email sai dinh dang tra 422', function () { pm.response.to.have.status(422); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email_address\": \"khong-phai-email@\",\n  \"recipient_name\": \"Sai Dinh Dang\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients"
+          }
+        },
+        {
+          "name": "01.8 POST Giang vien them email vao mon nguoi khac -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('GV them vao mon nguoi khac tra 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email_address\": \"hack@example.com\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_other}}/email-recipients"
+          }
+        },
+        {
+          "name": "01.9 GET danh sach email phan trang hop le -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 & du 2 nguoi nhan & khong lo truong nhay cam', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.total).to.be.at.least(2);",
+                  "    pm.expect(pm.response.text().toLowerCase()).to.not.include('password');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients?limit=10&offset=0"
+          }
+        },
+        {
+          "name": "01.10 GET phan trang bien limit=0 -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('limit=0 bi chan 422', function () { pm.response.to.have.status(422); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients?limit=0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. API 31 & 32 - PUT & DELETE email-recipients",
+      "item": [
+        {
+          "name": "02.1 PUT cap nhat ten & is_selected hop le -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cap nhat nguoi nhan thanh cong 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().recipient_name).to.eql('Nguoi Nhan 1 Da Sua');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipient_name\": \"Nguoi Nhan 1 Da Sua\",\n  \"is_selected\": true\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients/{{email_id_1}}"
+          }
+        },
+        {
+          "name": "02.2 PUT sua email trung nguoi khac cung mon -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Sua trung email khac tra 409', function () { pm.response.to.have.status(409); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email_address\": \"{{email_addr_2}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients/{{email_id_1}}"
+          }
+        },
+        {
+          "name": "02.3 PUT sua email_id cheo mon (thuoc subject_gv goi qua subject_empty) -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Sua cheo mon bi chan 404', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipient_name\": \"Cheo Mon\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_empty}}/email-recipients/{{email_id_1}}"
+          }
+        },
+        {
+          "name": "02.4 DELETE xoa mem email_id_2 -> 204",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Xoa mem thanh cong 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients/{{email_id_2}}"
+          }
+        },
+        {
+          "name": "02.5 DELETE xoa lan 2 sau khi da xoa mem -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Xoa lan 2 tra 404', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients/{{email_id_2}}"
+          }
+        },
+        {
+          "name": "02.6 POST them lai email da xoa mem (khoi phuc) -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Khoi phuc email da xoa mem thanh cong 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.collectionVariables.set('email_id_2', pm.response.json().email_id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email_address\": \"{{email_addr_2}}\",\n  \"recipient_name\": \"Nguoi Nhan 2 Khoi Phuc\",\n  \"is_selected\": true\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/email-recipients"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. API 33 - POST /subjects/{subject_id}/send-report",
+      "item": [
+        {
+          "name": "03.1 POST send-report khong token -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Khong token tra 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/send-report"
+          }
+        },
+        {
+          "name": "03.2 POST send-report mon chua co nguoi nhan -> 409 NO_RECIPIENTS",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Khong co nguoi nhan tra 409 NO_RECIPIENTS', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('NO_RECIPIENTS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_empty}}/send-report"
+          }
+        },
+        {
+          "name": "03.3 POST send-report Giang vien gui bao cao mon nguoi khac -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('GV gui bao cao mon nguoi khac bi chan 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_other}}/send-report"
+          }
+        },
+        {
+          "name": "03.4 [BUG-CL5-05] POST send-report sai ngay (date_from > date_to) -> mong doi 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('date_from > date_to bi chan 422', function () { pm.response.to.have.status(422); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date_from\": \"2026-12-20\",\n  \"date_to\": \"2026-12-01\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/send-report"
+          }
+        },
+        {
+          "name": "03.5 POST send-report hop le cho nhieu nguoi nhan -> 202",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Gui bao cao thanh cong 202 kem job_id', function () {",
+                  "    pm.response.to.have.status(202);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.job_id).to.be.a('string');",
+                  "    pm.expect(body.status).to.eql('queued');",
+                  "    pm.collectionVariables.set('job_id_gv', body.job_id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_gv}}/send-report"
+          }
+        },
+        {
+          "name": "03.6 Them 1 email vao mon rong (subject_empty)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Them email vao mon rong thanh cong 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email_address\": \"{{email_addr_1}}\",\n  \"recipient_name\": \"Mon Rong\",\n  \"is_selected\": true\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_empty}}/email-recipients"
+          }
+        },
+        {
+          "name": "03.7 POST send-report khi mon khong co du lieu diem danh -> 202",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Gui bao cao mon rong tra 202 kem job_id', function () {",
+                  "    pm.response.to.have.status(202);",
+                  "    pm.collectionVariables.set('job_id_empty', pm.response.json().job_id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_empty}}/send-report"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. API 34 - GET /jobs/{job_id} & Phat hien Bug IDOR",
+      "item": [
+        {
+          "name": "04.1 GET /jobs/{job_id} khong token -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Khong token tra 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}{{api_prefix}}/jobs/{{job_id_gv}}"
+          }
+        },
+        {
+          "name": "04.2 GET /jobs/{job_id} khong ton tai -> 404 JOB_NOT_FOUND",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Job khong ton tai tra 404 JOB_NOT_FOUND', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('JOB_NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/jobs/job-khong-ton-tai-9999"
+          }
+        },
+        {
+          "name": "04.3 GET /jobs/{{job_id_gv}} kiem tra trang thai & ket qua -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tra cuu Job thanh cong 200 & dung trang thai', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.be.oneOf(['queued', 'started', 'finished']);",
+                  "    if (body.status === 'finished' && body.result) {",
+                  "        pm.expect(body.result.recipient_count).to.eql(2);",
+                  "        pm.expect(body.result.total_checkins).to.eql(1);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/jobs/{{job_id_gv}}"
+          }
+        },
+        {
+          "name": "04.4 Super Admin them email vao mon rieng (subject_other)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Super Admin them email mon rieng 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{super_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email_address\": \"secret-admin@example.com\",\n  \"recipient_name\": \"Bi Mat Admin\",\n  \"is_selected\": true\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_other}}/email-recipients"
+          }
+        },
+        {
+          "name": "04.5 Super Admin tao Job bao cao tren mon rieng -> 202",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Super Admin tao job 202', function () {",
+                  "    pm.response.to.have.status(202);",
+                  "    pm.collectionVariables.set('job_id_super', pm.response.json().job_id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{super_token}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{base_url}}{{api_prefix}}/subjects/{{subject_other}}/send-report"
+          }
+        },
+        {
+          "name": "04.6 [BUG-CL5-01 IDOR] Giang vien truy cap Job cua Super Admin -> mong doi 403/404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('[BUG-CL5-01 IDOR] GV khong duoc xem Job cua nguoi khac (mong doi 403/404)', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([403, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/jobs/{{job_id_super}}"
+          }
+        }
+      ]
+    }
+  ]
+}

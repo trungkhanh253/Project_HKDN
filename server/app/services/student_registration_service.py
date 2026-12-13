@@ -8,7 +8,9 @@ from app import db
 from app.repositories.student_repository import StudentRepository
 from app.services.face_service_client import get_face_service_client
 from app.services.student_photo_service import StudentPhotoService
-
+from app.services.checkin_password_service import (
+    normalize_checkin_password,
+)
 SHA256_UNIQUE_INDEX = "uq_students_photo_sha256_active"
 
 
@@ -74,21 +76,18 @@ class StudentRegistrationService:
                 result[field] = value.strip() or None
 
         # Kiểm tra và giữ lại hash mật khẩu điểm danh
+        # Chuẩn hóa mật khẩu điểm danh
         if "checkin_password" in data:
-            password_hash = data["checkin_password"]
-
-            if password_hash is not None:
-                if (
-                    not isinstance(password_hash, str)
-                    or not password_hash.startswith(
-                        ("pbkdf2_sha256$", "$checkin$")
+            try:
+                result["checkin_password"] = (
+                    normalize_checkin_password(
+                        data["checkin_password"]
                     )
-                ):
-                    raise StudentRegistrationError(
-                        "checkin_password phải là hash hợp lệ."
-                    )
-
-            result["checkin_password"] = password_hash
+                )
+            except ValueError as exc:
+                raise StudentRegistrationError(
+                    str(exc)
+                ) from exc
 
         return result
 
