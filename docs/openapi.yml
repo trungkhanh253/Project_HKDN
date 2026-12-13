@@ -3,30 +3,56 @@ info:
   title: API Hệ thống Điểm danh Sinh trắc học (Project_HKDN)
   version: 1.3.0
   description: 'Tài liệu API Project_HKDN - Server nhóm 1.Tích hợp Android nhóm 2 và Face Service nhóm 3. QUY ƯỚC:
-    - Base path: /api/v1. - Xác thực bằng Bearer JWT ở các API yêu cầu token. - ADMIN thao tác trong phạm vi được
-    phân quyền. - SUPER_ADMIN có quyền quản trị toàn hệ thống. - x-status: implemented là route đã đăng ký trong
-    routes.py hoặc checkins.py. - Tài liệu chỉ liệt kê các route nghiệp vụ đã triển khai. - Danh sách sử dụng limit,
-    offset và các bộ lọc của từng API. - Cú pháp sort: field:asc hoặc field:desc. - Phân trang thông thường mặc
-    định 100, tối đa 500; một số danh sách mặc định 50. - HTTP status của DELETE phụ thuộc từng endpoint. FACE REGISTRATION:
-    - POST /students multipart/form-data nhận trường photo. - PUT /students/{student_id} multipart/form-data đổi
-    ảnh. - Ảnh JPEG hoặc PNG, tối đa 5MB và 20 triệu pixel. - Face Service sinh vector 192 và 512. - Kiểm tra trùng
-    SHA-256 ảnh gốc và cosine similarity. - Ngưỡng chống trùng mặc định 0.40. - FACE_ALREADY_REGISTERED trả HTTP
-    409. - details.student_id có thể null do phân quyền. ONLINE ATTENDANCE: - POST /attendance/face nhận ảnh khuôn
-    mặt. - POST /attendance có ảnh cũng kích hoạt xác thực. - API hiện tại yêu cầu student_id và xác thực 1:1. -
-    Matching sử dụng vector 512, ngưỡng mặc định 0.40. - Không ghi nhận điểm danh khi xác thực thất bại. - Ngày
-    giờ tự sinh khi điểm danh bằng ảnh theo UTC+7. - Chống trùng bản ghi bằng UUID. OFFLINE ATTENDANCE: - Android
-    sử dụng vector 192 đã đồng bộ. - Matching thực hiện trên thiết bị. - Đồng bộ kết quả lên Server khi có mạng.
-    - Ngưỡng matching Android do nhóm 2 quản lý. SYNC: - Hỗ trợ Outbox List và Grouped Object. - Hỗ trợ Last-Write-Wins
-    và Soft Delete. - Server quản lý global sequence. - Pull với since_seq trả Flat List. - Pull với after_seq mặc
-    định trả Grouped Object. - Android lưu new_seq sau khi áp dụng thành công dữ liệu. - Không dùng latest_seq thay
-    cho cursor. - Pull không trả face_embedding_512. - Push không cho client trực tiếp ghi đè vector 512. - Outbox
-    có thể thành công từng phần. LƯU Ý TRIỂN KHAI: - Sync ảnh Base64 có thể thử sinh vector 512 nhưng thất bại không
-    nhất thiết làm toàn bộ request Sync thất bại. - Sync Push chưa áp dụng đầy đủ cơ chế chống trùng của API đăng
-    ký bằng ảnh. - Không giả định mọi API đều loại bỏ dữ liệu sinh trắc học. - Các ví dụ trong tài liệu là dữ liệu
-    minh họa.
+    - Base path: /api/v1. 
+    - Xác thực bằng Bearer JWT ở các API yêu cầu token. 
+    - ADMIN thao tác trong phạm vi được phân quyền. 
+    - SUPER_ADMIN có quyền quản trị toàn hệ thống. 
+    - x-status: implemented là route đã đăng ký trong các Blueprint của Server. 
+    - Tài liệu chỉ liệt kê các route nghiệp vụ đã triển khai. 
+    - Danh sách sử dụng limit, offset và các bộ lọc của từng API. 
+    - Cú pháp sort: field:asc hoặc field:desc. 
+    - Phân trang thông thường mặc định 100, tối đa 500; một số danh sách mặc định 50. 
+    - HTTP status của DELETE phụ thuộc từng endpoint. 
+    FACE REGISTRATION:
+    - POST /students multipart/form-data nhận trường photo. 
+    - PUT /students/{student_id} multipart/form-data đổi ảnh. 
+    - Ảnh JPEG hoặc PNG, tối đa 5MB và 20 triệu pixel. 
+    - Face Service sinh vector 192 và 512. 
+    - Kiểm tra trùng SHA-256 ảnh gốc và cosine similarity. 
+    - Ngưỡng chống trùng mặc định 0.40. 
+    - FACE_ALREADY_REGISTERED trả HTTP 409. 
+    - details.student_id có thể null do phân quyền. 
+    ONLINE ATTENDANCE: 
+    - POST /attendance/face nhận ảnh khuôn mặt. 
+    - POST /attendance có ảnh cũng kích hoạt xác thực. 
+    - API hiện tại yêu cầu student_id và xác thực 1:1. 
+    - Matching sử dụng vector 512, ngưỡng mặc định 0.40. 
+    - Không ghi nhận điểm danh khi xác thực thất bại. 
+    - Ngày giờ tự sinh khi điểm danh bằng ảnh theo UTC+7. 
+    - Chống trùng bản ghi bằng UUID. 
+    OFFLINE ATTENDANCE: 
+    - Android sử dụng vector 192 đã đồng bộ. 
+    - Matching thực hiện trên thiết bị. 
+    - Đồng bộ kết quả lên Server khi có mạng.
+    - Ngưỡng matching Android do nhóm 2 quản lý. 
+    SYNC: 
+    - Hỗ trợ Outbox List và Grouped Object. 
+    - Hỗ trợ Last-Write-Wins và Soft Delete. 
+    - Server quản lý global sequence. 
+    - Pull với since_seq trả Flat List. 
+    - Pull với after_seq mặc định trả Grouped Object. 
+    - Android lưu new_seq sau khi áp dụng thành công dữ liệu. 
+    - Không dùng latest_seq thay cho cursor. 
+    - Pull không trả face_embedding_512. 
+    - Push không cho client trực tiếp ghi đè vector 512. 
+    - Outbox có thể thành công từng phần. 
+    LƯU Ý TRIỂN KHAI: 
+    - Sync ảnh Base64 có thể thử sinh vector 512 nhưng thất bại không nhất thiết làm toàn bộ request Sync thất bại. 
+    - Sync Push chưa áp dụng đầy đủ cơ chế chống trùng của API đăng ký bằng ảnh. 
+    - Không giả định mọi API đều loại bỏ dữ liệu sinh trắc học. - Các ví dụ trong tài liệu là dữ liệu minh họa.
 
     Bản tích hợp 12/12/2026: Student accounts, Student self-service, Attendance Sessions, Collaboration (bao gồm 5 API
-    Remote Attendance Exceptions đã kiểm thử trên PostgreSQL). QR/Context-policy và Admin Lifecycle API chưa đưa vào.
+    Remote Attendance Exceptions có route trong source). Context Policy đã có route; QR Attendance và Admin Lifecycle API chưa đưa vào.
     Các API mới chỉ có prefix /api/v1. Bản đối chiếu từ OpenAPI gần nhất đã gửi, source nhóm 2 và các đoạn code tích
     hợp; cần đối chiếu lại source nhóm 1 hiện hành trước khi phát hành.'
 servers:
@@ -2169,6 +2195,12 @@ paths:
               email: admin@hkdn.edu.vn
               password: admin123
       responses:
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '200':
           description: Đăng nhập thành công
           content:
@@ -2305,6 +2337,12 @@ paths:
       security:
       - BearerAuth: []
       responses:
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '200':
           description: Thành công
           content:
@@ -6506,11 +6544,6 @@ paths:
       description: Giảng viên phụ trách môn hoặc Super Admin xem danh sách yêu cầu ngoại lệ của môn học (mỗi trang tối đa 20 mục, sắp xếp mới nhất trước).
       security:
       - BearerAuth: []
-  /subjects/{subject_id}/context-policy:
-    get:
-      tags:
-      - Context Policy
-      summary: Lấy chính sách ngữ cảnh theo môn học
       parameters:
       - name: subject_id
         in: path
@@ -6573,14 +6606,6 @@ paths:
       description: 'Giảng viên phụ trách môn hoặc Super Admin tải ảnh minh chứng JPEG đã chuẩn hóa. Server kiểm tra toàn vẹn SHA-256 (`409 EVIDENCE_CORRUPT` nếu sai lệch), ghi nhận `AuditEvent` và trả header `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.'
       security:
       - BearerAuth: []
-      responses:
-        '200':
-          description: Trạng thái và cấu hình chính sách ngữ cảnh
-      x-status: implemented
-    put:
-      tags:
-      - Context Policy
-      summary: Tạo hoặc cập nhật chính sách ngữ cảnh theo môn học
       parameters:
       - name: subject_id
         in: path
@@ -6727,30 +6752,299 @@ paths:
       - url: http://localhost:5000/api/v1
         description: Server sau khi triển khai và migration
       summary: Giảng viên duyệt hoặc từ chối yêu cầu ngoại lệ
+  /subjects/{subject_id}/context-policy:
+    get:
+      tags:
+      - Context Policy
+      summary: Lấy chính sách ngữ cảnh theo môn học
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      security:
+      - BearerAuth: []
+      servers:
+      - url: http://localhost:5001/api/v1
+      - url: http://localhost:5000/api/v1
+      responses:
+        '200':
+          description: Cấu hình hiện tại; nếu chưa cấu hình thì configured=false, version=0, policy=null
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - configured
+                - version
+                - policy
+                properties:
+                  configured:
+                    type: boolean
+                  version:
+                    type: integer
+                    minimum: 0
+                  policy:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - contract
+                    - mode
+                    - lat
+                    - lon
+                    - radius_m
+                    - bssids
+                    - min_rssi
+                    - version
+                    properties:
+                      contract:
+                        type: string
+                        enum:
+                        - IRIAEGIS_CONTEXT_V1
+                      mode:
+                        type: string
+                        enum:
+                        - 'OFF'
+                        - GPS
+                        - WIFI
+                        - BOTH
+                        - ANY
+                      lat:
+                        type: number
+                        nullable: true
+                      lon:
+                        type: number
+                        nullable: true
+                      radius_m:
+                        type: number
+                        nullable: true
+                      bssids:
+                        type: array
+                        maxItems: 32
+                        items:
+                          type: string
+                        uniqueItems: true
+                      min_rssi:
+                        type: integer
+                        nullable: true
+                        minimum: -100
+                        maximum: -20
+                      version:
+                        type: integer
+                        minimum: 0
+                    description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                      hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
+                    nullable: true
+        '401':
+          description: Token không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy môn hoặc phiên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: source-reviewed-runtime-not-verified
+    put:
+      tags:
+      - Context Policy
+      summary: Tạo hoặc cập nhật chính sách ngữ cảnh theo môn học
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      security:
+      - BearerAuth: []
+      servers:
+      - url: http://localhost:5001/api/v1
+      - url: http://localhost:5000/api/v1
+      responses:
+        '200':
+          description: Cấu hình hiện tại; nếu chưa cấu hình thì configured=false, version=0, policy=null
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - configured
+                - version
+                - policy
+                properties:
+                  configured:
+                    type: boolean
+                  version:
+                    type: integer
+                    minimum: 0
+                  policy:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - contract
+                    - mode
+                    - lat
+                    - lon
+                    - radius_m
+                    - bssids
+                    - min_rssi
+                    - version
+                    properties:
+                      contract:
+                        type: string
+                        enum:
+                        - IRIAEGIS_CONTEXT_V1
+                      mode:
+                        type: string
+                        enum:
+                        - 'OFF'
+                        - GPS
+                        - WIFI
+                        - BOTH
+                        - ANY
+                      lat:
+                        type: number
+                        nullable: true
+                      lon:
+                        type: number
+                        nullable: true
+                      radius_m:
+                        type: number
+                        nullable: true
+                      bssids:
+                        type: array
+                        maxItems: 32
+                        items:
+                          type: string
+                        uniqueItems: true
+                      min_rssi:
+                        type: integer
+                        nullable: true
+                        minimum: -100
+                        maximum: -20
+                      version:
+                        type: integer
+                        minimum: 0
+                    description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                      hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
+                    nullable: true
+        '401':
+          description: Token không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy môn hoặc phiên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: INVALID_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: POLICY_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: source-reviewed-runtime-not-verified
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
               type: object
+              additionalProperties: false
               required:
               - expected_version
               - policy
               properties:
                 expected_version:
                   type: integer
-                  example: 0
+                  minimum: 0
                 policy:
                   type: object
-                  example:
-                    contract: IRIAEGIS_CONTEXT_V1
-                    mode: GPS
-                    lat: 10.762622
-                    lon: 106.660172
-                    radius_m: 100
-                    bssids: []
-                    min_rssi: null
-      responses:
-        '200':
-          description: Đã lưu chính sách ngữ cảnh
-        '409':
-          description: Xung đột phiên bản chính sách (POLICY_CONFLICT)
-      x-status: implemented
+                  additionalProperties: false
+                  required:
+                  - contract
+                  - mode
+                  - bssids
+                  properties:
+                    contract:
+                      type: string
+                      enum:
+                      - IRIAEGIS_CONTEXT_V1
+                    mode:
+                      type: string
+                      enum:
+                      - 'OFF'
+                      - GPS
+                      - WIFI
+                      - BOTH
+                      - ANY
+                    lat:
+                      type: number
+                      nullable: true
+                    lon:
+                      type: number
+                      nullable: true
+                    radius_m:
+                      type: number
+                      nullable: true
+                    bssids:
+                      type: array
+                      maxItems: 32
+                      items:
+                        type: string
+                      uniqueItems: true
+                    min_rssi:
+                      type: integer
+                      nullable: true
+                      minimum: -100
+                      maximum: -20
+                  description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                    hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
   /subjects/{subject_id}/sessions/{session_id}/context-policy:
     get:
       tags:
@@ -6767,10 +7061,105 @@ paths:
         required: true
         schema:
           type: string
+      security:
+      - BearerAuth: []
+      servers:
+      - url: http://localhost:5001/api/v1
+      - url: http://localhost:5000/api/v1
       responses:
         '200':
-          description: Trạng thái và cấu hình chính sách ngữ cảnh
+          description: Cấu hình hiện tại; nếu chưa cấu hình thì configured=false, version=0, policy=null
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - configured
+                - version
+                - policy
+                properties:
+                  configured:
+                    type: boolean
+                  version:
+                    type: integer
+                    minimum: 0
+                  policy:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - contract
+                    - mode
+                    - lat
+                    - lon
+                    - radius_m
+                    - bssids
+                    - min_rssi
+                    - version
+                    properties:
+                      contract:
+                        type: string
+                        enum:
+                        - IRIAEGIS_CONTEXT_V1
+                      mode:
+                        type: string
+                        enum:
+                        - 'OFF'
+                        - GPS
+                        - WIFI
+                        - BOTH
+                        - ANY
+                      lat:
+                        type: number
+                        nullable: true
+                      lon:
+                        type: number
+                        nullable: true
+                      radius_m:
+                        type: number
+                        nullable: true
+                      bssids:
+                        type: array
+                        maxItems: 32
+                        items:
+                          type: string
+                        uniqueItems: true
+                      min_rssi:
+                        type: integer
+                        nullable: true
+                        minimum: -100
+                        maximum: -20
+                      version:
+                        type: integer
+                        minimum: 0
+                    description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                      hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
+                    nullable: true
+        '401':
+          description: Token không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy môn hoặc phiên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
+      x-verification: source-reviewed-runtime-not-verified
     put:
       tags:
       - Context Policy
@@ -6786,34 +7175,178 @@ paths:
         required: true
         schema:
           type: string
+      security:
+      - BearerAuth: []
+      servers:
+      - url: http://localhost:5001/api/v1
+      - url: http://localhost:5000/api/v1
+      responses:
+        '200':
+          description: Cấu hình hiện tại; nếu chưa cấu hình thì configured=false, version=0, policy=null
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - configured
+                - version
+                - policy
+                properties:
+                  configured:
+                    type: boolean
+                  version:
+                    type: integer
+                    minimum: 0
+                  policy:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - contract
+                    - mode
+                    - lat
+                    - lon
+                    - radius_m
+                    - bssids
+                    - min_rssi
+                    - version
+                    properties:
+                      contract:
+                        type: string
+                        enum:
+                        - IRIAEGIS_CONTEXT_V1
+                      mode:
+                        type: string
+                        enum:
+                        - 'OFF'
+                        - GPS
+                        - WIFI
+                        - BOTH
+                        - ANY
+                      lat:
+                        type: number
+                        nullable: true
+                      lon:
+                        type: number
+                        nullable: true
+                      radius_m:
+                        type: number
+                        nullable: true
+                      bssids:
+                        type: array
+                        maxItems: 32
+                        items:
+                          type: string
+                        uniqueItems: true
+                      min_rssi:
+                        type: integer
+                        nullable: true
+                        minimum: -100
+                        maximum: -20
+                      version:
+                        type: integer
+                        minimum: 0
+                    description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                      hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
+                    nullable: true
+        '401':
+          description: Token không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy môn hoặc phiên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: INVALID_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: POLICY_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: source-reviewed-runtime-not-verified
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required:
               - expected_version
               - policy
               properties:
                 expected_version:
                   type: integer
-                  example: 0
+                  minimum: 0
                 policy:
                   type: object
-                  example:
-                    contract: IRIAEGIS_CONTEXT_V1
-                    mode: GPS
-                    lat: 10.762622
-                    lon: 106.660172
-                    radius_m: 100
-                    bssids: []
-                    min_rssi: null
-      responses:
-        '200':
-          description: Đã lưu chính sách ngữ cảnh
-        '409':
-          description: Xung đột phiên bản chính sách (POLICY_CONFLICT)
-      x-status: implemented
+                  additionalProperties: false
+                  required:
+                  - contract
+                  - mode
+                  - bssids
+                  properties:
+                    contract:
+                      type: string
+                      enum:
+                      - IRIAEGIS_CONTEXT_V1
+                    mode:
+                      type: string
+                      enum:
+                      - 'OFF'
+                      - GPS
+                      - WIFI
+                      - BOTH
+                      - ANY
+                    lat:
+                      type: number
+                      nullable: true
+                    lon:
+                      type: number
+                      nullable: true
+                    radius_m:
+                      type: number
+                      nullable: true
+                    bssids:
+                      type: array
+                      maxItems: 32
+                      items:
+                        type: string
+                      uniqueItems: true
+                    min_rssi:
+                      type: integer
+                      nullable: true
+                      minimum: -100
+                      maximum: -20
+                  description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                    hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
 security:
 - BearerAuth: []
