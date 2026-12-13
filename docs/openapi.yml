@@ -6231,5 +6231,123 @@ paths:
       - url: http://localhost:5000/api/v1
         description: Server sau khi triển khai và migration
       summary: Nhập kết quả điểm danh Local Face
+  /subjects/{subject_id}/context-policy:
+    get:
+      tags:
+      - Context Policy
+      summary: Lấy chính sách ngữ cảnh theo môn học
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Trạng thái và cấu hình chính sách ngữ cảnh
+      x-status: implemented
+    put:
+      tags:
+      - Context Policy
+      summary: Tạo hoặc cập nhật chính sách ngữ cảnh theo môn học
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - expected_version
+              - policy
+              properties:
+                expected_version:
+                  type: integer
+                  example: 0
+                policy:
+                  type: object
+                  example:
+                    contract: IRIAEGIS_CONTEXT_V1
+                    mode: GPS
+                    lat: 10.762622
+                    lon: 106.660172
+                    radius_m: 100
+                    bssids: []
+                    min_rssi: null
+      responses:
+        '200':
+          description: Đã lưu chính sách ngữ cảnh
+        '409':
+          description: Xung đột phiên bản chính sách (POLICY_CONFLICT)
+      x-status: implemented
+  /subjects/{subject_id}/sessions/{session_id}/context-policy:
+    get:
+      tags:
+      - Context Policy
+      summary: Lấy chính sách ngữ cảnh theo buổi học
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Trạng thái và cấu hình chính sách ngữ cảnh
+      x-status: implemented
+    put:
+      tags:
+      - Context Policy
+      summary: Tạo hoặc cập nhật chính sách ngữ cảnh theo buổi học
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - expected_version
+              - policy
+              properties:
+                expected_version:
+                  type: integer
+                  example: 0
+                policy:
+                  type: object
+                  example:
+                    contract: IRIAEGIS_CONTEXT_V1
+                    mode: GPS
+                    lat: 10.762622
+                    lon: 106.660172
+                    radius_m: 100
+                    bssids: []
+                    min_rssi: null
+      responses:
+        '200':
+          description: Đã lưu chính sách ngữ cảnh
+        '409':
+          description: Xung đột phiên bản chính sách (POLICY_CONFLICT)
+      x-status: implemented
 security:
 - BearerAuth: []

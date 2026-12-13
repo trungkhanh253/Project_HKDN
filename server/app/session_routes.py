@@ -21,6 +21,8 @@ from app.models import (
     Student,
     Subject,
 )
+from app.qr_models import ClassroomContext
+from app import attendance_context as context_rules
 
 from app.routes import (
     error_response,
@@ -618,3 +620,43 @@ def session_results(subject_id, session_id):
             "counts": counts,
         },
     })
+
+
+def _policy_payload(row):
+    return {**row.policy, "version": row.version}
+
+
+@session_bp.route("/subjects/<subject_id>/context-policy", methods=["GET", "PUT"])
+@session_bp.route("/subjects/<subject_id>/sessions/<session_id>/context-policy", methods=["GET", "PUT"])
+@session_endpoint
+def configure_context(subject_id, session_id=None):
+    _, actor = _course(subject_id)
+    if session_id is not None:
+        _session(subject_id, session_id)
+    key = ("SESSION:" + session_id) if session_id else ("SUBJECT:" + subject_id)
+    row = db.session.get(ClassroomContext, key)
+    if request.method == "GET":
+        if row is None:
+            return jsonify({"configured": False, "version": 0, "policy": None}), 200
+        return jsonify({"configured": True, "version": row.version, "policy": _policy_payload(row)}), 200
+    data = _body({"expected_version", "policy"})
+    if type(data["expected_version"]) is not int or data["expected_version"] < 0:
+        raise ValueError("Invalid policy version")
+    clean = context_rules.policy(data["policy"])
+    if data["expected_version"] != (row.version if row else 0):
+        raise SessionError("POLICY_CONFLICT", "Policy changed; reload before saving.", 409)
+    if row is None:
+        row = ClassroomContext(
+            scope_key=key,
+            subject_id=subject_id,
+            session_id=session_id,
+            version=1,
+            policy=clean,
+        )
+        db.session.add(row)
+    else:
+        row.policy = clean
+        row.version += 1
+    _audit(actor, "CLASSROOM_CONTEXT_UPDATE", "CLASSROOM_CONTEXT", key)
+    db.session.commit()
+    return jsonify({"configured": True, "version": row.version, "policy": _policy_payload(row)}), 200
