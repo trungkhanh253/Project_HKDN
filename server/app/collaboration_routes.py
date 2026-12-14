@@ -48,6 +48,11 @@ from app.session_policy import (
 
 from app.student_routes import require_student
 from app.routes import error_response
+from app.validators import (
+    validate_student_email,
+    validate_student_full_name,
+    validate_student_phone,
+)
 
 collaboration_bp = Blueprint(
     "collaboration",
@@ -59,25 +64,6 @@ PROFILE_FIELDS = {
     "email",
     "phone",
 }
-
-def _valid_contact(email, phone):
-    email_valid = (
-        not email
-        or re.fullmatch(
-            r"[^@\s]+@[^@\s]+\.[^@\s]+",
-            email,
-        ) is not None
-    )
-
-    phone_valid = (
-        not phone
-        or re.fullmatch(
-            r"[0-9+().\s-]{1,50}",
-            phone,
-        ) is not None
-    )
-
-    return email_valid and phone_valid
 
 def _uuid(value):
     try:
@@ -336,21 +322,22 @@ def merge_student(subject_id, student_id):
             "Invalid profile field."
         )
 
-    if "full_name" in fields and (
-        not fields["full_name"]
-        or not fields["full_name"].strip()
-    ):
-        raise ValueError(
-            "Name is required."
-        )
+    if "full_name" in fields:
+        name_ok, name_err = validate_student_full_name(fields["full_name"])
+        if not name_ok:
+            raise ValueError(name_err or "Invalid student name.")
 
-    if (
-        fields.get("phone") is not None
-        and len(fields["phone"]) > 50
-    ):
-        raise ValueError(
-            "Phone is too long."
-        )
+    if "phone" in fields:
+        if fields["phone"] is not None and len(fields["phone"]) > 50:
+            raise ValueError("Phone is too long.")
+        phone_ok, phone_err = validate_student_phone(fields["phone"])
+        if not phone_ok:
+            raise ValueError(phone_err or "Invalid phone.")
+
+    if "email" in fields:
+        email_ok, email_err = validate_student_email(fields["email"])
+        if not email_ok:
+            raise ValueError(email_err or "Invalid email.")
 
     # Chống xử lý trùng request.
     prior = _receipt(
@@ -373,15 +360,6 @@ def merge_student(subject_id, student_id):
             },
             "current": revision(row),
         }, 409)
-
-    # Kiểm tra thông tin liên hệ.
-    if not _valid_contact(
-        fields.get("email", row.email) or "",
-        fields.get("phone", row.phone) or "",
-    ):
-        raise ValueError(
-            "Invalid contact."
-        )
 
     # Cập nhật các trường được phép.
     for field, value in fields.items():

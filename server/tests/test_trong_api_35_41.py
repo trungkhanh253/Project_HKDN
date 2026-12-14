@@ -132,7 +132,18 @@ def _build_isolated_wsgi_env():
                 class _ColMeta(type):
                     def __getattr__(cls, item):
                         return MagicMock()
-                for m in ["Admin", "Subject", "Student", "Enrollment", "CheckinHistory", "EmailRecipient"]:
+                for m in [
+                    "Admin",
+                    "Subject",
+                    "Student",
+                    "Enrollment",
+                    "CheckinHistory",
+                    "EmailRecipient",
+                    "StudentAccount",
+                    "StudentFace512",
+                    "AttendanceSession",
+                    "AuditEvent",
+                ]:
                     cls_stub = _ColMeta(m, (), {"query": MagicMock()})
                     setattr(models_mod, m, cls_stub)
                 sys.modules["app.models"] = models_mod
@@ -155,10 +166,14 @@ def _build_isolated_wsgi_env():
                 }),
                 ("app.services.face_service_client", {
                     "DEFAULT_FACE_MODEL": "mbf",
+                    "FaceServiceClient": MagicMock(),
                     "FaceServiceError": Exception,
+                    "FaceServiceAuthError": Exception,
+                    "FaceServiceModelMismatchError": Exception,
                     "FaceServiceUnavailableError": Exception,
                     "FaceServiceTimeoutError": Exception,
                     "InvalidImageFormatError": Exception,
+                    "InvalidModelError": Exception,
                     "NoFaceDetectedError": Exception,
                     "MultipleFacesDetectedError": Exception,
                     "get_face_service_client": MagicMock(),
@@ -190,6 +205,7 @@ def _build_isolated_wsgi_env():
                 ("app.repositories.subject_repository", {
                     "SubjectRepository": MagicMock(),
                     "validate_semester_dates": MagicMock(return_value=(None, None)),
+                    "validate_enrollment_status": lambda s: s,
                 }),
                 ("app.repositories.checkin_repository", {"CheckinRepository": MagicMock()}),
                 ("app.repositories.admin_repository", {"AdminRepository": MagicMock()}),
@@ -530,13 +546,15 @@ def _check_bug_39b_csv_checkin_password_is_hashed_for_android_pull(env):
     tasks_source = (REPO_ROOT / "server" / "app" / "tasks.py").read_text(encoding="utf-8")
     # Kiểm tra trực tiếp trên _to_safe_dict: nếu tasks.py gán chuỗi thô "matkhau123" vào Student, _to_safe_dict sẽ xóa mất!
     raw_saved_in_tasks = 'student.checkin_password = row["checkin_password"]' in tasks_source
+    from app.services.checkin_password_service import normalize_checkin_password
+    hashed_sample = normalize_checkin_password("matkhau123")
     fake_student_from_csv = SimpleNamespace(
         __tablename__="students",
         photo_path=None,
         to_dict=lambda: {
             "student_id": "SV_CSV_001",
             "full_name": "Nguyễn Văn Trọng",
-            "checkin_password": "matkhau123" if raw_saved_in_tasks else "pbkdf2_sha256$260000$salt$hash",
+            "checkin_password": "matkhau123" if raw_saved_in_tasks else hashed_sample,
         },
     )
     pulled_payload = env.sync_repo_mod.SyncRepository._to_safe_dict(fake_student_from_csv)
