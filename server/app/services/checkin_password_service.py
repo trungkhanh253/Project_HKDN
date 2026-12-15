@@ -1,13 +1,12 @@
 from typing import Optional
-import base64
-import binascii
 import hashlib
 import secrets
 import re
 
-HASH_PREFIXES = (
+HASH_PREFIXES = ("$checkin$",)
+
+LEGACY_HASH_PREFIXES = (
     "pbkdf2_sha256$",
-    "$checkin$",
     "pbkdf2:",
 )
 
@@ -17,8 +16,8 @@ MAX_PASSWORD_LENGTH = 255
 
 def is_checkin_password_hash(value) -> bool:
     """
-    Kiểm tra định dạng hash PBKDF2-SHA256.
-    Tạm giữ tương thích với các định dạng hash cũ.
+    Kiểm tra định dạng hash mật khẩu điểm danh
+    tương thích với Android.
     """
     if not isinstance(value, str):
         return False
@@ -26,63 +25,32 @@ def is_checkin_password_hash(value) -> bool:
     if len(value) > MAX_PASSWORD_LENGTH:
         return False
 
-    if value.startswith("$checkin$"):
-        parts = value.split("$")
+    if not value.startswith("$checkin$"):
+        return False
 
-        if len(parts) != 6:
-            return False
+    parts = value.split("$")
 
-        _, scheme, version, rounds, salt, digest = parts
+    if len(parts) != 6:
+        return False
 
-        if scheme != "checkin" or version != "1":
-            return False
+    _, scheme, version, rounds, salt, digest = parts
 
-        if not re.fullmatch(r"[0-9]{6,7}", rounds):
-            return False
+    if scheme != "checkin" or version != "1":
+        return False
 
-        if not 600000 <= int(rounds) <= 1200000:
-            return False
+    if not re.fullmatch(r"[0-9]{6,7}", rounds):
+        return False
 
-        if not re.fullmatch(r"[0-9a-f]{32}", salt):
-            return False
+    if not 600000 <= int(rounds) <= 1200000:
+        return False
 
-        if not re.fullmatch(r"[0-9a-f]{64}", digest):
-            return False
+    if not re.fullmatch(r"[0-9a-f]{32}", salt):
+        return False
 
-        return True
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        return False
 
-    if value.startswith("pbkdf2_sha256$"):
-        try:
-            algorithm, iterations, salt, digest = value.split("$")
-
-            if not iterations.isascii() or not iterations.isdigit():
-                return False
-
-            if not 1 <= int(iterations) <= 2000000:
-                return False
-
-            if not salt or any(c.isspace() for c in salt):
-                return False
-
-            decoded = base64.b64decode(
-                digest,
-                validate=True,
-            )
-
-            return len(decoded) == 32
-
-        except (ValueError, binascii.Error):
-            return False
-
-    # Tương thích tạm thời với hash của client cũ.
-    # Chưa xác nhận đầy đủ cấu trúc từ Android.
-    if value.startswith(("$checkin$", "pbkdf2:")):
-        return (
-            len(value) > len("$checkin$")
-            and not any(c.isspace() for c in value)
-        )
-
-    return False
+    return True
 
 
 def normalize_checkin_password(
@@ -107,7 +75,14 @@ def normalize_checkin_password(
             "checkin_password vượt quá độ dài cho phép."
         )
 
-    # Đã là hash thì kiểm tra và giữ nguyên.
+    # Từ chối hash cũ, tránh băm lại hash.
+    if value.startswith(LEGACY_HASH_PREFIXES):
+        raise ValueError(
+            "checkin_password sử dụng định dạng hash cũ "
+            "không còn được hỗ trợ."
+        )
+
+    # Hash Android: kiểm tra và giữ nguyên.
     if value.startswith(HASH_PREFIXES):
         if not is_checkin_password_hash(value):
             raise ValueError(

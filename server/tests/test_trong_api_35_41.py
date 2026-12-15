@@ -35,8 +35,8 @@ except ImportError:
     pytest = None  # type: ignore[assignment]
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-
+SERVER_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = SERVER_ROOT.parent
 
 # ============================================================================
 # TẦNG 1: IN-PROCESS FLASK WSGI TESTS (Chạy ngay không cần Docker)
@@ -51,12 +51,13 @@ def _build_isolated_wsgi_env():
     saved_attrs: list[tuple[object, str, object, bool]] = []
 
     def _patch(target: object, attr: str, val: object) -> None:
-        had = hasattr(target, attr)
-        old = getattr(target, attr, None)
+        attrs = vars(target)
+        had = attr in attrs
+        old = attrs.get(attr)
         saved_attrs.append((target, attr, old, had))
         setattr(target, attr, val)
 
-    server_dir = str(REPO_ROOT / "server")
+    server_dir = str(SERVER_ROOT)
     added_path = False
     if server_dir not in sys.path:
         sys.path.insert(0, server_dir)
@@ -112,7 +113,7 @@ def _build_isolated_wsgi_env():
             sys.modules["sqlalchemy"].select = MagicMock()
             sys.modules["sqlalchemy"].func = MagicMock()
 
-            app_dir = str(REPO_ROOT / "server" / "app")
+            app_dir = str(SERVER_ROOT / "app")
             if "app" not in sys.modules or not hasattr(sys.modules["app"], "__path__"):
                 app_pkg = types.ModuleType("app")
                 app_pkg.__path__ = [app_dir]
@@ -543,7 +544,9 @@ def test_api_39_blocks_lecturer_privilege_escalation_via_csv(wsgi_env):
 
 def _check_bug_39b_csv_checkin_password_is_hashed_for_android_pull(env):
     """[BẮT LỖI 4]: Sinh viên nhập từ CSV có checkin_password thô phải được băm chuẩn để không bị mất khi Android pull."""
-    tasks_source = (REPO_ROOT / "server" / "app" / "tasks.py").read_text(encoding="utf-8")
+    tasks_source = (
+        SERVER_ROOT / "app" / "tasks.py"
+    ).read_text(encoding="utf-8")
     # Kiểm tra trực tiếp trên _to_safe_dict: nếu tasks.py gán chuỗi thô "matkhau123" vào Student, _to_safe_dict sẽ xóa mất!
     raw_saved_in_tasks = 'student.checkin_password = row["checkin_password"]' in tasks_source
     from app.services.checkin_password_service import normalize_checkin_password

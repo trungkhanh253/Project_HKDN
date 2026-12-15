@@ -1,3 +1,5 @@
+import base64
+from pathlib import Path
 import os
 import uuid
 import pytest
@@ -49,8 +51,21 @@ def test_face_vector_and_checkin_password_sync_pull(api_auth, v1):
     """Task 4 (TV3) & Task TV5: /sync/pull trả face_embedding (192 số) và checkin_password (dạng hash) cho bảng students."""
     stu_uuid = str(uuid.uuid4())
     student_id = f"SV_FACE_{uuid.uuid4().hex[:10].upper()}"
-    vector_192 = [round(0.01 * (i % 10), 4) for i in range(192)]
-    checkin_pwd_hash = "$checkin$1$600000$testsaltsalt$abcdef1234567890"
+    photo_path = os.getenv("TEST_FACE_IMAGE_PATH")
+
+    if not photo_path:
+        pytest.skip("Chưa cấu hình TEST_FACE_IMAGE_PATH")
+
+    image_path = Path(photo_path)
+
+    assert image_path.is_file(), (
+        f"Không tìm thấy ảnh kiểm thử: {image_path}"
+    )
+
+    photo_b64 = base64.b64encode(
+        image_path.read_bytes()
+    ).decode("ascii")
+    checkin_pwd_hash = '$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec'
 
     r_init = api_auth.get(f"{v1}/sync/status")
     base_seq = r_init.json().get("latest_seq", 0)
@@ -64,7 +79,7 @@ def test_face_vector_and_checkin_password_sync_pull(api_auth, v1):
                     "uuid": stu_uuid,
                     "student_id": student_id,
                     "full_name": "Nguyen Van Face",
-                    "face_embedding": vector_192,
+                    "photo_base64": photo_b64,
                     "checkin_password": checkin_pwd_hash,
                     "updated_at": "2026-11-20T10:00:00Z",
                 }
@@ -100,115 +115,193 @@ def test_face_vector_and_checkin_password_sync_pull(api_auth, v1):
 # ---------------------------------------------------------------------------
 # [TEST 2] Đăng ký lại khuôn mặt: vector mới ghi đè vector cũ theo uuid
 # ---------------------------------------------------------------------------
-def test_face_vector_re_registration_overwrites_old_vector(api_auth, v1):
-    """Task 5 (TV3): Khi đăng ký lại khuôn mặt, vector mới ghi đè vector cũ theo uuid."""
+def test_face_vector_re_registration_overwrites_old_vector(
+    api_auth, v1
+):
     stu_uuid = str(uuid.uuid4())
     student_id = f"SV_REREG_{uuid.uuid4().hex[:10].upper()}"
 
-    v1_old = [0.1] * 192
-    v2_new = [0.9] * 192
+    old_path = os.getenv("TEST_FACE_IMAGE_OLD")
+    new_path = os.getenv("TEST_FACE_IMAGE_NEW")
 
-    base_seq = api_auth.get(f"{v1}/sync/status").json().get("latest_seq", 0)
+    if not old_path or not new_path:
+        pytest.skip("Chưa cấu hình hai ảnh kiểm thử")
 
-    # Lần 1: Đăng ký vector cũ lúc 10:00
-    r1 = api_auth.post(
-        f"{v1}/sync/push",
-        json={
-            "students": [
-                {
-                    "uuid": stu_uuid,
-                    "student_id": student_id,
-                    "full_name": "SV Dang Ky Lai",
-                    "face_embedding": v1_old,
-                    "updated_at": "2026-11-20T10:00:00Z",
-                }
-            ]
-        },
-    )
-    assert r1.status_code == 200
+    old_photo = base64.b64encode(
+        Path(old_path).read_bytes()
+    ).decode("ascii")
 
-    # Lần 2: Đăng ký lại khuôn mặt với vector mới lúc 11:00 (updated_at mới hơn)
-    r2 = api_auth.post(
-        f"{v1}/sync/push",
-        json={
-            "students": [
-                {
-                    "uuid": stu_uuid,
-                    "student_id": student_id,
-                    "full_name": "SV Dang Ky Lai",
-                    "face_embedding": v2_new,
-                    "updated_at": "2026-11-20T11:00:00Z",
-                }
-            ]
-        },
-    )
-    assert r2.status_code == 200
+    new_photo = base64.b64encode(
+        Path(new_path).read_bytes()
+    ).decode("ascii")
 
-    # Kéo về kiểm tra: vector trên Server phải là v2_new (ghi đè thành công)
-    r_pull = api_auth.get(f"{v1}/sync/pull?since_seq={base_seq}&limit=500")
-    assert r_pull.status_code == 200
-    students = _get_students_from_pull(r_pull.json())
-    matched = [s for s in students if s.get("student_id") == student_id]
-    assert len(matched) >= 1
-    pulled_vec = matched[-1]["face_embedding"]
-    assert pytest.approx(pulled_vec[0], 0.01) == 0.9, "Vector mới chưa ghi đè vector cũ"
+    assert old_photo != new_photo
+
+    base_seq = api_auth.get(
+        f"{v1}/sync/status"
+    ).json().get("latest_seq", 0)
+
+    def push_photo(photo, updated_at):
+        return api_auth.post(
+            f"{v1}/sync/push",
+            json={
+                "students": [
+                    {
+                        "uuid": stu_uuid,
+                        "student_id": student_id,
+                        "full_name": "SV Dang Ky Lai",
+                        "photo_base64": photo,
+                        "updated_at": updated_at,
+                    }
+                ]
+            },
+        )
+
+    def pull_student():
+        response = api_auth.get(
+            f"{v1}/sync/pull?since_seq={base_seq}&limit=500"
+        )
+
+        assert response.status_code == 200
+
+        students = _get_students_from_pull(response.json())
+
+        matched = [
+            s for s in students
+            if s.get("student_id") == student_id
+        ]
+
+        assert matched, "Không tìm thấy sinh viên"
+
+        return matched[-1]
+
+    # 1. Đăng ký ảnh ban đầu
+    r1 = push_photo(old_photo, "2026-11-20T10:00:00Z")
+
+    assert r1.status_code == 200, r1.text
+
+    old_student = pull_student()
+    old_vector = old_student.get("face_embedding")
+    old_sha = old_student.get("photo_sha256")
+
+    assert old_vector is not None
+    assert len(old_vector) == 192
+    assert old_sha
+
+    # 2. Đăng ký lại bằng ảnh mới
+    r2 = push_photo(new_photo, "2026-11-20T11:00:00Z")
+
+    assert r2.status_code == 200, r2.text
+
+    new_student = pull_student()
+    new_vector = new_student.get("face_embedding")
+    new_sha = new_student.get("photo_sha256")
+
+    # 3. Kiểm tra ảnh và vector đã cập nhật
+    assert new_vector is not None
+    assert len(new_vector) == 192
+    assert new_vector != old_vector
+    assert new_sha
+    assert new_sha != old_sha
 
 
 # ---------------------------------------------------------------------------
 # [TEST 3] Bản cập nhật có updated_at cũ hơn bản hiện có trên server sẽ bị bỏ qua
 # ---------------------------------------------------------------------------
 def test_face_vector_older_timestamp_is_ignored(api_auth, v1):
-    """Task 5 (TV3): Bản cập nhật có updated_at cũ hơn bản hiện có trên server sẽ bị bỏ qua."""
+    """Bản cập nhật cũ không được ghi đè ảnh và vector mới."""
+
     stu_uuid = str(uuid.uuid4())
     student_id = f"SV_LWW_{uuid.uuid4().hex[:10].upper()}"
 
-    v_current = [0.8] * 192
-    v_stale = [0.2] * 192
+    current_path = os.getenv("TEST_FACE_IMAGE_CURRENT")
+    stale_path = os.getenv("TEST_FACE_IMAGE_STALE")
 
-    base_seq = api_auth.get(f"{v1}/sync/status").json().get("latest_seq", 0)
+    if not current_path or not stale_path:
+        pytest.skip("Chưa cấu hình ảnh kiểm thử LWW")
 
-    # Đăng ký bản hiện tại lúc 12:00
-    r1 = api_auth.post(
-        f"{v1}/sync/push",
-        json={
-            "students": [
-                {
-                    "uuid": stu_uuid,
-                    "student_id": student_id,
-                    "full_name": "SV LWW Test",
-                    "face_embedding": v_current,
-                    "updated_at": "2026-11-20T12:00:00Z",
-                }
-            ]
-        },
+    current_photo = base64.b64encode(
+        Path(current_path).read_bytes()
+    ).decode("ascii")
+
+    stale_photo = base64.b64encode(
+        Path(stale_path).read_bytes()
+    ).decode("ascii")
+
+    assert current_photo != stale_photo
+
+    base_seq = api_auth.get(
+        f"{v1}/sync/status"
+    ).json().get("latest_seq", 0)
+
+    def push_photo(photo, updated_at):
+        return api_auth.post(
+            f"{v1}/sync/push",
+            json={
+                "students": [
+                    {
+                        "uuid": stu_uuid,
+                        "student_id": student_id,
+                        "full_name": "SV LWW Test",
+                        "photo_base64": photo,
+                        "updated_at": updated_at,
+                    }
+                ]
+            },
+        )
+
+    def pull_student():
+        response = api_auth.get(
+            f"{v1}/sync/pull?since_seq={base_seq}&limit=500"
+        )
+
+        assert response.status_code == 200
+
+        students = _get_students_from_pull(response.json())
+
+        matched = [
+            s for s in students
+            if s.get("student_id") == student_id
+        ]
+
+        assert matched, "Không tìm thấy sinh viên"
+
+        return matched[-1]
+
+    # 1. Đăng ký ảnh hiện tại lúc 12:00
+    r1 = push_photo(
+        current_photo,
+        "2026-11-20T12:00:00Z"
     )
-    assert r1.status_code == 200
 
-    # Cố tình gửi bản cũ hơn lúc 08:00
-    r2 = api_auth.post(
-        f"{v1}/sync/push",
-        json={
-            "students": [
-                {
-                    "uuid": stu_uuid,
-                    "student_id": student_id,
-                    "full_name": "SV LWW Test",
-                    "face_embedding": v_stale,
-                    "updated_at": "2026-11-20T08:00:00Z",
-                }
-            ]
-        },
+    assert r1.status_code == 200, r1.text
+
+    current_student = pull_student()
+    current_vector = current_student.get("face_embedding")
+    current_sha = current_student.get("photo_sha256")
+
+    assert current_vector is not None
+    assert len(current_vector) == 192
+    assert current_sha
+
+    # 2. Gửi ảnh cũ hơn lúc 08:00
+    r2 = push_photo(
+        stale_photo,
+        "2026-11-20T08:00:00Z"
     )
-    assert r2.status_code == 200
-    assert r2.json().get("skipped", {}).get("students", 0) >= 1, "Bản cũ hơn phải bị bỏ qua (skipped)"
 
-    # Kéo về kiểm tra: vector trên Server vẫn giữ nguyên v_current (0.8)
-    r_pull = api_auth.get(f"{v1}/sync/pull?since_seq={base_seq}&limit=500")
-    students = _get_students_from_pull(r_pull.json())
-    matched = [s for s in students if s.get("student_id") == student_id]
-    assert len(matched) >= 1
-    pulled_vec = matched[-1]["face_embedding"]
-    assert pytest.approx(pulled_vec[0], 0.01) == 0.8, "Vector cũ hơn không được phép ghi đè"
+    assert r2.status_code == 200, r2.text
+
+    assert r2.json().get("skipped", {}).get(
+        "students", 0
+    ) >= 1, "Bản cập nhật cũ phải bị bỏ qua"
+
+    # 3. Kiểm tra dữ liệu hiện tại không bị thay đổi
+    final_student = pull_student()
+
+    assert final_student["face_embedding"] == current_vector
+    assert final_student["photo_sha256"] == current_sha
+    assert final_student["seq"] == current_student["seq"]
 
 
 # ---------------------------------------------------------------------------
@@ -305,7 +398,7 @@ def test_lecturer_outside_subject_cannot_see_vector(api_auth, lecturer_auth, v1)
 def test_checkin_password_hash_handling(api_auth, v1):
     """TV5: checkin_password thô -> hash; checkin_password dạng hash ($checkin$, pbkdf2) giữ nguyên."""
     raw_pwd = "password123"
-    pre_hashed = "$checkin$1$600000$salt$hashvalue12345"
+    pre_hashed = '$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec'
 
     sid_raw = f"SV_RAW_{uuid.uuid4().hex[:6].upper()}"
     sid_hash = f"SV_HASH_{uuid.uuid4().hex[:6].upper()}"
@@ -344,7 +437,7 @@ def test_checkin_password_hash_handling(api_auth, v1):
 
     # Mật khẩu thô không bao giờ được trả về dưới dạng thô
     assert stu_raw.get("checkin_password") != raw_pwd
-    assert stu_raw.get("checkin_password").startswith("pbkdf2_sha256$")
+    assert stu_raw.get("checkin_password").startswith("$checkin$1$600000$")
 
     # Mật khẩu đã hash giữ nguyên
     assert stu_hash.get("checkin_password") == pre_hashed

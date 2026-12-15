@@ -40,57 +40,72 @@ def test_bug_auth_01_rejects_pass_the_hash():
 
 
 def test_bug_sync_01_checkin_password_auto_hash_and_preserve():
-    """BUG-SYNC-01: Tự động hash mật khẩu thô, giữ nguyên hash hợp lệ, chặn rỗng/sai kiểu."""
     raw = "password123"
-    pre_hashed = normalize_checkin_password("password123")
+    pre_hashed = normalize_checkin_password(raw)
 
-    legacy_salt = "test-salt"
-
-    legacy_digest = hashlib.pbkdf2_hmac(
-        "sha256",
-        b"password123",
-        legacy_salt.encode("utf-8"),
-        260000,
-    )
-
-    pbkdf2_hashed = (
-        f"pbkdf2_sha256$260000${legacy_salt}$"
-        + base64.b64encode(legacy_digest).decode("ascii")
-    )
-
+    # 1. Mật khẩu thô phải được hash.
     stu_raw = SimpleNamespace(
         student_id="SV_BUG_SYNC_RAW",
         deleted_at=None,
     )
+
     SyncRepository._apply_fields(
         "students",
         stu_raw,
-        {"student_id": "SV_BUG_SYNC_RAW", "checkin_password": raw},
+        {
+            "student_id": "SV_BUG_SYNC_RAW",
+            "checkin_password": raw,
+        },
         is_new=False,
     )
-    assert stu_raw.checkin_password != raw
-    assert stu_raw.checkin_password.startswith("$checkin$1$600000$")
-    assert is_checkin_password_hash(stu_raw.checkin_password)
 
+    assert stu_raw.checkin_password != raw
+    assert stu_raw.checkin_password.startswith(
+        "$checkin$1$600000$"
+    )
+    assert is_checkin_password_hash(
+        stu_raw.checkin_password
+    )
+
+    # 2. Hash Android hợp lệ phải được giữ nguyên.
     stu_hash = SimpleNamespace(
         student_id="SV_BUG_SYNC_HASH",
         deleted_at=None,
     )
+
     SyncRepository._apply_fields(
         "students",
         stu_hash,
-        {"student_id": "SV_BUG_SYNC_HASH", "checkin_password": pre_hashed},
+        {
+            "student_id": "SV_BUG_SYNC_HASH",
+            "checkin_password": pre_hashed,
+        },
         is_new=False,
     )
+
     assert stu_hash.checkin_password == pre_hashed
 
-    assert _format_checkin_password_on_push(pbkdf2_hashed) == pbkdf2_hashed
-    assert _format_checkin_password_on_push(None) is None
+    # 3. Không còn hỗ trợ hash cũ.
+    legacy_hash = (
+        "pbkdf2_sha256$260000$test-salt$"
+        "2ha9L+qGOLMqHaCSX/M8/I6O1uH1lDeA4govewMLTXI="
+    )
 
-    for bad_val in ("", "   ", 123456, True, [], {}):
-        with pytest.raises(ValueError, match="checkin_password"):
-            _format_checkin_password_on_push(bad_val)
+    assert not is_checkin_password_hash(legacy_hash)
 
+    with pytest.raises(ValueError):
+        normalize_checkin_password(legacy_hash)
+
+    with pytest.raises(ValueError):
+        normalize_checkin_password("pbkdf2:test")
+
+    # 4. Từ chối dữ liệu không hợp lệ.
+    for invalid in ("", "   ", 123456, True, [], {}):
+        with pytest.raises(ValueError):
+            normalize_checkin_password(invalid)
+
+    # 5. Mật khẩu điểm danh không bắt buộc.
+    assert normalize_checkin_password(None) is None
 
 def test_bug_stu_sub_005_validate_enrollment_status():
     """BUG-STU-SUB-005: Chặn giá trị enrollment_status bất thường như 'HACK'."""
@@ -115,7 +130,7 @@ def test_bug_stu_sub_003_student_public_dict_hides_sensitive_fields():
     stu = Student(
         student_id="T1DYUSO",
         full_name="Nguyen Van Test",
-        checkin_password="pbkdf2_sha256$260000$salt$secret",
+        checkin_password="$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec",
         face_embedding=[0.1] * 192,
         face_embedding_512=[0.2] * 512,
     )
@@ -148,7 +163,7 @@ def test_api_bug_sync_01_push_raw_and_hashed_checkin_password(api, auth, v1):
     """BUG-SYNC-01: POST /sync/push nhận cả mật khẩu thô lẫn hash hợp lệ -> 200 OK."""
     sid_raw = f"SV_RAW_{uuid.uuid4().hex[:8].upper()}"
     sid_hash = f"SV_HASH_{uuid.uuid4().hex[:8].upper()}"
-    pre_hashed = "$checkin$1$600000$salt$hashvalue12345"
+    pre_hashed = '$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec'
 
     r_push = api.post(
         f"{v1}/sync/push",
@@ -467,43 +482,33 @@ def test_checkin_password_android_format():
 def test_reject_invalid_android_hash(invalid_hash):
     with pytest.raises(ValueError):
         normalize_checkin_password(invalid_hash)
-def test_sync_rejects_new_student_without_photo():
-    student = SimpleNamespace(
-        student_id="TEST_NO_FACE"
+def test_sync_allows_new_student_without_photo():
+    student = SimpleNamespace(student_id="TEST_NO_FACE")
+    SyncRepository._apply_fields(
+        "students", student,
+        {"student_id": "TEST_NO_FACE", "full_name": "Test No Face",
+         "checkin_password": "123456"},
+        is_new=True,
     )
+    assert student.student_id == "TEST_NO_FACE"
+    assert student.full_name == "Test No Face"
+    assert is_checkin_password_hash(student.checkin_password)
+    assert getattr(student, "photo_path", None) is None
+    assert getattr(student, "face_embedding_512", None) is None
 
-    with pytest.raises(
-        ValueError,
-        match="Đăng ký sinh viên bắt buộc phải có ảnh"
-    ):
-        SyncRepository._apply_fields(
-            "students",
-            student,
-            {
-                "student_id": "TEST_NO_FACE",
-                "full_name": "Test No Face",
-                "checkin_password": "123456",
-            },
-            is_new=True,
-        )
-def test_sync_rejects_android_local_photo_path():
-    student = SimpleNamespace(
-        student_id="TEST_ANDROID_PATH"
+
+def test_sync_does_not_trust_android_local_photo_path():
+    student = SimpleNamespace(student_id="TEST_ANDROID_PATH")
+    SyncRepository._apply_fields(
+        "students", student,
+        {"student_id": "TEST_ANDROID_PATH", "full_name": "Test Android Path",
+         "photo_path": "/storage/emulated/0/avatar.jpg",
+         "face_embedding": [0.1] * 192, "face_embedding_512": [0.1] * 512,
+         "face_embedding_512_model": "mbf", "checkin_password": "123456"},
+        is_new=True,
     )
-
-    with pytest.raises(
-        ValueError,
-        match="Đăng ký sinh viên bắt buộc phải có ảnh"
-    ):
-        SyncRepository._apply_fields(
-            "students",
-            student,
-            {
-                "student_id": "TEST_ANDROID_PATH",
-                "full_name": "Test Android Path",
-                "photo_path": "/storage/emulated/0/avatar.jpg",
-                "face_embedding": [0.1] * 192,
-                "checkin_password": "123456",
-            },
-            is_new=True,
-        )
+    assert student.student_id == "TEST_ANDROID_PATH"
+    assert getattr(student, "photo_path", None) is None
+    assert getattr(student, "face_embedding", None) is None
+    assert getattr(student, "face_embedding_512", None) is None
+    assert getattr(student, "face_embedding_512_model", None) is None

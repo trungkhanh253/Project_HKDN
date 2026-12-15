@@ -74,7 +74,12 @@ def test_students_success_is_logged_with_vector_flags(app_client, monkeypatch, c
             "photo_path": "abc.jpg",
             "face_embedding": [0.1] * 192,
             "face_embedding_512": [0.2] * 512,
-        }
+        },
+        to_public_dict=lambda: {
+            "student_id": "SV_LOG_02",
+            "full_name": "Nguyen Van B",
+            "photo_path": "abc.jpg",
+        },
     )
     monkeypatch.setattr(
         routes.StudentRegistrationService,
@@ -94,12 +99,21 @@ def test_students_success_is_logged_with_vector_flags(app_client, monkeypatch, c
         )
 
     assert resp.status_code == 201
+    body = resp.get_json()
+    student = body["student"]
+
+    assert student["student_id"] == "SV_LOG_02"
+
+    assert "face_embedding" not in student
+    assert "face_embedding_512" not in student
+    assert "checkin_password" not in student
     assert any(
         "method=POST" in rec.message
         and "status=201" in rec.message
         and "error_code=None" in rec.message
-        and "has_192=True" in rec.message
-        and "has_512=True" in rec.message
+        and "has_192=False" in rec.message
+        and "has_512=False" in rec.message
+        and "has_photo=True" in rec.message
         for rec in caplog.records
     )
 

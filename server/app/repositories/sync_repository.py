@@ -717,20 +717,9 @@ class SyncRepository(BaseRepository):
                 if field in item:
                     setattr(obj, field, item[field])
 
-                       # Bắt buộc đăng ký khuôn mặt khi tạo sinh viên mới.
-            # Không sử dụng photo_path và vector từ Android.
-            if (
-                is_new
-                and obj.deleted_at is None
-                and not raw_photo_data
-            ):
-                raise ValueError(
-                    "Đăng ký sinh viên bắt buộc phải có ảnh "
-                    "khuôn mặt để Server tạo vector 512D."
-                )
-
-            # BUG-SYNC-01: Tự động hash mật khẩu điểm danh thô sang pbkdf2_sha256$,
-            # giữ nguyên hash hợp lệ ($checkin$, pbkdf2_sha256$), từ chối rỗng/sai kiểu dữ liệu.
+            # BUG-SYNC-01: Hash mật khẩu điểm danh thô sang $checkin$.
+            # Giữ nguyên hash Android hợp lệ, từ chối hash cũ
+            # và dữ liệu không hợp lệ.
             if "checkin_password" in item:
                 obj.checkin_password = _format_checkin_password_on_push(item["checkin_password"])
 
@@ -740,22 +729,6 @@ class SyncRepository(BaseRepository):
             if raw_photo_data:
                 SyncRepository._process_student_offline_photo(obj, raw_photo_data, is_new=is_new)
 
-            # Bắt buộc sinh viên mới hoặc sinh viên
-            # được khôi phục phải có dữ liệu khuôn mặt.
-            if (
-                obj.deleted_at is None
-                and (is_new or previous_deleted_at is not None)
-            ):
-                if (
-                    obj.face_embedding_512 is None
-                    or obj.face_embedding_512_model != "mbf"
-                    or not obj.photo_path
-                    or not obj.photo_sha256
-                ):
-                    raise ValueError(
-                        "Đăng ký sinh viên thất bại: "
-                        "Dữ liệu khuôn mặt không đầy đủ."
-                    )
 
         elif table_name == "enrollments":
             student_id = item.get("student_id") or getattr(obj, "student_id", None)

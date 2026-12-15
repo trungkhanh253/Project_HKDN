@@ -248,7 +248,7 @@ def test_sync_serialization_does_not_expose_sensitive_fields():
                 "password": "secret",
                 "reset_token": "secret",
                 "expire_at": 123456,
-                "checkin_password": "pbkdf2_sha256$test",
+                "checkin_password": "$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec",
                 "face_embedding": [0.1] * 192,
             }
 
@@ -271,7 +271,7 @@ def test_sync_serialization_does_not_expose_sensitive_fields():
         assert field not in student_result
 
     assert student_result["face_embedding"] == [0.1] * 192
-    assert student_result["checkin_password"] == "pbkdf2_sha256$test"
+    assert student_result["checkin_password"] == "$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec"
 
 
 @pytest.mark.parametrize("flat_mode", [False, True])
@@ -344,7 +344,7 @@ def test_sync_pull_response_has_no_sensitive_fields(
             if password_hash is not None:
                 assert isinstance(password_hash, str)
                 assert password_hash.startswith(
-                    ("pbkdf2_sha256$", "$checkin$")
+                    ("$checkin$",)
                 )
 
             embedding = record.get("face_embedding")
@@ -377,7 +377,7 @@ def test_sync_pull_response_has_no_sensitive_fields(
                 assert key not in rec, f"Sensitive field leaked in students: {key}"
             if "checkin_password" in rec and rec["checkin_password"]:
                 pwd = str(rec["checkin_password"])
-                assert pwd.startswith(("pbkdf2_sha256$", "$checkin$", "pbkdf2:")), (
+                assert pwd.startswith("$checkin$"), (
                     f"Plaintext checkin_password leaked in students: {pwd}"
                 )
         else:

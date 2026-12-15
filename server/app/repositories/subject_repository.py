@@ -13,6 +13,7 @@ MAX_SEMESTER_FUTURE_YEARS = 5
 
 ALLOWED_ENROLLMENT_STATUSES = {
     "enrolled": "Enrolled",
+    "not enrolled": "Not Enrolled",
     "active": "ACTIVE",
     "pending": "Pending",
     "completed": "Completed",

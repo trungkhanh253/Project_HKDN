@@ -14,7 +14,8 @@ import math
 import types
 import uuid
 from unittest.mock import MagicMock, patch
-
+import os
+from pathlib import Path
 import pytest
 
 from app.repositories.sync_repository import SyncRepository
@@ -191,13 +192,20 @@ def test_unit_preserve_legacy_r50_vector_on_errors_and_metadata_update():
     assert student.face_embedding_512 == old_r50
     assert student.face_embedding_512_model == "r50"
 
-    # 2. Gửi ảnh hỏng/corrupt -> giữ nguyên r50 + ảnh cũ
-    SyncRepository._apply_fields(
-        "students",
-        student,
-        {"student_id": "SV_LEGACY_R50", "photo_base64": "not-valid-base64!!!"},
-        is_new=False,
-    )
+    # 2. Ảnh không hợp lệ phải bị từ chối.
+    with pytest.raises(
+        ValueError,
+        match="Ảnh sinh viên không hợp lệ"
+    ):
+        SyncRepository._apply_fields(
+            "students",
+            student,
+            {
+                "student_id": "SV_LEGACY_R50",
+                "photo_base64": "not-valid-base64!!!"
+            },
+            is_new=False,
+        )
     assert student.face_embedding_512 == old_r50
     assert student.face_embedding_512_model == "r50"
     assert student.photo_path == "old_r50.jpg"
@@ -223,12 +231,19 @@ def test_unit_preserve_legacy_r50_vector_on_errors_and_metadata_update():
             patch.object(SyncRepository, "_ensure_photo_not_duplicate"),
             patch("app.services.face_service_client.get_face_service_client", return_value=fake_client),
         ):
-            SyncRepository._apply_fields(
-                "students",
-                student,
-                {"student_id": "SV_LEGACY_R50", "photo_base64": photo_b64},
-                is_new=False,
-            )
+            with pytest.raises(
+                ValueError,
+                match="Không thể tạo vector khuôn mặt"
+            ):
+                SyncRepository._apply_fields(
+                    "students",
+                    student,
+                    {
+                        "student_id": "SV_LEGACY_R50",
+                        "photo_base64": photo_b64
+                    },
+                    is_new=False,
+                )
 
         assert student.face_embedding_512 == old_r50
         assert student.face_embedding_512_model == "r50"
@@ -293,41 +308,64 @@ def test_unit_duplicate_photo_and_duplicate_face_blocked():
 
 
 def test_unit_idempotent_retry_same_photo_skips_reextract():
-    """Task 18: Retry gửi lại cùng ảnh khi sinh viên đã có MBF -> bỏ qua lưu lại & gọi thừa Face Service."""
     raw_img = b"same_student_photo_bytes_retry" * 10
     photo_b64 = base64.b64encode(raw_img).decode("ascii")
     digest = hashlib.sha256(raw_img).hexdigest()
+
     existing_mbf = _unit_vec(512, 0.9)
+    existing_192 = _unit_vec(192, 0.3)
 
     student = _FakeStudentRow(
         student_id="SV_RETRY",
         photo_path="existing.jpg",
         photo_sha256=digest,
+        face_embedding=existing_192,
         face_embedding_512=existing_mbf,
         face_embedding_512_model="mbf",
     )
+
     fake_client = MagicMock()
     fake_client.mock = False
 
     with (
-        patch("app.services.student_photo_service.StudentPhotoService.normalize_avatar", return_value=raw_img),
-        patch("app.services.student_photo_service.StudentPhotoService.compute_sha256", return_value=digest),
-        patch("app.services.student_photo_service.StudentPhotoService.save_photo_from_bytes") as mock_save,
-        patch.object(SyncRepository, "_ensure_photo_not_duplicate"),
-        patch("app.services.face_service_client.get_face_service_client", return_value=fake_client),
+        patch(
+            "app.services.student_photo_service.StudentPhotoService.normalize_avatar",
+            return_value=raw_img
+        ),
+        patch(
+            "app.services.student_photo_service.StudentPhotoService.compute_sha256",
+            return_value=digest
+        ),
+        patch(
+            "app.services.student_photo_service.StudentPhotoService.save_photo_from_bytes"
+        ) as mock_save,
+        patch.object(
+            SyncRepository,
+            "_ensure_photo_not_duplicate"
+        ),
+        patch(
+            "app.services.face_service_client.get_face_service_client",
+            return_value=fake_client
+        ),
     ):
         SyncRepository._apply_fields(
             "students",
             student,
-            {"student_id": "SV_RETRY", "photo_base64": photo_b64},
+            {
+                "student_id": "SV_RETRY",
+                "photo_base64": photo_b64,
+            },
             is_new=False,
         )
 
     fake_client.extract_embeddings.assert_not_called()
     mock_save.assert_not_called()
+
+    assert student.face_embedding == existing_192
     assert student.face_embedding_512 == existing_mbf
     assert student.face_embedding_512_model == "mbf"
-
+    assert student.photo_path == "existing.jpg"
+    assert student.photo_sha256 == digest
 
 def test_unit_pull_safe_dict_strips_512_and_512_model():
     """Task 16 & 17: Pull giữ nguyên contract Android cũ -> lọc bỏ cả face_embedding_512 và face_embedding_512_model."""
@@ -338,7 +376,7 @@ def test_unit_pull_safe_dict_strips_512_and_512_model():
     row = _FakeStudentRow(
         student_id="SV_PULL_1",
         photo_path="avatar.jpg",
-        checkin_password="pbkdf2_sha256$260000$salt$hash",
+        checkin_password="$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec",
         face_embedding=_unit_vec(192),
         face_embedding_512=_unit_vec(512),
         face_embedding_512_model="mbf",
@@ -355,7 +393,7 @@ def test_unit_pull_safe_dict_strips_512_and_512_model():
     assert len(safe["face_embedding"]) == 192
     assert safe["photo_base64"] == photo_b64
     assert safe["photo_sha256"] == expected_sha
-    assert safe["checkin_password"] == "pbkdf2_sha256$260000$salt$hash"
+    assert safe["checkin_password"] == "$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec"
 
 
 # ============================================================================
@@ -390,7 +428,14 @@ def test_sync_push_and_pull_avatar_never_leaks_512_or_model(api_auth, v1):
     student_id = f"SV_MBF_{uuid.uuid4().hex[:8].upper()}"
     vector_192 = _unit_vec(192, 0.11)
     # Ảnh duy nhất theo uuid để tránh đụng SHA-256 giữa các lần chạy test
-    raw_img = _make_jpeg_bytes(width=140, height=140, color="navy")
+    photo_path = os.getenv("TEST_FACE_IMAGE_PATH")
+
+    if not photo_path:
+        pytest.skip(
+            "Chưa cấu hình TEST_FACE_IMAGE_PATH"
+        )
+
+    raw_img = Path(photo_path).read_bytes()
     photo_b64 = base64.b64encode(raw_img).decode("ascii")
 
     r_init = api_auth.get(f"{v1}/sync/status")
@@ -408,7 +453,7 @@ def test_sync_push_and_pull_avatar_never_leaks_512_or_model(api_auth, v1):
                     "face_embedding_512": [0.99] * 512,
                     "face_embedding_512_model": "r50",
                     "photo_base64": photo_b64,
-                    "checkin_password": "pbkdf2_sha256$260000$test$validhash",
+                    "checkin_password": "$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec",
                     "updated_at": "2026-12-06T10:00:00Z",
                 }
             ]

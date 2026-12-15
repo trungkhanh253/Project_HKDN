@@ -52,7 +52,7 @@ def seeded_entities(v1, tokens):
             "students": [{
                 "student_id": stu_sadm,
                 "full_name": "Sinh Viên Bảo Mật",
-                "checkin_password": "pbkdf2_sha256$260000$salt$hash==",
+                "checkin_password": '$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec',
                 "face_embedding": [0.1] * 192,
                 "uuid": str(uuid.uuid4()),
                 "updated_at": "2026-12-08T08:00:00Z",

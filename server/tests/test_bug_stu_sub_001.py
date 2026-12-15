@@ -40,10 +40,12 @@ except ImportError:  # Cho phép chạy trực tiếp bằng `python test_bug_st
     pytest = None  # type: ignore[assignment]
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-ROUTES_PATH = REPO_ROOT / "server" / "app" / "routes.py"
+SERVER_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = SERVER_ROOT.parent
+
+ROUTES_PATH = SERVER_ROOT / "app" / "routes.py"
 DOCS_OPENAPI_PATH = REPO_ROOT / "docs" / "openapi.yml"
-APP_OPENAPI_PATH = REPO_ROOT / "server" / "app" / "openapi.yml"
+APP_OPENAPI_PATH = SERVER_ROOT / "app" / "openapi.yml"
 
 
 # ============================================================================
@@ -143,12 +145,14 @@ def _isolated_flask_subject_env():
     saved_attrs: list[tuple[object, str, object, bool]] = []
 
     def _patch_attr(target: object, name: str, value: object) -> None:
-        had_attr = hasattr(target, name)
-        old_val = getattr(target, name, None)
+        attrs = vars(target)
+        had_attr = name in attrs
+        old_val = attrs.get(name)
+
         saved_attrs.append((target, name, old_val, had_attr))
         setattr(target, name, value)
 
-    server_dir = str(REPO_ROOT / "server")
+    server_dir = str(SERVER_ROOT)
     added_path = False
     if server_dir not in sys.path:
         sys.path.insert(0, server_dir)
