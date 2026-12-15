@@ -74,6 +74,7 @@ from app.services.student_photo_service import (
 )
 
 from app.services.face_service_client import (
+    FaceServiceError,
     FaceServiceAuthError,
     FaceServiceModelMismatchError,
     FaceServiceUnavailableError,
@@ -1069,6 +1070,18 @@ def create_student():
             "Face Service chưa sẵn sàng.",
             503
         )
+    except FaceServiceError:
+        db.session.rollback()
+
+        current_app.logger.exception(
+            "Face Service failed during student registration"
+        )
+
+        return error_response(
+            "FACE_SERVICE_ERROR",
+            "Face Service không thể xử lý ảnh sinh viên.",
+            502
+        )
 
     except StudentRegistrationError as exc:
         db.session.rollback()
@@ -1102,7 +1115,7 @@ def create_student():
     return jsonify({
         "status": "created",
         "message": "Tạo sinh viên thành công.",
-        "student": student.to_dict()
+        "student": student.to_public_dict()
     }), 201
 
 
@@ -1148,17 +1161,72 @@ def update_student(student_id: str):
             )
 
     try:
-        # Cập nhật ảnh bằng multipart/form-data
+        # Cập nhật sinh viên bằng multipart/form-data
         if request.mimetype == "multipart/form-data":
 
             photo = request.files.get("photo")
+            form_data = request.form.to_dict()
 
-            updated = (
-                StudentRegistrationService.update_student_photo(
-                    student_id,
-                    photo
+            allowed_fields = {
+                "full_name",
+                "email",
+                "phone",
+            }
+
+            unknown_fields = set(form_data) - allowed_fields
+
+            if unknown_fields:
+                return error_response(
+                    "INVALID_REQUEST",
+                    "Trường không được hỗ trợ: "
+                    + ", ".join(sorted(unknown_fields)),
+                    400
                 )
+
+            data = {
+                field: form_data[field].strip()
+                for field in allowed_fields
+                if field in form_data
+            }
+
+            # Kiểm tra thông tin sinh viên
+            validation_err = validate_student_fields(
+                full_name=data.get("full_name"),
+                phone=data.get("phone"),
+                email=data.get("email"),
+                require_full_name=("full_name" in data),
             )
+
+            if validation_err:
+                return error_response(
+                    "VALIDATION_ERROR",
+                    validation_err,
+                    422
+                )
+
+            if photo is not None:
+                # Cập nhật cả ảnh và thông tin
+                updated = (
+                    StudentRegistrationService.update_student_photo(
+                        student_id,
+                        photo,
+                        student_data=data,
+                    )
+                )
+
+            elif data:
+                # Chỉ cập nhật thông tin
+                updated = StudentRepository.update_student(
+                    student_id,
+                    data
+                )
+
+            else:
+                return error_response(
+                    "INVALID_REQUEST",
+                    "Không có dữ liệu cần cập nhật.",
+                    400
+                )
 
         # Giữ chức năng cập nhật thông tin bằng JSON
         else:
@@ -1259,6 +1327,19 @@ def update_student(student_id: str):
             "Face Service chưa sẵn sàng.",
             503
         )
+
+    except FaceServiceError:
+        db.session.rollback()
+
+        current_app.logger.exception(
+            "Face Service failed during student update"
+        )
+
+        return error_response(
+            "FACE_SERVICE_ERROR",
+            "Face Service không thể xử lý ảnh sinh viên.",
+            502
+        )
     
     except FaceAlreadyRegisteredError as exc:
         return _face_already_registered_response(exc, admin)
@@ -1283,7 +1364,7 @@ def update_student(student_id: str):
     return jsonify({
         "status": "updated",
         "message": "Cập nhật sinh viên thành công.",
-        "student": updated.to_dict()
+        "student": updated.to_public_dict()
     }), 200
 
 

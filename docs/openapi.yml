@@ -209,8 +209,8 @@ components:
           example: Nhập môn Lập trình
         time_slot:
           type: string
-          nullable: true
-          example: Thứ 2 (07:30 - 09:30)
+          example: 'Thứ 3 - 09:30 đến 11:30'
+          description: Lịch học theo thứ trong tuần và giờ bắt đầu, giờ kết thúc. Hỗ trợ cả định dạng có dấu ngoặc.
         created_by:
           type: string
           nullable: true
@@ -671,8 +671,8 @@ components:
           example: Nhập môn Lập trình
         time_slot:
           type: string
-          nullable: true
-          example: Thứ 2 (07:30 - 09:30)
+          example: 'Thứ 3 - 09:30 đến 11:30'
+          description: Lịch học theo thứ trong tuần và giờ bắt đầu, giờ kết thúc. Hỗ trợ cả định dạng có dấu ngoặc.
         instructor_id:
           type: string
           nullable: true
@@ -700,8 +700,8 @@ components:
           example: Nhập môn Lập trình
         time_slot:
           type: string
-          nullable: true
-          example: Thứ 2 (07:30 - 09:30)
+          example: 'Thứ 3 - 09:30 đến 11:30'
+          description: Lịch học theo thứ trong tuần và giờ bắt đầu, giờ kết thúc. Hỗ trợ cả định dạng có dấu ngoặc.
         instructor_id:
           type: string
           nullable: true
@@ -950,7 +950,7 @@ components:
         message:
           type: string
         student:
-          $ref: '#/components/schemas/StudentRecord'
+          $ref: '#/components/schemas/StudentPublic'
       required:
       - status
       - message
@@ -982,12 +982,25 @@ components:
       - photo
     StudentPhotoUpdate:
       type: object
+      additionalProperties: false
+      minProperties: 1
       properties:
+        full_name:
+          type: string
+          example: Nguyễn Văn A
+
+        email:
+          type: string
+          format: email
+          example: student@example.com
+
+        phone:
+          type: string
+          example: '0901234567'
+
         photo:
           type: string
           format: binary
-      required:
-      - photo
     FaceAttendanceRequest:
       type: object
       properties:
@@ -1345,8 +1358,8 @@ components:
           example: Nhập môn Lập trình
         time_slot:
           type: string
-          nullable: true
-          example: Thứ 2 (07:30 - 09:30)
+          example: 'Thứ 3 - 09:30 đến 11:30'
+          description: Lịch học theo thứ trong tuần và giờ bắt đầu, giờ kết thúc. Hỗ trợ cả định dạng có dấu ngoặc.
         created_by:
           type: string
           nullable: true
@@ -2866,6 +2879,15 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: 'Mã lỗi: INTERNAL_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: >
+            FACE_SERVICE_ERROR,
+            FACE_SERVICE_AUTH_ERROR,
+            FACE_SERVICE_MODEL_MISMATCH.
           content:
             application/json:
               schema:
@@ -4618,6 +4640,15 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: 'Mã lỗi: INTERNAL_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: >
+            FACE_SERVICE_ERROR,
+            FACE_SERVICE_AUTH_ERROR,
+            FACE_SERVICE_MODEL_MISMATCH.
           content:
             application/json:
               schema:

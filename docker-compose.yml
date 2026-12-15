@@ -48,7 +48,7 @@ services:
     build: ./server
     container_name: hkdn_api
     env_file: .env
-    command: gunicorn -w 4 -k gevent "app:create_app()" --bind 0.0.0.0:5000
+    command: gunicorn -w 4 -k gevent "app:create_app()" --bind 0.0.0.0:5000  --timeout 120
     volumes:
       - ./server:/app
       - ./docs:/docs:ro
@@ -67,8 +67,8 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - MAIL_FROM=${MAIL_FROM:-}
       - RESET_TOKEN_TTL_SECONDS=${RESET_TOKEN_TTL_SECONDS:-120}
-      - FACE_SERVICE_URL=http://host.docker.internal:8000
-      - FACE_SERVICE_BASE_URL=http://host.docker.internal:8000
+      - FACE_SERVICE_URL=${FACE_SERVICE_URL:-http://face-service:8000}
+      - FACE_SERVICE_BASE_URL=${FACE_SERVICE_BASE_URL:-http://face-service:8000}
       - FACE_SERVICE_EMBEDDINGS_PATH=${FACE_SERVICE_EMBEDDINGS_PATH:-/v1/embeddings}
       - FACE_SERVICE_HEALTH_PATH=${FACE_SERVICE_HEALTH_PATH:-/health}
       - FACE_SERVICE_DEFAULT_DETECTOR=${FACE_SERVICE_DEFAULT_DETECTOR:-retinaface}

@@ -282,16 +282,37 @@ def _get_scheduled_session_dates(
 
     slot = (subject.time_slot or "").strip()
 
-    # Ví dụ: Thứ 2 - 7:00 đến 9:15
-    match = re.fullmatch(
+    # Chuẩn hóa các định dạng lịch học
+    patterns = (
+        # Thứ 3 - 09:30 đến 11:30
+        # Thứ 3 - 09:30 - 11:30
         r"(Thứ\s*[2-7]|Chủ\s*nhật|CN)"
-        r"\s*-\s*"
+        r"\s*[-–]\s*"
         r"(\d{1,2}:\d{2})"
         r"\s*(?:đến|-|–)\s*"
         r"(\d{1,2}:\d{2})",
-        slot,
-        re.IGNORECASE,
+
+        # Thứ 3 (09:30 - 11:30)
+        # Thứ 3 (09:30 đến 11:30)
+        r"(Thứ\s*[2-7]|Chủ\s*nhật|CN)"
+        r"\s*\(\s*"
+        r"(\d{1,2}:\d{2})"
+        r"\s*(?:đến|-|–)\s*"
+        r"(\d{1,2}:\d{2})"
+        r"\s*\)",
     )
+
+    match = None
+
+    for pattern in patterns:
+        match = re.fullmatch(
+            pattern,
+            slot,
+            re.IGNORECASE,
+        )
+
+        if match:
+            break
 
     if not match:
         raise ValueError(

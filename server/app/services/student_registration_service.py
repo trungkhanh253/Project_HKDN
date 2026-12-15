@@ -308,7 +308,12 @@ class StudentRegistrationService:
     # ---------- Đổi ảnh ----------
 
     @classmethod
-    def update_student_photo(cls, student_id, photo):
+    def update_student_photo(
+        cls,
+        student_id,
+        photo,
+        student_data=None,
+    ):
         student = StudentRepository.get_by_id(student_id)
 
         if not student:
@@ -348,13 +353,26 @@ class StudentRegistrationService:
         try:
             new_photo = StudentPhotoService.save_photo(photo)
 
+            allowed_fields = (
+                "full_name",
+                "email",
+                "phone",
+            )
+
             update_data = {
+                field: student_data[field]
+                for field in allowed_fields
+                if student_data is not None
+                and field in student_data
+            }
+
+            update_data.update({
                 "photo_path": new_photo,
                 "photo_sha256": digest,
                 "face_embedding": embedding_192,
                 "face_embedding_512": embedding_512,
                 "face_embedding_512_model": embedding_model,
-            }
+            })
 
             updated = StudentRepository.update_student(
                 student_id,
