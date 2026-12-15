@@ -1,5 +1,15 @@
 import hashlib
 import json
+from app.auth import (
+    decode_jwt_token,
+    extract_bearer_token,
+    require_auth,
+)
+from app import qr_limits, qr_verification
+
+from app.routes import error_response
+
+from redis.exceptions import RedisError
 
 from flask import current_app
 
@@ -64,15 +74,68 @@ qr_bp = Blueprint(
 )
 
 
+QR_PROTOCOL = "IRIAEGIS_QR_V1"
+
+QR_CAPTURE_CONTRACT = "LOCAL_ACTIVE_PASSIVE_PHOTO_V1"
+
+QR_VERIFICATION_CONTRACT = "SERVER_FACE512_LIVENESS_V1"
+
+
+def _qr_ready():
+    # Keep disabled until trusted server-side
+    # liveness and shared rate limiting are integrated.
+    return False
+
+
 @qr_bp.get("/attendance/qr/capabilities")
 def qr_capabilities():
-    return jsonify({
-        "qr_supported": True,
-        "online_required": True,
-        "context_contract": CONTRACT,
-        "context_modes": sorted(MODES),
-        "prepare_required": True,
-    }), 200
+
+    token = extract_bearer_token()
+
+    if not token:
+        return error_response(
+            "MISSING_TOKEN",
+            "Authentication required.",
+            401,
+        )
+
+    try:
+        payload = decode_jwt_token(
+            token,
+            expected_type="access",
+        )
+
+    except (ValueError, TypeError, OverflowError):
+        return error_response(
+            "INVALID_TOKEN",
+            "Authentication required.",
+            401,
+        )
+
+    except RedisError:
+        return error_response(
+            "AUTH_SERVICE_UNAVAILABLE",
+            "Authentication service unavailable.",
+            503,
+        )
+
+    def body():
+        response = jsonify({
+            "enabled": _qr_ready(),
+            "protocol": QR_PROTOCOL,
+            "capture_contract": QR_CAPTURE_CONTRACT,
+            "verification_contract": QR_VERIFICATION_CONTRACT,
+            "context_contract": CONTRACT,
+        })
+
+        response.headers["Cache-Control"] = "no-store"
+
+        return response, 200
+
+    if payload.get("principal_type") == "student":
+        return require_student(body)()
+
+    return require_auth(body)()
 
 
 @qr_bp.post(
@@ -81,14 +144,54 @@ def qr_capabilities():
 @session_endpoint
 def issue_qr_ticket(subject_id, session_id):
 
+    if not _qr_ready():
+        raise SessionError(
+            "QR_VERIFIER_UNAVAILABLE",
+            "Trusted Face512/liveness integration is pending.",
+            503,
+        )
+
+    data = request.get_json(silent=True)
+
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"expected_session_version"}
+    ):
+        raise SessionError(
+            "VALIDATION_ERROR",
+            "Invalid request body.",
+            422,
+        )
+
     subject, actor = _course(subject_id)
 
     session = _session(subject_id, session_id)
 
-    if session.state != "OPEN":
+    if (
+        type(data["expected_session_version"]) is not int
+        or session.state != "OPEN"
+        or session.version != data["expected_session_version"]
+    ):
         raise SessionError(
-            "SESSION_NOT_OPEN",
-            "Session is not open.",
+            "SESSION_CONFLICT",
+            "Session changed or closed.",
+            409,
+        )
+    if not qr_limits.allow(
+        "ticket",
+        actor.admin_id,
+        session_id,
+        15,
+    ):
+        raise SessionError(
+            "QR_RATE_LIMITED",
+            "Too many requests or shared limiter unavailable; retry later.",
+            429,
+        )
+    if not subject.instructor_id:
+        raise SessionError(
+            "COURSE_UNASSIGNED",
+            "Assign a teacher before issuing classroom tickets.",
             409,
         )
 
@@ -132,17 +235,29 @@ def issue_qr_ticket(subject_id, session_id):
         policy_version=policy.version,
     )
 
-    return jsonify({
-        "ticket": ticket,
-        "ticket_id": payload["ticket_id"],
+    if not 32 <= len(ticket) <= 768:
+        raise SessionError(
+            "QR_TICKET_INVALID",
+            "Unable to issue a compatible QR ticket.",
+            500,
+        )
+
+    response = jsonify({
+        "protocol": QR_PROTOCOL,
         "subject_id": subject_id,
         "session_id": session_id,
+        "session_version": session.version,
+        "ticket": ticket,
+        "server_time_ms": payload["issued_at_ms"],
         "expires_at_ms": payload["expires_at_ms"],
-        "ttl_seconds": QR_TICKET_TTL_SECONDS,
-    }), 201
+    })
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return response, 200
 
 
-QR_EXCHANGE_TTL_SECONDS = 120
+QR_EXCHANGE_TTL_SECONDS = 90
 
 
 def _qr_error(code, message, status):
@@ -156,19 +271,35 @@ def _qr_error(code, message, status):
     }), status
 
 
-def _exchange_response(exchange, status=201):
-    return jsonify({
+def _exchange_response(exchange, context_policy):
+    response = jsonify({
+        "protocol": QR_PROTOCOL,
+        "verification_contract": QR_VERIFICATION_CONTRACT,
         "exchange_id": exchange.exchange_id,
         "client_event_id": exchange.client_event_id,
         "subject_id": exchange.subject_id,
         "session_id": exchange.session_id,
+        "student_id": exchange.student_id,
+        "server_time_ms": int(time.time() * 1000),
         "expires_at_ms": exchange.expires_at_ms,
-    }), status
+        "context_policy": context_policy,
+    })
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return response, 200
 
 
 @qr_bp.post("/student/me/qr-check-ins/prepare")
 @require_student
 def prepare_qr_checkin():
+
+    if not _qr_ready():
+        return _qr_error(
+            "QR_VERIFIER_UNAVAILABLE",
+            "Trusted Face512/liveness integration is pending.",
+            503,
+        )
 
     data = request.get_json(silent=True)
 
@@ -283,7 +414,17 @@ def prepare_qr_checkin():
             "Context policy has changed.",
             409,
         )
-
+    if not qr_limits.allow(
+        "prepare",
+        account.account_id,
+        session.session_id,
+        10,
+    ):
+        return _qr_error(
+            "QR_RATE_LIMITED",
+            "Too many requests or shared limiter unavailable; retry later.",
+            429,
+        )
     # 4. Kiểm tra sinh viên
     student = Student.query.filter_by(
         student_id=student_id,
@@ -382,7 +523,10 @@ def prepare_qr_checkin():
                 409,
             )
 
-        return _exchange_response(existing, 200)
+        return _exchange_response(
+            existing,
+            {**policy.policy, "version": policy.version},
+        )
 
     # 9. Tạo QR Exchange
     exchange = StudentQrExchange(
@@ -413,29 +557,57 @@ def prepare_qr_checkin():
             409,
         )
 
-    return _exchange_response(exchange)
+    return _exchange_response(
+        exchange,
+        {**policy.policy, "version": policy.version},
+    )
 
-def _commit_response(commit, status=201):
-    return jsonify({
+def _commit_response(commit, subject_id, status=201):
+    response = jsonify({
+        "protocol": QR_PROTOCOL,
+        "verification_contract": QR_VERIFICATION_CONTRACT,
         "exchange_id": commit.exchange_id,
         "client_event_id": commit.client_event_id,
+        "subject_id": subject_id,
         "session_id": commit.session_id,
         "student_id": commit.student_id,
         "status": commit.status,
-        "method": "FACE",
-        "committed": True,
-    }), status
+        "method": "QR_FACE",
+        "recorded": True,
+    })
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return response, status
 
 
 @qr_bp.post("/student/me/qr-check-ins")
 @require_student
 def commit_qr_checkin():
+    received_at = time.monotonic()
+
+    if not _qr_ready():
+        return _qr_error(
+            "QR_VERIFIER_UNAVAILABLE",
+            "Trusted Face512/liveness integration is pending.",
+            503,
+        )
+    if (
+        request.content_length is None
+        or request.content_length > 2 * 1024 * 1024 + 65536
+    ):
+        return _qr_error(
+            "PAYLOAD_TOO_LARGE",
+            "QR request exceeds the bounded upload size.",
+            413,
+        )
 
     # 1. Validate request
     if (
         set(request.form) != {
             "exchange_id",
             "client_event_id",
+            "evidence_kind",
             "context",
         }
         or set(request.files) != {"photo"}
@@ -450,6 +622,15 @@ def commit_qr_checkin():
             "Invalid QR commit request.",
             422,
         )
+    if (
+        request.form["evidence_kind"] != QR_CAPTURE_CONTRACT
+        or len(request.form["context"]) > 8192
+    ):
+        return _qr_error(
+            "VALIDATION_ERROR",
+            "Unsupported capture contract.",
+            422,
+        )
 
     try:
         exchange_id = str(
@@ -460,12 +641,28 @@ def commit_qr_checkin():
             UUID(request.form["client_event_id"])
         )
 
+        context_envelope = json.loads(
+            request.form["context"]
+        )
+
+        if (
+            not isinstance(context_envelope, dict)
+            or set(context_envelope) != {
+                "policy_version",
+                "signals",
+            }
+            or type(context_envelope["policy_version"]) is not int
+        ):
+            raise ValueError("Invalid context binding")
+
+        context_policy_version = context_envelope["policy_version"]
+
         context = evidence(
-            json.loads(request.form["context"])
+            context_envelope["signals"]
         )
 
         context_bytes = json.dumps(
-            context,
+            context_envelope,
             sort_keys=True,
             separators=(",", ":"),
             allow_nan=False,
@@ -481,14 +678,14 @@ def commit_qr_checkin():
     # 2. Validate photo
     photo = request.files["photo"]
 
-    max_photo_size = 5 * 1024 * 1024
+    max_photo_size = 2 * 1024 * 1024
 
     image_bytes = photo.read(max_photo_size + 1)
 
     if len(image_bytes) > max_photo_size:
         return _qr_error(
             "IMAGE_TOO_LARGE",
-            "Photo exceeds 5 MB.",
+            "Photo exceeds 2 MiB.",
             413,
         )
 
@@ -597,7 +794,17 @@ def commit_qr_checkin():
             "Student session is no longer valid.",
             401,
         )
-
+    if not qr_limits.allow(
+        "commit",
+        account_id,
+        exchange.session_id,
+        10,
+    ):
+        return _qr_error(
+            "QR_RATE_LIMITED",
+            "Too many requests or shared limiter unavailable; retry later.",
+            429,
+        )
     # 6. Idempotency
     existing = db.session.get(
         StudentQrCommit,
@@ -611,7 +818,11 @@ def commit_qr_checkin():
             and existing.photo_sha256 == photo_hash
             and existing.context_sha256 == context_hash
         ):
-            return _commit_response(existing, 200)
+            return _commit_response(
+                existing,
+                exchange.subject_id,
+                200,
+            )
 
         return _qr_error(
             "CLIENT_EVENT_CONFLICT",
@@ -715,6 +926,7 @@ def commit_qr_checkin():
         policy is None
         or policy.scope_key != exchange.policy_key
         or policy.version != exchange.policy_version
+        or context_policy_version != exchange.policy_version
     ):
         return _qr_error(
             "POLICY_CONFLICT",
@@ -741,7 +953,43 @@ def commit_qr_checkin():
             "Classroom context verification failed.",
             422,
         )
+        # Verify trusted server-side liveness
+    try:
+        liveness_proof = qr_verification.verify(
+            exchange,
+            image_bytes,
+        )
 
+    except qr_verification.LivenessUnavailable:
+        return _qr_error(
+            "QR_VERIFIER_UNAVAILABLE",
+            "Trusted liveness verification unavailable.",
+            503,
+        )
+
+    except qr_verification.InvalidLiveness:
+        return _qr_error(
+            "LIVENESS_VERIFICATION_FAILED",
+            "Fresh server-bound liveness evidence required.",
+            422,
+        )
+        # QR must not accept mock face verification
+    if (
+        "X-Mock-Face-Matching" in request.headers
+        or "mock_face_matching" in request.form
+    ):
+        return _qr_error(
+            "VALIDATION_ERROR",
+            "Mock face verification is not allowed for QR.",
+            422,
+        )
+    # Reject internal mock face verification for QR
+    if FaceMatchingService._mock_handler is not None:
+        return _qr_error(
+            "QR_VERIFIER_UNAVAILABLE",
+            "Mock face verification is not allowed for QR.",
+            503,
+        )
     # 12. Verify Face
     try:
         outcome = (
@@ -768,7 +1016,39 @@ def commit_qr_checkin():
             outcome.message,
             outcome.http_status,
         )
+        # Recheck trusted liveness after Face Service
+    try:
+        qr_verification.ensure_fresh(liveness_proof)
 
+    except qr_verification.InvalidLiveness:
+        return _qr_error(
+            "LIVENESS_VERIFICATION_FAILED",
+            "Liveness evidence expired during inference.",
+            422,
+        )
+        # Recheck classroom context after Face Service
+    elapsed_ms = max(
+        0,
+        int((time.monotonic() - received_at) * 1000),
+    )
+
+    final_signals = dict(context)
+
+    for field in ("age_ms", "wifi_age_ms"):
+        if final_signals.get(field) is not None:
+            final_signals[field] += elapsed_ms
+
+    final_context_result = assess(
+        policy.policy,
+        final_signals,
+    )
+
+    if final_context_result != "PASS":
+        return _qr_error(
+            final_context_result,
+            "Context expired during verification; measure again.",
+            422,
+        )
     # 13. Recheck expiration after Face Service
     now = datetime.utcnow()
 
@@ -840,4 +1120,8 @@ def commit_qr_checkin():
             409,
         )
 
-    return _commit_response(commit, 201)
+    return _commit_response(
+        commit,
+        exchange.subject_id,
+        201,
+    )
