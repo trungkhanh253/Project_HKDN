@@ -182,7 +182,6 @@ def test_attendance_concurrent_different_uuids(v1, auth, test_context):
     assert all(code == 201 for code in status_codes), f"Lỗi concurrent: {status_codes}"
 
 
-@pytest.mark.xfail(reason="Known backend bug: race condition khi gửi đồng thời trùng UUID trả về 500")
 def test_attendance_concurrent_requests(v1, auth, test_context):
     """5b. Gửi đồng thời nhiều request điểm danh cùng 1 UUID."""
     shared_uuid = str(uuid.uuid4())
