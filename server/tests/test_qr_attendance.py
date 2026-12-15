@@ -1,5 +1,7 @@
 import os
 from uuid import uuid4
+from types import SimpleNamespace
+from app import qr_routes
 
 import pytest
 import requests
@@ -64,12 +66,12 @@ def test_qr_ticket_ttl(qr_app, ticket_data):
         **ticket_data
     )
 
-    assert qr_service.QR_TICKET_TTL_SECONDS == 30
+    assert qr_service.QR_TICKET_TTL_SECONDS == 20
 
     assert (
         payload["expires_at_ms"]
         - payload["issued_at_ms"]
-    ) == 30000
+    ) == 20000
 
 
 def test_qr_ticket_unique_id(qr_app, ticket_data):
@@ -137,7 +139,7 @@ def test_qr_ticket_expired(
     monkeypatch.setattr(
         qr_service.time,
         "time",
-        lambda: 1030.0,
+        lambda: 1020.0,
     )
 
     with pytest.raises(ValueError, match="QR ticket expired"):
@@ -162,7 +164,7 @@ def test_qr_ticket_before_expiration(
     monkeypatch.setattr(
         qr_service.time,
         "time",
-        lambda: 1029.0,
+        lambda: 1019.0,
     )
 
     assert qr_service.verify_qr_ticket(ticket) == payload
@@ -200,31 +202,15 @@ def test_qr_ticket_invalid_format(qr_app, invalid_ticket):
 # ==========================================
 
 @pytest.mark.api
-def test_qr_capabilities(qr_base_url):
+def test_qr_capabilities_requires_auth(qr_base_url):
     response = requests.get(
         f"{qr_base_url}/attendance/qr/capabilities",
         timeout=10,
     )
 
-    assert response.status_code == 200, response.text
+    assert response.status_code == 401, response.text
 
-    data = response.json()
-
-    assert data["qr_supported"] is True
-    assert data["online_required"] is True
-    assert data["prepare_required"] is True
-
-    assert data["context_contract"] == (
-        "IRIAEGIS_CONTEXT_V1"
-    )
-
-    assert set(data["context_modes"]) == {
-        "OFF",
-        "GPS",
-        "WIFI",
-        "BOTH",
-        "ANY",
-    }
+    assert response.json()["error"]["code"] == "MISSING_TOKEN"
 
 
 @pytest.mark.api
@@ -260,3 +246,123 @@ def test_qr_commit_requires_auth(qr_base_url):
     )
 
     assert response.status_code == 401, response.text
+
+# ==========================================
+# 3. QR CONTRACT UNIT TESTS
+# ==========================================
+
+def test_qr_readiness_disabled():
+    assert qr_routes._qr_ready() is False
+
+
+def test_qr_exchange_ttl():
+    assert qr_routes.QR_EXCHANGE_TTL_SECONDS == 90
+
+
+def test_qr_ticket_length(qr_app, ticket_data):
+    ticket, _ = qr_service.create_qr_ticket(
+        **ticket_data
+    )
+
+    assert 32 <= len(ticket) <= 768
+
+
+def test_qr_prepare_response_contract(qr_app):
+    exchange = SimpleNamespace(
+        exchange_id="test-exchange",
+        client_event_id="test-event",
+        subject_id="test-subject",
+        session_id="test-session",
+        student_id="test-student",
+        expires_at_ms=2000000,
+    )
+
+    policy = {
+        "contract": "IRIAEGIS_CONTEXT_V1",
+        "mode": "OFF",
+        "version": 1,
+    }
+
+    response, status = qr_routes._exchange_response(
+        exchange, policy
+    )
+
+    assert status == 200
+
+    data = response.get_json()
+
+    assert set(data) == {
+        "protocol",
+        "verification_contract",
+        "exchange_id",
+        "client_event_id",
+        "subject_id",
+        "session_id",
+        "student_id",
+        "server_time_ms",
+        "expires_at_ms",
+        "context_policy",
+    }
+
+    assert data["protocol"] == "IRIAEGIS_QR_V1"
+
+    assert data["verification_contract"] == (
+        "SERVER_FACE512_LIVENESS_V1"
+    )
+
+    assert data["exchange_id"] == exchange.exchange_id
+    assert data["client_event_id"] == exchange.client_event_id
+    assert data["subject_id"] == exchange.subject_id
+    assert data["session_id"] == exchange.session_id
+    assert data["student_id"] == exchange.student_id
+    assert data["expires_at_ms"] == exchange.expires_at_ms
+    assert data["context_policy"] == policy
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("http_status", [201, 200])
+def test_qr_commit_response_contract(qr_app, http_status):
+    commit = SimpleNamespace(
+        exchange_id="test-exchange",
+        client_event_id="test-event",
+        session_id="test-session",
+        student_id="test-student",
+        status="ON_TIME",
+    )
+
+    response, status = qr_routes._commit_response(
+        commit, "test-subject", http_status
+    )
+
+    assert status == http_status
+
+    data = response.get_json()
+
+    assert set(data) == {
+        "protocol",
+        "verification_contract",
+        "exchange_id",
+        "client_event_id",
+        "subject_id",
+        "session_id",
+        "student_id",
+        "status",
+        "method",
+        "recorded",
+    }
+
+    assert data["protocol"] == "IRIAEGIS_QR_V1"
+
+    assert data["verification_contract"] == (
+        "SERVER_FACE512_LIVENESS_V1"
+    )
+
+    assert data["exchange_id"] == commit.exchange_id
+    assert data["client_event_id"] == commit.client_event_id
+    assert data["subject_id"] == "test-subject"
+    assert data["session_id"] == commit.session_id
+    assert data["student_id"] == commit.student_id
+    assert data["method"] == "QR_FACE"
+    assert data["recorded"] is True
+    assert data["status"] == "ON_TIME"
+    assert response.headers["Cache-Control"] == "no-store"

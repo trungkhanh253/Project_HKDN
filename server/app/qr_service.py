@@ -9,7 +9,7 @@ from uuid import uuid4
 from flask import current_app
 
 
-QR_TICKET_TTL_SECONDS = 30
+QR_TICKET_TTL_SECONDS = 20
 QR_TICKET_CONTRACT = "IRIAEGIS_QR_V1"
 
 
@@ -76,7 +76,7 @@ def create_qr_ticket(
 
 
 def verify_qr_ticket(ticket):
-    if not isinstance(ticket, str) or len(ticket) > 4096:
+    if not isinstance(ticket, str) or not 32 <= len(ticket) <= 768:
         raise ValueError("Invalid QR ticket")
 
     try:
