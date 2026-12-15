@@ -1,0 +1,650 @@
+{
+  "info": {
+    "_postman_id": "a9c4b210-1313-4f88-9b21-thuynew130001",
+    "name": "Project_HKDN - 13 API Mới Đầu + 3 Auth Student (Thanh Thùy)",
+    "description": "Bộ kiểm thử thủ công 16 API tích hợp mới của Đỗ Thị Thanh Thùy (nhánh dev-thuy): Mục 1 (8 API Student Account & Self-service), Mục 2 (5 API Attendance Sessions) và Mục 6 (3 API Auth mở rộng cho Student). Chạy tuần tự thư mục 00 -> 01 -> 02 -> 03 -> 04.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:5000/api/v1" },
+    { "key": "super_email", "value": "admin@hkdn.edu.vn" },
+    { "key": "super_password", "value": "admin123" },
+    { "key": "gv_email", "value": "lecturer@hkdn.edu.vn" },
+    { "key": "gv_password", "value": "lecturer123" },
+    { "key": "super_token", "value": "" },
+    { "key": "gv_token", "value": "" },
+    { "key": "student_id", "value": "" },
+    { "key": "student_email", "value": "" },
+    { "key": "student_password", "value": "Student@123" },
+    { "key": "student_token", "value": "" },
+    { "key": "student_refresh_token", "value": "" },
+    { "key": "subject_id", "value": "" },
+    { "key": "session_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "00. Setup (Đăng nhập Admin/GV & Tạo môn, sinh viên test)",
+      "item": [
+        {
+          "name": "00.1 Login Super Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login Super Admin 200', function () { pm.response.to.have.status(200); });",
+                  "const j = pm.response.json();",
+                  "pm.collectionVariables.set('super_token', j.access_token);",
+                  "const tag = Date.now().toString().slice(-6);",
+                  "pm.collectionVariables.set('student_id', 'SV_PM13_' + tag);",
+                  "pm.collectionVariables.set('student_email', 'sv.pm13.' + tag + '@student.hkdn.local');",
+                  "pm.collectionVariables.set('subject_id', 'MH_PM13_' + tag);",
+                  "pm.collectionVariables.set('session_id', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{base_url}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\"email\": \"{{super_email}}\", \"password\": \"{{super_password}}\"}" }
+          }
+        },
+        {
+          "name": "00.2 Login Giảng viên",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login GV 200', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('gv_token', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{base_url}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\"email\": \"{{gv_email}}\", \"password\": \"{{gv_password}}\"}" }
+          }
+        },
+        {
+          "name": "00.3 GV tạo môn học test",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Tạo môn 201', function () { pm.response.to.have.status(201); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/subjects",
+            "body": { "mode": "raw", "raw": "{\"subject_id\": \"{{subject_id}}\", \"subject_name\": \"Môn Test 13 API Mới\"}" }
+          }
+        },
+        {
+          "name": "00.4 Super Admin tạo sinh viên & ghi danh vào môn",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Tạo SV 201', function () { pm.response.to.have.status(201); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{super_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/students",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"student_id\": \"{{student_id}}\", \"full_name\": \"Nguyễn Kiểm Thử Mới\", \"subject_id\": \"{{subject_id}}\"}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "01. Mục 1 (Phần A) - Cấp & Quản lý tài khoản SV (3 API)",
+      "item": [
+        {
+          "name": "01.1 [API 1] GET /students/{id}/account (trước khi cấp -> NONE)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 status NONE', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().account.status).to.eql('NONE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{super_token}}" }],
+            "url": "{{base_url}}/students/{{student_id}}/account"
+          }
+        },
+        {
+          "name": "01.2 [API 1] GET /students/{id}/account bằng token GV -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('GV bị chặn 403', function () { pm.response.to.have.status(403); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}/students/{{student_id}}/account"
+          }
+        },
+        {
+          "name": "01.3 [API 2] POST /students/{id}/account (cấp tài khoản -> 201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 ACTIVE', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().account.status).to.eql('ACTIVE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{super_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/students/{{student_id}}/account",
+            "body": { "mode": "raw", "raw": "{\"email\": \"{{student_email}}\", \"password\": \"{{student_password}}\"}" }
+          }
+        },
+        {
+          "name": "01.4 [API 2] POST /students/{id}/account lần 2 trùng -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Trùng tài khoản trả 409', function () { pm.response.to.have.status(409); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{super_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/students/{{student_id}}/account",
+            "body": { "mode": "raw", "raw": "{\"email\": \"{{student_email}}\", \"password\": \"{{student_password}}\"}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Mục 6 - 3 API Auth mở rộng cho Student",
+      "item": [
+        {
+          "name": "02.1 [A1] POST /auth/login (Student hợp lệ -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Student login 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.student.role).to.eql('STUDENT');",
+                  "  pm.collectionVariables.set('student_token', j.access_token);",
+                  "  pm.collectionVariables.set('student_refresh_token', j.refresh_token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{base_url}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\"email\": \"{{student_email}}\", \"password\": \"{{student_password}}\"}" }
+          }
+        },
+        {
+          "name": "02.2 [A3] GET /auth/me (Student token -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('GET /auth/me 200 student', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().student.student_id).to.eql(pm.collectionVariables.get('student_id'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{student_token}}" }],
+            "url": "{{base_url}}/auth/me"
+          }
+        },
+        {
+          "name": "02.3 [A2] POST /auth/refresh (Student refresh -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Refresh Student 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('student_token', pm.response.json().access_token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{base_url}}/auth/refresh",
+            "body": { "mode": "raw", "raw": "{\"refresh_token\": \"{{student_refresh_token}}\"}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Mục 1 (Phần B) - Student Self-service (5 API) & Reset Password",
+      "item": [
+        {
+          "name": "03.1 [API 4] GET /student/me -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('GET /student/me 200', function () { pm.response.to.have.status(200); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{student_token}}" }],
+            "url": "{{base_url}}/student/me"
+          }
+        },
+        {
+          "name": "03.2 [API 4] GET /student/me bằng token GV -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('GV gọi /student/me bị chặn 403', function () { pm.response.to.have.status(403); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}/student/me"
+          }
+        },
+        {
+          "name": "03.3 [API 5] PATCH /student/me (sửa phone & email liên hệ -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('PATCH /student/me 200', function () { pm.response.to.have.status(200); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{student_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/student/me",
+            "body": { "mode": "raw", "raw": "{\"phone\": \"0988111222\", \"email\": \"contact.pm@example.com\"}" }
+          }
+        },
+        {
+          "name": "03.4 [API 5] PATCH /student/me cố sửa full_name -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Cấm sửa full_name trả 422', function () { pm.response.to.have.status(422); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{student_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/student/me",
+            "body": { "mode": "raw", "raw": "{\"full_name\": \"Không được phép\"}" }
+          }
+        },
+        {
+          "name": "03.5 [API 6] GET /student/me/courses -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('GET /student/me/courses 200', function () { pm.response.to.have.status(200); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{student_token}}" }],
+            "url": "{{base_url}}/student/me/courses?limit=20&offset=0"
+          }
+        },
+        {
+          "name": "03.6 [API 7] GET /student/me/history -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('GET /student/me/history 200', function () { pm.response.to.have.status(200); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{student_token}}" }],
+            "url": "{{base_url}}/student/me/history?subject_id={{subject_id}}"
+          }
+        },
+        {
+          "name": "03.7 [API 8] GET /student/me/sessions -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('GET /student/me/sessions 200', function () { pm.response.to.have.status(200); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{student_token}}" }],
+            "url": "{{base_url}}/student/me/sessions?limit=20&offset=0"
+          }
+        },
+        {
+          "name": "03.8 [API 3] POST /students/{id}/account/reset-password -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reset password 200', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('student_password', 'NewPass@456');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{super_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/students/{{student_id}}/account/reset-password",
+            "body": { "mode": "raw", "raw": "{\"password\": \"NewPass@456\"}" }
+          }
+        },
+        {
+          "name": "03.9 [API 3] Token cũ sau reset phải bị vô hiệu 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Token cũ trả 401', function () { pm.response.to.have.status(401); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{student_token}}" }],
+            "url": "{{base_url}}/student/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Mục 2 - 5 API Attendance Sessions",
+      "item": [
+        {
+          "name": "04.1 [API 10] POST /subjects/{id}/sessions (tạo DRAFT -> 201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = new Date();",
+                  "const start = new Date(now.getTime() - 10 * 60000).toISOString().replace(/\\.\\d+Z$/, 'Z');",
+                  "const end = new Date(now.getTime() + 50 * 60000).toISOString().replace(/\\.\\d+Z$/, 'Z');",
+                  "pm.variables.set('starts_at', start);",
+                  "pm.variables.set('ends_at', end);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tạo buổi DRAFT 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().session.state).to.eql('DRAFT');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/subjects/{{subject_id}}/sessions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"session_id\": \"{{session_id}}\", \"title\": \"Buổi Postman Test\", \"starts_at\": \"{{starts_at}}\", \"ends_at\": \"{{ends_at}}\"}"
+            }
+          }
+        },
+        {
+          "name": "04.2 [API 9] GET /subjects/{id}/sessions -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Danh sách buổi 200', function () { pm.response.to.have.status(200); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}/subjects/{{subject_id}}/sessions?page=1&page_size=20"
+          }
+        },
+        {
+          "name": "04.3 [API 11] POST /state (DRAFT -> OPEN v0->v1 -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mở buổi OPEN v1', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const s = pm.response.json().session;",
+                  "  pm.expect(s.state).to.eql('OPEN');",
+                  "  pm.expect(s.version).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/state",
+            "body": { "mode": "raw", "raw": "{\"state\": \"OPEN\", \"expected_version\": 0}" }
+          }
+        },
+        {
+          "name": "04.4 [API 12] GET /roster (đã chốt danh sách SV -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Roster có SV đã ghi danh', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().roster.length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/roster"
+          }
+        },
+        {
+          "name": "04.5 [API 13] GET /results (thống kê UNRECORDED -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Results khớp roster_count', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const sum = pm.response.json().summary;",
+                  "  pm.expect(sum.roster_count).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/results"
+          }
+        },
+        {
+          "name": "04.6 [API 11] POST /state (OPEN -> CLOSED v1->v2 -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Đóng buổi CLOSED v2', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const s = pm.response.json().session;",
+                  "  pm.expect(s.state).to.eql('CLOSED');",
+                  "  pm.expect(s.version).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/state",
+            "body": { "mode": "raw", "raw": "{\"state\": \"CLOSED\", \"expected_version\": 1}" }
+          }
+        },
+        {
+          "name": "04.7 [API 11] POST /state sai expected_version -> 409 SESSION_CONFLICT",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Sai version trả 409', function () { pm.response.to.have.status(409); });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/state",
+            "body": { "mode": "raw", "raw": "{\"state\": \"OPEN\", \"expected_version\": 0}" }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -431,7 +431,7 @@ def auth_login():
             },
         }), 200
 
-    # 3. Nếu không có Admin, tìm tài khoản Student.
+    # 3. Nếu không có Admin, tìm tài khoản Student (không phân biệt hoa/thường email).
     account = (
         StudentAccount.query
         .join(
@@ -439,7 +439,7 @@ def auth_login():
             Student.student_id == StudentAccount.student_id,
         )
         .filter(
-            StudentAccount.email == identifier,
+            db.func.lower(StudentAccount.email) == identifier.lower(),
             StudentAccount.deleted_at.is_(None),
             Student.deleted_at.is_(None),
         )
