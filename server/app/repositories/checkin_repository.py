@@ -27,8 +27,15 @@ class CheckinRepository(BaseRepository):
             updated_at=now,
         )
         db.session.add(checkin)
-        db.session.commit()
-        return checkin, True
+        try:
+            db.session.commit()
+            return checkin, True
+        except sa.exc.IntegrityError:
+            db.session.rollback()
+            existing = CheckinHistory.query.filter_by(uuid=final_uuid).first()
+            if existing:
+                return existing, False
+            raise
 
     @staticmethod
     def get_history(
