@@ -43,7 +43,7 @@ info:
     - Pull với after_seq mặc định trả Grouped Object. 
     - Android lưu new_seq sau khi áp dụng thành công dữ liệu. 
     - Không dùng latest_seq thay cho cursor. 
-    - Pull không trả face_embedding_512. 
+    - Pull trả face_embedding_512 và face_embedding_512_model cho dữ liệu sinh viên được phép đồng bộ.
     - Push không cho client trực tiếp ghi đè vector 512. 
     - Outbox có thể thành công từng phần. 
     LƯU Ý TRIỂN KHAI: 
@@ -938,7 +938,7 @@ components:
       items:
         type: number
         format: float
-      description: Vector dành cho Server Online.
+      description: Vector khuôn mặt 512 chiều phục vụ Server Online và Android Standalone.
     StudentMutationResponse:
       type: object
       properties:
@@ -1106,6 +1106,17 @@ components:
           description: Chỉ trả khi là hash hợp lệ.
         face_embedding:
           $ref: '#/components/schemas/Vector192'
+        face_embedding_512:
+          $ref: '#/components/schemas/Vector512'
+        face_embedding_512_model:
+          type: string
+          nullable: true
+          enum:
+          - r50
+          - mbf
+          - null
+          description: Model tạo vector 512.
+          example: mbf
         uuid:
           type: string
           format: uuid
@@ -1163,6 +1174,7 @@ components:
         payload:
           type: object
           additionalProperties: true
+          description: Khi table_name là students, dữ liệu trả về tuân theo StudentSyncRecord và bao gồm vector 192, vector 512 cùng model tương ứng.
         updated_at:
           $ref: '#/components/schemas/SyncTimestamp'
         seq:
@@ -4285,8 +4297,10 @@ paths:
       summary: Kéo danh sách các bản ghi thay đổi từ Server có `seq > after_seq`
       description: since_seq hoặc format=flat trả Flat List cho Android. after_seq mặc định trả Grouped Object.
         Mỗi lần lấy tối đa 500 bản ghi. Trả cả bản ghi xóa mềm. Flat List dùng operation INSERT cho bản ghi chưa
-        xóa, và DELETE cho bản ghi xóa mềm. updated_at ngoài payload là Epoch milliseconds. Không trả face_embedding_512
-        xuống Android. Lưu new_seq sau khi áp dụng thành công dữ liệu. Tiếp tục gọi khi has_more=true.
+        xóa, và DELETE cho bản ghi xóa mềm. updated_at ngoài payload là Epoch milliseconds.
+        Trả face_embedding_512 và face_embedding_512_model trong dữ liệu sinh viên được phép đồng bộ.
+        Vector và model có thể null nếu sinh viên chưa có dữ liệu khuôn mặt.
+        Lưu new_seq sau khi áp dụng thành công dữ liệu. Tiếp tục gọi khi has_more=true.
       parameters:
       - name: since_seq
         in: query
@@ -4381,8 +4395,10 @@ paths:
       summary: Đồng bộ xuống Android bằng POST
       description: since_seq hoặc format=flat trả Flat List cho Android. after_seq mặc định trả Grouped Object.
         Mỗi lần lấy tối đa 500 bản ghi. Trả cả bản ghi xóa mềm. Flat List dùng operation INSERT cho bản ghi chưa
-        xóa, và DELETE cho bản ghi xóa mềm. updated_at ngoài payload là Epoch milliseconds. Không trả face_embedding_512
-        xuống Android. Lưu new_seq sau khi áp dụng thành công dữ liệu. Tiếp tục gọi khi has_more=true.
+        xóa, và DELETE cho bản ghi xóa mềm. updated_at ngoài payload là Epoch milliseconds.
+        Trả face_embedding_512 và face_embedding_512_model trong dữ liệu sinh viên được phép đồng bộ.
+        Vector và model có thể null nếu sinh viên chưa có dữ liệu khuôn mặt.
+        Lưu new_seq sau khi áp dụng thành công dữ liệu. Tiếp tục gọi khi has_more=true.
       parameters:
       - name: since_seq
         in: query

@@ -1069,10 +1069,8 @@ class SyncRepository(BaseRepository):
             if not is_checkin_password_hash(pwd):
                 data.pop("checkin_password", None)
 
-            # Task 16, 17 & 18: Không trả face_embedding_512 & face_embedding_512_model về cho Android
-            # (giữ nguyên contract pull cũ cho đến khi TV7 chốt contract Android MBF mới)
-            data.pop("face_embedding_512", None)
-            data.pop("face_embedding_512_model", None)
+            # Cho phép đồng bộ vector 512 và model về Android
+            # phục vụ nhận diện khuôn mặt ở chế độ Standalone.
 
             # Đồng bộ avatar về cho Android: photo_base64 và photo_sha256
             photo_path = getattr(row, "photo_path", None)

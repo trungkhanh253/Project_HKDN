@@ -184,6 +184,7 @@ class Student(db.Model, SyncMetadataMixin):
             "checkin_password": self.checkin_password,
             "face_embedding": _format_embedding(self.face_embedding),
             "face_embedding_512": _format_embedding(self.face_embedding_512),
+            "face_embedding_512_model": self.face_embedding_512_model,
             "uuid": self.uuid,
             "updated_at": _format_dt(self.updated_at),
             "deleted_at": _format_dt(self.deleted_at),
@@ -196,6 +197,7 @@ class Student(db.Model, SyncMetadataMixin):
         data.pop("checkin_password", None)
         data.pop("face_embedding", None)
         data.pop("face_embedding_512", None)
+        data.pop("face_embedding_512_model", None)
 
         return data
 

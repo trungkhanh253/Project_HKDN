@@ -368,7 +368,8 @@ def test_unit_idempotent_retry_same_photo_skips_reextract():
     assert student.photo_sha256 == digest
 
 def test_unit_pull_safe_dict_strips_512_and_512_model():
-    """Task 16 & 17: Pull giữ nguyên contract Android cũ -> lọc bỏ cả face_embedding_512 và face_embedding_512_model."""
+    """Sync Pull trả vector 512 và model cho Android,
+    giữ nguyên các cơ chế bảo vệ dữ liệu nhạy cảm khác."""
     raw_img = b"avatar_for_pull_bytes" * 5
     photo_b64 = base64.b64encode(raw_img).decode("ascii")
     expected_sha = hashlib.sha256(raw_img).hexdigest()
@@ -388,8 +389,9 @@ def test_unit_pull_safe_dict_strips_512_and_512_model():
     ):
         safe = SyncRepository._to_safe_dict(row)
 
-    assert "face_embedding_512" not in safe
-    assert "face_embedding_512_model" not in safe
+    assert len(safe["face_embedding_512"]) == 512
+    assert safe["face_embedding_512"] == _unit_vec(512)
+    assert safe["face_embedding_512_model"] == "mbf"
     assert len(safe["face_embedding"]) == 192
     assert safe["photo_base64"] == photo_b64
     assert safe["photo_sha256"] == expected_sha
@@ -422,12 +424,14 @@ def _get_students_from_pull(pull_data):
 
 
 @pytest.mark.api
-def test_sync_push_and_pull_avatar_never_leaks_512_or_model(api_auth, v1):
-    """Task 17 & 18: Push ảnh offline -> Pull trả photo_base64 + photo_sha256, tuyệt đối không lộ 512/model."""
+def test_sync_push_and_pull_avatar_with_trusted_512_model(api_auth, v1):
+    """Push ảnh offline, Pull trả ảnh, vector 512 và model MBF
+    do Server tạo, không sử dụng vector 512 từ client."""
     stu_uuid = str(uuid.uuid4())
     student_id = f"SV_MBF_{uuid.uuid4().hex[:8].upper()}"
     vector_192 = _unit_vec(192, 0.11)
-    # Ảnh duy nhất theo uuid để tránh đụng SHA-256 giữa các lần chạy test
+    # Sử dụng ảnh kiểm thử chưa được đăng ký
+    # để tránh trùng ảnh hoặc khuôn mặt trong database test.
     photo_path = os.getenv("TEST_FACE_IMAGE_PATH")
 
     if not photo_path:
@@ -469,8 +473,9 @@ def test_sync_push_and_pull_avatar_never_leaks_512_or_model(api_auth, v1):
     stu = matched[0]
 
     assert len(stu["face_embedding"]) == 192
-    assert "face_embedding_512" not in stu
-    assert "face_embedding_512_model" not in stu
+    assert len(stu["face_embedding_512"]) == 512
+    assert stu["face_embedding_512_model"] == "mbf"
+    assert stu["face_embedding_512"] != [0.99] * 512
     assert stu.get("photo_base64") is not None
     assert stu.get("photo_sha256") == hashlib.sha256(base64.b64decode(stu["photo_base64"])).hexdigest()
 
