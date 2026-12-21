@@ -14,6 +14,52 @@
   ],
   "item": [
     {
+      "name": "Kiểm tra chất lượng",
+      "item": [
+        {
+          "name": "quality-config",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/faces/quality-config"
+          }
+        },
+        {
+          "name": "validate",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/faces/validate",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "detailed",
+                  "type": "text",
+                  "value": "true"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "00. Health Check",
       "item": [
         {

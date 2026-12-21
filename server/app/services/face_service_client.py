@@ -3,6 +3,7 @@ import json
 import math
 import mimetypes
 import os
+import re
 import socket
 import urllib.error
 import urllib.parse
@@ -61,6 +62,96 @@ class NoFaceDetectedError(FaceServiceError):
 
 class MultipleFacesDetectedError(FaceServiceError):
     """Phát hiện nhiều hơn 1 khuôn mặt trong ảnh."""
+
+
+class FaceQualityError(FaceServiceError):
+    """Ảnh khuôn mặt không đạt chất lượng (đeo khẩu trang, che mặt, mờ, thiếu sáng, giả mạo...)."""
+
+    def __init__(self, message: str, reason_code: str = ""):
+        super().__init__(message)
+        self.reason_code = (reason_code or "").strip().upper()
+
+
+FACE_QUALITY_MESSAGES: Dict[str, str] = {
+    "MASK_DETECTED": "Phát hiện đeo khẩu trang. Vui lòng bỏ khẩu trang để lộ rõ mũi và miệng rồi chụp lại.",
+    "FACE_OCCLUDED": "Một phần khuôn mặt đang bị che khuất. Vui lòng để lộ rõ hai mắt, mũi và miệng.",
+    "CLOTH_OCCLUSION": "Khăn hoặc vải đang che mũi hoặc miệng. Vui lòng hạ vật che xuống.",
+    "HAND_OCCLUSION": "Tay đang che mặt. Vui lòng đưa tay ra khỏi khuôn mặt.",
+    "HAIR_OCCLUSION": "Tóc đang che mắt hoặc mặt. Vui lòng vén tóc sang hai bên.",
+    "OBJECT_OCCLUSION": "Có vật cản che trước khuôn mặt. Vui lòng bỏ vật che và chụp lại.",
+    "EYEWEAR_OCCLUSION": "Kính tối màu đang che mắt. Vui lòng tháo kính để thấy rõ hai mắt.",
+    "HEADWEAR_OCCLUSION": "Mũ đang che mắt. Vui lòng chỉnh lại mũ để thấy rõ khuôn mặt.",
+    "SUNGLASSES_DETECTED": "Phát hiện đeo kính râm. Vui lòng tháo kính râm rồi chụp lại.",
+    "EYES_OCCLUDED": "Vùng mắt đang bị che khuất.",
+    "NOSE_OCCLUDED": "Vùng mũi đang bị che khuất.",
+    "MOUTH_OCCLUDED": "Vùng miệng đang bị che khuất.",
+    "FACE_COVER_OR_PAINT": "Khuôn mặt có dấu hiệu bị che hoặc hóa trang. Vui lòng chụp lại rõ mắt, mũi và miệng.",
+    "FACE_PAINT": "Khuôn mặt có dấu hiệu vẽ/hóa trang. Vui lòng chụp lại với khuôn mặt tự nhiên.",
+    "FACE_PAINT_DETECTED": "Khuôn mặt có dấu hiệu vẽ mặt hoặc hóa trang.",
+    "HEAVY_MAKEUP": "Lớp trang điểm che đặc điểm khuôn mặt. Vui lòng chụp lại tự nhiên.",
+    "BLURRY": "Ảnh bị mờ. Vui lòng giữ máy ổn định và chụp lại nơi đủ sáng.",
+    "OUT_OF_FOCUS": "Ảnh bị mất nét vùng khuôn mặt. Vui lòng lấy nét lại.",
+    "BAD_BRIGHTNESS": "Ảnh quá tối hoặc quá sáng. Vui lòng điều chỉnh ánh sáng.",
+    "TOO_DARK": "Ảnh quá tối. Vui lòng chụp ở nơi có ánh sáng tốt hơn.",
+    "TOO_BRIGHT": "Ảnh quá sáng. Vui lòng tránh nguồn sáng gắt.",
+    "UNEVEN_LIGHTING": "Ánh sáng hai bên khuôn mặt không đều.",
+    "UNDEREXPOSED_FACE": "Vùng khuôn mặt bị thiếu sáng.",
+    "OVEREXPOSED_FACE": "Vùng khuôn mặt bị cháy sáng.",
+    "BACKLIGHT": "Ảnh bị ngược sáng. Vui lòng tránh nguồn sáng mạnh phía sau.",
+    "LOW_CONTRAST": "Độ tương phản vùng mặt quá thấp.",
+    "HIGH_NOISE": "Ảnh bị nhiễu hạt quá cao.",
+    "COMPRESSION_ARTIFACTS": "Ảnh bị vỡ nét do nén quá mức. Vui lòng dùng ảnh gốc.",
+    "FACE_SHADOW": "Vùng khuôn mặt bị đổ bóng mạnh.",
+    "COLOR_CAST": "Màu sắc ảnh trên khuôn mặt bị lệch mạnh.",
+    "LOW_RESOLUTION": "Độ phân giải ảnh quá thấp.",
+    "INVALID_ASPECT_RATIO": "Tỷ lệ khung hình ảnh không hợp lệ.",
+    "FACE_TOO_SMALL": "Khuôn mặt quá nhỏ hoặc quá xa camera. Vui lòng đưa mặt lại gần hơn.",
+    "FACE_TOO_FAR": "Khuôn mặt quá xa camera. Vui lòng đưa khuôn mặt lại gần hơn.",
+    "FACE_TOO_CLOSE": "Khuôn mặt quá gần camera. Vui lòng lùi xa một chút.",
+    "FACE_OFF_CENTER": "Khuôn mặt bị lệch khỏi tâm khung hình. Vui lòng đưa mặt vào giữa.",
+    "FACE_CROPPED": "Khuôn mặt bị sát hoặc cắt mất ở mép ảnh. Vui lòng đưa trọn mặt vào khung.",
+    "FACE_NEAR_EDGE": "Khuôn mặt quá sát mép khung hình.",
+    "EYE_DISTANCE_TOO_SMALL": "Khoảng cách hai mắt quá nhỏ (mặt quá xa camera).",
+    "LOW_DET_SCORE": "Độ tin cậy nhận diện khuôn mặt quá thấp. Vui lòng chụp rõ nét hơn.",
+    "POSE_ROLL": "Đầu bị nghiêng quá nhiều. Vui lòng giữ đầu thẳng.",
+    "POSE_YAW": "Khuôn mặt quay ngang quá nhiều. Vui lòng nhìn thẳng vào camera.",
+    "POSE_PITCH": "Khuôn mặt ngửa hoặc cúi quá nhiều. Vui lòng nhìn thẳng vào camera.",
+    "POSE_PITCH_UP": "Khuôn mặt đang ngửa quá mức.",
+    "POSE_PITCH_DOWN": "Khuôn mặt đang cúi quá mức.",
+    "INVALID_POSE": "Không xác định được tư thế khuôn mặt trực diện.",
+    "NOT_FRONTAL": "Khuôn mặt chưa nhìn trực diện vào camera.",
+    "EYES_CLOSED": "Hai mắt đang nhắm. Vui lòng mở mắt và nhìn vào camera.",
+    "ONE_EYE_CLOSED": "Một mắt đang nhắm. Vui lòng mở đều hai mắt.",
+    "EYES_SQUINTING": "Mắt đang nheo quá mức. Vui lòng mở mắt tự nhiên.",
+    "MOUTH_OPEN": "Miệng đang mở quá rộng. Vui lòng khép miệng tự nhiên.",
+    "EXTREME_SMILE": "Biểu cảm cười quá rộng làm biến dạng đặc trưng mặt.",
+    "EXTREME_EXPRESSION": "Biểu cảm khuôn mặt quá mức. Vui lòng giữ nét mặt tự nhiên.",
+    "GAZE_OFF_CAMERA": "Hướng nhìn đang lệch khỏi camera. Vui lòng nhìn thẳng.",
+    "SPOOF_DETECTED": "Phát hiện dấu hiệu ảnh giả mạo (chụp lại qua màn hình/ảnh in). Vui lòng chụp trực tiếp.",
+    "FACE_COMPOSITE_DETECTED": "Ảnh có dấu hiệu cắt ghép khuôn mặt. Vui lòng chụp trực tiếp.",
+    "FACE_MANIPULATED": "Khuôn mặt có dấu hiệu bị chỉnh sửa. Vui lòng dùng ảnh chụp gốc.",
+    "SYNTHETIC_FACE": "Ảnh có dấu hiệu tạo bởi AI. Vui lòng chụp người thật trực tiếp.",
+    "LIVENESS_FAILED": "Không vượt qua kiểm tra người thật.",
+    "LIVENESS_REQUIRED": "Cần thực hiện xác thực người thật nhiều khung hình.",
+    "ARTIFICIAL_FACE": "Phát hiện dấu hiệu khuôn mặt nhân tạo.",
+    "PROSTHETIC_DETECTED": "Phát hiện dấu hiệu mặt nạ/hóa trang.",
+    "PROSTHETIC_REVIEW": "Khuôn mặt có dấu hiệu đeo mặt nạ hóa trang.",
+    "PORTRAIT_REVIEW": "Chưa xác định được đây là ảnh chân dung người thật. Vui lòng chụp trực tiếp rõ nét.",
+    "ANIMAL_DETECTED": "Ảnh không phải khuôn mặt người (phát hiện động vật).",
+    "CARTOON_DETECTED": "Ảnh có dấu hiệu là hình vẽ/nhân vật đồ họa. Vui lòng chụp người thật.",
+    "STATUE_DETECTED": "Ảnh có dấu hiệu là tượng/mô hình. Vui lòng chụp người thật.",
+    "LOW_FACE_QUALITY": "Chất lượng ảnh khuôn mặt quá thấp.",
+    "INCONCLUSIVE": "Chất lượng ảnh chưa đủ rõ để xác minh an toàn. Vui lòng chụp lại rõ nét hơn.",
+    "INVALID_FACE_BBOX": "Khung khuôn mặt không hợp lệ.",
+    "INVALID_LANDMARKS": "Không xác định được đầy đủ điểm mốc khuôn mặt.",
+    "ALIGNMENT_FAILED": "Không thể căn chỉnh khuôn mặt. Vui lòng chụp thẳng mặt.",
+    "GRAYSCALE_IMAGE": "Không hỗ trợ ảnh đen trắng. Vui lòng gửi ảnh màu.",
+    "TRANSPARENT_IMAGE": "Ảnh có nền trong suốt không hợp lệ.",
+    "UNSUPPORTED_FORMAT": "Định dạng tệp ảnh không được hỗ trợ (chỉ nhận JPEG, PNG, WebP, BMP).",
+    "INVALID_FILE_TYPE": "Phần mở rộng hoặc MIME của tệp ảnh không khớp nội dung thật.",
+    "MULTI_FRAME_IMAGE": "Không hỗ trợ ảnh động nhiều khung hình.",
+    "MISSING_FILE": "Thiếu tệp ảnh tải lên.",
+}
 
 
 class FaceServiceClient:
@@ -320,7 +411,12 @@ class FaceServiceClient:
         elif "detail" in payload:
             detail = payload["detail"]
             if isinstance(detail, str):
-                error_msg = detail.strip()
+                raw_detail = detail.strip()
+                if re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", raw_detail):
+                    error_code = raw_detail
+                    error_msg = FACE_QUALITY_MESSAGES.get(error_code, raw_detail)
+                else:
+                    error_msg = raw_detail
             elif isinstance(detail, dict):
                 error_code = str(detail.get("code") or "").strip().upper()
                 error_msg = str(detail.get("message") or detail).strip()
@@ -386,8 +482,16 @@ class FaceServiceClient:
         if is_model_error:
             raise InvalidModelError(f"Face Service lỗi model (HTTP {status_code}): {error_msg}")
 
-        if status_code in (400, 413, 415) or error_code in ("INVALID_IMAGE", "IMAGE_TOO_LARGE"):
-            raise InvalidImageFormatError(f"Face Service: {error_msg}")
+        if status_code in (400, 413, 415) or error_code in (
+            "INVALID_IMAGE",
+            "IMAGE_TOO_LARGE",
+            "UNSUPPORTED_FORMAT",
+            "INVALID_FILE_TYPE",
+            "MULTI_FRAME_IMAGE",
+            "MISSING_FILE",
+        ):
+            friendly = FACE_QUALITY_MESSAGES.get(error_code, error_msg)
+            raise InvalidImageFormatError(f"Face Service: {friendly}")
 
         if status_code == 422:
             if (
@@ -399,6 +503,13 @@ class FaceServiceClient:
             ):
                 raise MultipleFacesDetectedError(f"Face Service: {error_msg}")
 
+            if error_code and error_code not in ("NO_FACE", "MULTIPLE_FACES") and error_code in FACE_QUALITY_MESSAGES:
+                friendly = FACE_QUALITY_MESSAGES[error_code]
+                raise FaceQualityError(
+                    f"Face Service: {friendly}",
+                    reason_code=error_code,
+                )
+
             if (
                 error_code == "NO_FACE"
                 or "không phát hiện" in lower_msg
@@ -408,7 +519,11 @@ class FaceServiceClient:
             ):
                 raise NoFaceDetectedError(f"Face Service: {error_msg}")
 
-            raise FaceServiceError(f"Face Service từ chối xử lý ảnh (HTTP 422): {error_msg}")
+            friendly = FACE_QUALITY_MESSAGES.get(error_code, error_msg)
+            raise FaceQualityError(
+                f"Face Service: {friendly}",
+                reason_code=error_code or "QUALITY_REJECTED",
+            )
 
         raise FaceServiceError(f"Face Service trả về mã lỗi HTTP {status_code}: {error_msg}")
 

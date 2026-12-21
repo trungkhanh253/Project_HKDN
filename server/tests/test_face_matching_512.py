@@ -88,6 +88,7 @@ from app.services.face_matching_service import (  # noqa: E402
     verify_student_face_512,
 )
 from app.services.face_service_client import (  # noqa: E402
+    FaceQualityError,
     FaceServiceTimeoutError,
     InvalidImageFormatError,
     MultipleFacesDetectedError,
@@ -545,6 +546,7 @@ def test_face_matching_service_missing_vector_or_null_model_does_not_call_remote
         (NoFaceDetectedError("Không thấy khuôn mặt"), FaceNotDetectedError),
         (MultipleFacesDetectedError("Có 2 khuôn mặt trong ảnh"), FaceNotDetectedError),
         (InvalidImageFormatError("Ảnh hỏng"), FaceNotDetectedError),
+        (FaceQualityError("Face Service: Phát hiện đeo khẩu trang.", reason_code="MASK_DETECTED"), FaceNotDetectedError),
         (FaceServiceTimeoutError("Timeout 15s"), FaceServiceUnavailableError),
         (FaceServiceUnavailableError("Connection refused"), FaceServiceUnavailableError),
     ],

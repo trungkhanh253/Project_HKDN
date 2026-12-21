@@ -120,7 +120,7 @@ class FaceEngine:
         return rec
 
     # -- phát hiện + xoay thẳng ảnh -----------------------------------------------------
-    def _detect_upright(self, img: np.ndarray, detector=None) -> tuple[np.ndarray, List[DetectedFace], int]:
+    def _detect_upright(self, img: np.ndarray, detector=None, strict: bool = False) -> tuple[np.ndarray, List[DetectedFace], int]:
         """First size-valid orientation, clockwise relative to EXIF-decoded pixels.
 
         Detect on each rotated candidate, so boxes/landmarks already refer to
@@ -132,7 +132,7 @@ class FaceEngine:
 
         for angle, code in _ROTATIONS:
             cand = img if code is None else cv2.rotate(img, code)
-            faces = [f for f in det.detect(cand) if f.size >= self.s.min_face_size]
+            faces = [f for f in det.detect(cand) if strict or f.size >= self.s.min_face_size]
             if faces:
                 return cand, faces, angle
         raise NoFaceError("Không phát hiện được khuôn mặt hợp lệ trong ảnh")
@@ -148,17 +148,19 @@ class FaceEngine:
     def extract(self, img_bgr: np.ndarray, keep_aligned: bool = False,
                 detector_backend: Optional[str] = None,
                 extract_192: bool = False,
-                model_name: Optional[str] = None) -> FaceResult:
+                model_name: Optional[str] = None, validate=None) -> FaceResult:
         rec_key = (model_name or "r50").strip().lower()
         rec = self._init_recognizer(rec_key)
         det = self._init_detector(detector_backend) if detector_backend else getattr(self, "detector", None)
         det_name = (detector_backend or getattr(self.s, "detector_backend", "retinaface")).lower()
 
-        upright, faces, angle = self._detect_upright(img_bgr, detector=det)
+        upright, faces, angle = self._detect_upright(img_bgr, detector=det, strict=validate is not None)
         if len(faces) > 1:
             raise MultipleFacesError(len(faces))
         face = faces[0]
         aligned = align_face(upright, face.kps, 112)
+        if validate is not None:
+            validate(upright, face, aligned)
         emb = rec.embed(aligned)
 
         emb_192 = None

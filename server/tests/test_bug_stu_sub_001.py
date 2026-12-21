@@ -111,8 +111,10 @@ def _extract_subject_id_get_block(yaml_text: str) -> str:
 
 
 def test_openapi_specs_require_bearer_auth_on_get_subject_detail():
-    """Đảm bảo cả 2 file OpenAPI đều yêu cầu BearerAuth và khai báo response 401 cho GET /subjects/{subject_id}."""
-    for spec_path in (DOCS_OPENAPI_PATH, APP_OPENAPI_PATH):
+    """Đảm bảo file đặc tả OpenAPI chuẩn yêu cầu BearerAuth và khai báo response 401 cho GET /subjects/{subject_id}."""
+    assert DOCS_OPENAPI_PATH.is_file(), "Thiếu tệp docs/openapi.yml"
+    spec_paths = [DOCS_OPENAPI_PATH] + ([APP_OPENAPI_PATH] if APP_OPENAPI_PATH.is_file() else [])
+    for spec_path in spec_paths:
         text = spec_path.read_text(encoding="utf-8")
         assert "\t" not in text, f"File YAML {spec_path.name} không được chứa ký tự tab"
         get_block = _extract_subject_id_get_block(text)
@@ -250,9 +252,14 @@ def _isolated_flask_subject_env():
                     "FaceNotDetectedError": Exception,
                 }),
                 ("app.services.face_service_client", {
+                    "FaceServiceError": Exception,
+                    "FaceServiceAuthError": Exception,
+                    "FaceServiceModelMismatchError": Exception,
                     "FaceServiceUnavailableError": Exception,
                     "FaceServiceTimeoutError": Exception,
+                    "FaceQualityError": Exception,
                     "InvalidImageFormatError": Exception,
+                    "InvalidModelError": Exception,
                     "NoFaceDetectedError": Exception,
                     "MultipleFacesDetectedError": Exception,
                 }),

@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv_old
 
 # Data and reports
 data/
@@ -9,7 +10,7 @@ report/
 
 # ONNX models
 models/*.onnx
-buffalo_s/*.onnx
+
 # Datasets
 datasets/
 *.zip
@@ -29,3 +30,29 @@ datasets/
 !/artifacts/benchmark/widerface/subset_200/final_report/**
 !/artifacts/matching_512d/
 !/artifacts/matching_512d/**
+
+
+# Local benchmark datasets - DO NOT PUSH TO GITHUB
+/benchmark_datasets/
+/datasets/
+/dataset/
+
+# Downloaded model archives and extracted files
+/buffalo_s.zip
+/buffalo_s_extracted/
+
+# Local ONNX models
+/models/*.onnx
+
+# Other local model files
+/models/*.tflite
+/models/*.pth
+/models/*.pt
+/models/*.safetensors
+
+failed_image_inspection/
+# Local QA evidence includes sample names and pairwise scores
+/reports/validation_benchmark.json
+/reports/validation.xml
+
+/models/quality/

@@ -173,6 +173,7 @@ def _build_isolated_wsgi_env():
                     "FaceServiceModelMismatchError": Exception,
                     "FaceServiceUnavailableError": Exception,
                     "FaceServiceTimeoutError": Exception,
+                    "FaceQualityError": Exception,
                     "InvalidImageFormatError": Exception,
                     "InvalidModelError": Exception,
                     "NoFaceDetectedError": Exception,

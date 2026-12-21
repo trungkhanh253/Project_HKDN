@@ -80,6 +80,7 @@ from app.services.face_service_client import (
     FaceServiceModelMismatchError,
     FaceServiceUnavailableError,
     FaceServiceTimeoutError,
+    FaceQualityError,
     InvalidImageFormatError,
     InvalidModelError,
     NoFaceDetectedError,
@@ -1075,6 +1076,7 @@ def create_student():
     InvalidImageFormatError,
     NoFaceDetectedError,
     MultipleFacesDetectedError,
+    FaceQualityError,
     ) as exc:
         db.session.rollback()
         return error_response(
@@ -1331,7 +1333,8 @@ def update_student(student_id: str):
     except (
         InvalidImageFormatError,
         NoFaceDetectedError,
-        MultipleFacesDetectedError
+        MultipleFacesDetectedError,
+        FaceQualityError,
     ) as exc:
         db.session.rollback()
         return error_response(

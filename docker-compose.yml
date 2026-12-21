@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kiet2201}
       POSTGRES_DB: ${POSTGRES_DB:-attendance_server}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -21,7 +21,7 @@ services:
     image: redis:alpine
     container_name: hkdn_redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -30,18 +30,42 @@ services:
     restart: always
 
   face-service:
-    build: ./face-service
+    image: face-service:quality-v2
+    build:
+      context: ./Face-service
+      args:
+        WITH_LANDMARKER: "1"
     container_name: face-recognition-service
+    command: sh -c "python scripts/download_models.py --include-mbf && python -m scripts.download_quality_models --dir /srv/models/quality && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1"
     environment:
       DETECTOR_BACKEND: ${FACE_SERVICE_DEFAULT_DETECTOR:-retinaface}
       MATCH_THRESHOLD: ${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
       VECTOR_TTL_SECONDS: ${FACE_SERVICE_TTL_SECONDS:-300}
       API_KEY: ${FACE_SERVICE_API_KEY:-}
+      ALLOW_VALIDATION_DEBUG: "0"
+      ENABLE_POSITION_CHECK: ${FACE_SERVICE_ENABLE_POSITION_CHECK:-1}
+      MIN_FACE_PX: "112"
+      MIN_EYE_DIST_PX: "40"
+      MIN_FACE_AREA_RATIO: "0.10"
+      MAX_FACE_AREA_RATIO: "0.65"
+      MAX_FACE_CENTER_OFFSET: "0.20"
+      FACE_LANDMARKER_PATH: /srv/models/quality/landmarker.task
+      MASK_MODEL_DIR: /srv/models/quality
+      ANTI_SPOOF_PATH: /srv/models/quality/mn3.onnx
+      PORTRAIT_MODEL_DIR: /srv/models/quality
+      SCREEN_FACE_EDITS: "1"
+      SCREEN_OCCLUSION: "1"
+      REQUIRED_CHECKS: ${FACE_SERVICE_REQUIRED_CHECKS:-occlusion,composite,manipulation,synthetic,portrait,mask,spoof}
+      PROFILE_CHECKS: '{"STRICT":["portrait","closed","wink","squint","smile","gaze","open","mask","spoof"],"VERIFICATION":["spoof"],"ENROLLMENT":["closed","mask"]}'
+      QUALITY_RETAKE_FIRST: "1"
+      QUALITY_MAX_ROLL_DEG: "12"
+      QUALITY_MAX_YAW_DEG: "20"
+      MIN_DETAIL_RATIO: "0.022"
     volumes:
-      - ./face-service/models:/srv/models:rw
-      - ./face-service/data:/srv/data
+      - ./Face-service/models:/srv/models:rw
+      - ./Face-service/data:/srv/data
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"
     restart: always
 
   api:
@@ -75,9 +99,11 @@ services:
       - FACE_SERVICE_INCLUDE_192=${FACE_SERVICE_INCLUDE_192:-true}
       - FACE_SERVICE_MATCH_THRESHOLD=${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
       - FACE_SERVICE_TTL_SECONDS=${FACE_SERVICE_TTL_SECONDS:-300}
-      - FACE_SERVICE_TIMEOUT_SECONDS=${FACE_SERVICE_TIMEOUT_SECONDS:-15}
+      - FACE_SERVICE_TIMEOUT_SECONDS=${FACE_SERVICE_TIMEOUT_SECONDS:-30}
       - FACE_SERVICE_CONNECT_TIMEOUT_SECONDS=${FACE_SERVICE_CONNECT_TIMEOUT_SECONDS:-5}
-      - FACE_SERVICE_API_KEY=my-secret-key-2026
+      - FACE_SERVICE_API_KEY=${FACE_SERVICE_API_KEY:-}
+      - DISABLE_MOCK_FACE_HEADER=${DISABLE_MOCK_FACE_HEADER:-false}
+      - MAX_CONTENT_LENGTH_MB=${MAX_CONTENT_LENGTH_MB:-16}
     depends_on:
       postgres:
         condition: service_healthy
@@ -113,15 +139,27 @@ services:
       - FACE_SERVICE_INCLUDE_192=${FACE_SERVICE_INCLUDE_192:-true}
       - FACE_SERVICE_MATCH_THRESHOLD=${FACE_SERVICE_MATCH_THRESHOLD:-0.40}
       - FACE_SERVICE_TTL_SECONDS=${FACE_SERVICE_TTL_SECONDS:-300}
-      - FACE_SERVICE_TIMEOUT_SECONDS=${FACE_SERVICE_TIMEOUT_SECONDS:-15}
+      - FACE_SERVICE_TIMEOUT_SECONDS=${FACE_SERVICE_TIMEOUT_SECONDS:-30}
       - FACE_SERVICE_CONNECT_TIMEOUT_SECONDS=${FACE_SERVICE_CONNECT_TIMEOUT_SECONDS:-5}
       - FACE_SERVICE_API_KEY=${FACE_SERVICE_API_KEY:-}
+      - DISABLE_MOCK_FACE_HEADER=${DISABLE_MOCK_FACE_HEADER:-false}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     restart: always
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: hkdn_cloudflared
+    profiles: ["cloudflare"]
+    command: sh -c 'if [ -n "$$CLOUDFLARE_TUNNEL_TOKEN" ]; then exec cloudflared tunnel --no-autoupdate run --token "$$CLOUDFLARE_TUNNEL_TOKEN"; else exec cloudflared tunnel --no-autoupdate --url http://api:5000; fi'
+    environment:
+      - CLOUDFLARE_TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - api
+    restart: unless-stopped
 
 volumes:
   pgdata:

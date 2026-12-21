@@ -1340,7 +1340,11 @@ class FaceMatchingService:
         invalid_model_cls = getattr(fsc, "InvalidModelError", None)
         model_mismatch_cls = getattr(fsc, "FaceServiceModelMismatchError", None)
 
-        client_422_errors = (NoFaceDetectedError, MultipleFacesDetectedError, InvalidImageFormatError)
+        face_quality_cls = getattr(fsc, "FaceQualityError", None)
+        client_422_list = [NoFaceDetectedError, MultipleFacesDetectedError, InvalidImageFormatError]
+        if isinstance(face_quality_cls, type) and issubclass(face_quality_cls, Exception):
+            client_422_list.append(face_quality_cls)
+        client_422_errors = tuple(client_422_list)
         service_503_list = [FaceServiceUnavailableError, FaceServiceTimeoutError]
         for extra_cls in (auth_err_cls, invalid_model_cls, model_mismatch_cls):
             if isinstance(extra_cls, type) and issubclass(extra_cls, Exception):

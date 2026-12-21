@@ -67,3 +67,35 @@ class FaceSummary(BaseModel):
     det_score: float
     created_at: float
     model: Optional[str] = None
+
+
+class QualityConfigResponse(BaseModel):
+    version: str
+    profile: str
+    max_upload_mb: int
+    allow_debug: bool
+    ready: bool
+    validation: dict
+    classifier_thresholds: dict
+    checks: list[dict]
+    all_checks: list[dict]
+    unsupported_codes: list[str]
+    unsupported: dict[str,str]
+
+
+class ValidationResponse(BaseModel):
+    success: bool
+    code: str
+    message: str
+    reasons: list[str]
+    metrics: Optional[dict]
+    action: Optional[str] = None
+    profile: Optional[str] = None
+    passed: Optional[bool] = None
+    identity_verified: Optional[bool] = None
+    quality_score: Optional[float] = None
+    summary: Optional[dict] = None
+    errors: Optional[list[dict]] = None
+    states: Optional[dict] = None
+    warnings: Optional[list[dict]] = None
+    skipped_reasons: Optional[dict] = None

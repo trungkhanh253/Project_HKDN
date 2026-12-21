@@ -34,6 +34,7 @@ def check_face_size(
     bbox: np.ndarray | list,
     kps: np.ndarray,
     det_score: float,
+    cfg: Settings = _cfg,
 ) -> list[dict]:
     """Kiểm tra kích thước bbox, khoảng cách 2 mắt, và detection score.
 
@@ -60,29 +61,29 @@ def check_face_size(
     return [
         _check(
             "face_min_side",
-            min_side >= MIN_FACE_PX,
+            min_side >= cfg.min_face_px,
             min_side,
-            f">= {MIN_FACE_PX} px",
+            f">= {cfg.min_face_px} px",
             "FACE_TOO_SMALL",
         ),
         _check(
             "eye_distance",
-            eye_dist >= MIN_EYE_DIST_PX,
+            eye_dist >= cfg.min_eye_dist_px,
             eye_dist,
-            f">= {MIN_EYE_DIST_PX} px",
+            f">= {cfg.min_eye_dist_px} px",
             "FACE_TOO_SMALL",
         ),
         _check(
             "det_score",
-            score_val >= MIN_DET_SCORE,
+            score_val >= cfg.min_det_score,
             score_val,
-            f">= {MIN_DET_SCORE}",
+            f">= {cfg.min_det_score}",
             "LOW_DET_SCORE",
         ),
     ]
 
 
-def check_face_pose(kps: np.ndarray) -> list[dict]:
+def check_face_pose(kps: np.ndarray, cfg: Settings = _cfg) -> list[dict]:
     """Ước tính roll/yaw/pitch từ 5 keypoints và kiểm tra giới hạn.
 
     kps thứ tự: mắt trái (0), mắt phải (1), mũi (2),
@@ -115,12 +116,12 @@ def check_face_pose(kps: np.ndarray) -> list[dict]:
         # Hai mắt trùng → yaw/pitch không xác định
         nan_val: Optional[float] = None
         return [
-            _check("roll", abs(roll_deg) <= MAX_ROLL_DEG,
-                   _nan_to_none(roll_deg), f"|roll| <= {MAX_ROLL_DEG}°", "POSE_ROLL"),
+            _check("roll", abs(roll_deg) <= cfg.max_roll_deg,
+                   _nan_to_none(roll_deg), f"|roll| <= {cfg.max_roll_deg}°", "POSE_ROLL"),
             _check("yaw",  False, nan_val,
-                   f"|yaw| <= {MAX_YAW_DEG}°", "POSE_YAW"),
+                   f"|yaw| <= {cfg.max_yaw_deg}°", "POSE_YAW"),
             _check("pitch", False, nan_val,
-                   f"{MIN_PITCH_RATIO} <= pitch <= {MAX_PITCH_RATIO}", "POSE_PITCH"),
+                   f"{cfg.min_pitch_ratio} <= pitch <= {cfg.max_pitch_ratio}", "POSE_PITCH"),
         ]
 
     mid = (le + re) / 2.0
@@ -148,7 +149,7 @@ def check_face_pose(kps: np.ndarray) -> list[dict]:
     else:
         yaw_ratio = r_nose[0] / r_eye_span
         yaw_deg_val = math.degrees(math.atan(2.0 * yaw_ratio))
-        yaw_passed = abs(yaw_deg_val) <= MAX_YAW_DEG
+        yaw_passed = abs(yaw_deg_val) <= cfg.max_yaw_deg
 
     # ---- pitch ------------------------------------------------------
     mouth_mid_y = (r_ml[1] + r_mr[1]) / 2.0
@@ -157,15 +158,15 @@ def check_face_pose(kps: np.ndarray) -> list[dict]:
         pitch_passed = False
     else:
         pitch_val = r_nose[1] / mouth_mid_y
-        pitch_passed = MIN_PITCH_RATIO <= pitch_val <= MAX_PITCH_RATIO
+        pitch_passed = cfg.min_pitch_ratio <= pitch_val <= cfg.max_pitch_ratio
 
     return [
-        _check("roll",  abs(roll_deg) <= MAX_ROLL_DEG,
-               _nan_to_none(roll_deg),  f"|roll| <= {MAX_ROLL_DEG}°",   "POSE_ROLL"),
+        _check("roll",  abs(roll_deg) <= cfg.max_roll_deg,
+               _nan_to_none(roll_deg),  f"|roll| <= {cfg.max_roll_deg}°",   "POSE_ROLL"),
         _check("yaw",   yaw_passed,
-               _nan_to_none(yaw_deg_val),  f"|yaw| <= {MAX_YAW_DEG}°",  "POSE_YAW"),
+               _nan_to_none(yaw_deg_val),  f"|yaw| <= {cfg.max_yaw_deg}°",  "POSE_YAW"),
         _check("pitch", pitch_passed,
-               _nan_to_none(pitch_val), f"{MIN_PITCH_RATIO} <= pitch <= {MAX_PITCH_RATIO}", "POSE_PITCH"),
+               _nan_to_none(pitch_val), f"{cfg.min_pitch_ratio} <= pitch <= {cfg.max_pitch_ratio}", "POSE_PITCH"),
     ]
 
 

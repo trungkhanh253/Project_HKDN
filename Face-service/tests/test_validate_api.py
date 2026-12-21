@@ -254,7 +254,7 @@ class TestValidateEarlyFail:
         assert status == 422
         assert body == {
             "success": False, "code": "NO_FACE",
-            "message": "Không phát hiện khuôn mặt trong ảnh.",
+            "message": "Không phát hiện khuôn mặt người. Vui lòng chụp đúng một người.",
             "reasons": ["NO_FACE"], "metrics": None,
         }
 

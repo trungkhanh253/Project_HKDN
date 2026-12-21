@@ -21,6 +21,13 @@ set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost:8000}"
 API_KEY="${API_KEY:-}"          # Để trống nếu không dùng API key
+if [[ -n "${QUALITY_IMAGE:-}" ]]; then
+  curl -sS -H "X-API-Key: $API_KEY" "$BASE_URL/api/v1/faces/quality-config"
+  curl -sS -H "X-API-Key: $API_KEY" -F "file=@$QUALITY_IMAGE" -F detailed=true \
+    "$BASE_URL/api/v1/faces/validate"
+  exit 0
+fi
+
 TEST_IMG_A="${TEST_IMG_A:-tests/assets/person_a_1.jpg}"   # Ảnh người A (ảnh 1)
 TEST_IMG_B="${TEST_IMG_B:-tests/assets/person_a_2.jpg}"   # Ảnh người A (ảnh 2)
 TEST_IMG_C="${TEST_IMG_C:-tests/assets/person_b_1.jpg}"   # Ảnh người B (khác người)

@@ -1,5 +1,7 @@
+import fnmatch
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 import yaml
@@ -11,6 +13,7 @@ except ImportError:
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 db = SQLAlchemy()
 migrate = Migrate()
@@ -20,12 +23,36 @@ def _load_openapi_text() -> str:
     candidates = [
         Path("/docs/openapi.yml"),
         Path(__file__).resolve().parent.parent.parent / "docs" / "openapi.yml",
-        Path(__file__).resolve().parent / "openapi.yml",
     ]
     for path in candidates:
         if path.is_file():
             return path.read_text(encoding="utf-8")
     raise FileNotFoundError("Không tìm thấy tệp đặc tả openapi.yml.")
+
+
+def _is_origin_allowed(req_origin: str, cors_origins: list[str]) -> bool:
+    if not req_origin:
+        return False
+    if "*" in cors_origins:
+        return True
+    for pattern in cors_origins:
+        if req_origin == pattern:
+            return True
+        if "*" in pattern and fnmatch.fnmatch(req_origin, pattern):
+            return True
+    return False
+
+
+def _to_flask_cors_origins(cors_origins: list[str]):
+    if "*" in cors_origins:
+        return "*"
+    converted = []
+    for pattern in cors_origins:
+        if "*" in pattern:
+            converted.append(re.compile("^" + fnmatch.translate(pattern)))
+        else:
+            converted.append(pattern)
+    return converted
 
 
 SWAGGER_UI_HTML = """<!DOCTYPE html>
@@ -148,6 +175,7 @@ def _log_students_response(response):
 
 def create_app():
     app = Flask(__name__)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     database_url = os.getenv(
         "DATABASE_URL",
@@ -159,6 +187,21 @@ def create_app():
 
     app.config["SQLALCHEMY_DATABASE_URI"] = database_url
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    if not database_url.startswith("sqlite"):
+        app.config.setdefault(
+            "SQLALCHEMY_ENGINE_OPTIONS",
+            {
+                "pool_pre_ping": True,
+                "pool_recycle": 300,
+            },
+        )
+
+    try:
+        max_mb = max(1, int(os.getenv("MAX_CONTENT_LENGTH_MB", "16")))
+    except ValueError:
+        max_mb = 16
+    app.config["MAX_CONTENT_LENGTH"] = max_mb * 1024 * 1024
+
     secret_key = os.getenv("SECRET_KEY", "").strip()
 
     if not secret_key or secret_key == "hkdn-default-secret-key-2026":
@@ -166,8 +209,7 @@ def create_app():
 
     app.config["SECRET_KEY"] = secret_key
 
-    # CORS - Cho phép nhóm Web truy cập Flask API
-    # CORS - Cấu hình an toàn qua thư viện Flask-CORS
+    # CORS - Cấu hình an toàn qua Flask-CORS (hỗ trợ cả wildcard tên miền Cloudflare)
     raw_cors = os.getenv("CORS_ORIGINS", "")
     if raw_cors:
         cors_origins = [origin.strip() for origin in raw_cors.split(",") if origin.strip()]
@@ -180,21 +222,21 @@ def create_app():
             app,
             resources={
                 r"/*": {
-                    "origins": cors_origins,
+                    "origins": _to_flask_cors_origins(cors_origins),
                 }
             },
             methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=["Content-Type", "Authorization"],
+            allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
             supports_credentials=False,
         )
-        
+
 
     @app.before_request
     def handle_options_preflight():
         if request.method == "OPTIONS":
             resp = Response("", status=200)
             req_origin = request.headers.get("Origin")
-            if req_origin and ("*" in cors_origins or req_origin in cors_origins):
+            if _is_origin_allowed(req_origin, cors_origins):
                 resp.headers["Access-Control-Allow-Origin"] = req_origin
                 resp.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization,X-Requested-With"
                 resp.headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,PATCH,OPTIONS"
@@ -203,7 +245,7 @@ def create_app():
     @app.after_request
     def add_cors_headers(response):
         req_origin = request.headers.get("Origin")
-        if req_origin and ("*" in cors_origins or req_origin in cors_origins):
+        if _is_origin_allowed(req_origin, cors_origins):
             response.headers["Access-Control-Allow-Origin"] = req_origin
             response.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization,X-Requested-With"
             response.headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,PATCH,OPTIONS"
@@ -309,6 +351,20 @@ def create_app():
                 }
             ),
             405,
+        )
+
+    @app.errorhandler(413)
+    def handle_413(err):
+        return (
+            jsonify(
+                {
+                    "error": {
+                        "code": "PAYLOAD_TOO_LARGE",
+                        "message": "Kích thước dữ liệu tải lên vượt quá giới hạn cho phép.",
+                    }
+                }
+            ),
+            413,
         )
 
     @app.errorhandler(500)
