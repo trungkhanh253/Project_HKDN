@@ -1,10 +1,10 @@
-import os
+﻿import os
 import redis
 from rq import Queue
 from rq.job import Job
 from rq.exceptions import NoSuchJobError
 from sqlalchemy.exc import IntegrityError, DataError
-from flask import Blueprint, jsonify, request, g
+from flask import Blueprint, Response, jsonify, request, g
 from app.models import Admin, Subject, Student
 from app.permissions import can_access_subject, filter_accessible
 from app.services.password_reset_service import create_password_reset_token
@@ -70,7 +70,8 @@ from app.services.student_registration_service import (
 )
 
 from app.services.student_photo_service import (
-    PhotoValidationError
+    PhotoValidationError,
+    StudentPhotoService,
 )
 
 from app.services.face_service_client import (
@@ -843,19 +844,18 @@ def list_students():
     }), 200
 
 
-@api_bp.route("/students/<string:student_id>", methods=["GET"])
-@require_auth
-def get_student_detail(student_id: str):
-    admin, err = _get_authenticated_admin()
-    if err:
-        return err
-
+def _student_for_view(student_id):
     student = StudentRepository.get_by_id(student_id)
     if not student:
-        return error_response("STUDENT_NOT_FOUND", f"Không tìm thấy sinh viên với mã '{student_id}'.", 404)
+        return None, error_response(
+            "STUDENT_NOT_FOUND",
+            f"Không tìm thấy sinh viên với mã '{student_id}'.",
+            404,
+        )
 
+    admin = g.current_admin
     if admin.role != "SUPER_ADMIN":
-        enrolled_in_my_subjects = (
+        enrollment = (
             db.session.query(Enrollment)
             .join(Subject, Enrollment.subject_id == Subject.subject_id)
             .filter(
@@ -866,14 +866,60 @@ def get_student_detail(student_id: str):
             )
             .first()
         )
-        if not enrolled_in_my_subjects:
-            return error_response(
+        if enrollment is None:
+            return None, error_response(
                 "FORBIDDEN",
                 "Giảng viên chỉ được xem sinh viên thuộc lớp học phần mình phụ trách.",
                 403,
             )
 
+    return student, None
+
+
+@api_bp.route("/students/<string:student_id>", methods=["GET"])
+@require_auth
+def get_student_detail(student_id: str):
+    student, err = _student_for_view(student_id)
+    if err is not None:
+        return err
+
     return jsonify({"student": student.to_public_dict()}), 200
+
+@api_bp.get("/students/<string:student_id>/photo")
+@require_auth
+def get_student_photo(student_id: str):
+    student, err = _student_for_view(student_id)
+    if err is not None:
+        return err
+
+    try:
+        content = StudentPhotoService.read_photo(student.photo_path)
+    except (FileNotFoundError, PhotoValidationError):
+        return error_response(
+            "PHOTO_NOT_FOUND",
+            "Không tìm thấy ảnh sinh viên.",
+            404,
+        )
+
+    if content.startswith(b"\xff\xd8\xff"):
+        mimetype = "image/jpeg"
+    elif content.startswith(b"\x89PNG\r\n\x1a\n"):
+        mimetype = "image/png"
+    else:
+        return error_response(
+            "PHOTO_NOT_FOUND",
+            "Ảnh sinh viên không hợp lệ.",
+            404,
+        )
+
+    return Response(
+        content,
+        mimetype=mimetype,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 def _face_already_registered_response(exc, admin):
