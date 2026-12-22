@@ -1,4 +1,4 @@
-﻿import os
+import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -61,7 +61,11 @@ from app.services.face_matching_service import (
     FaceServiceUnavailableError,
     FaceNotDetectedError,
 )
-from app.validators import validate_student_fields
+from app.validators import (
+    validate_student_fields,
+    validate_subject_credits,
+    validate_subject_description,
+)
 
 from app.services.student_registration_service import (
     StudentRegistrationService,
@@ -805,10 +809,14 @@ def list_students():
     if err is not None:
         return err
     q = request.args.get("q")
+    class_name = request.args.get("class_name")
     sort = request.args.get("sort")
 
     query = Student.query.filter(Student.deleted_at.is_(None))
     query = filter_accessible(query, Student)
+
+    if class_name and class_name.strip():
+        query = query.filter(Student.class_name.ilike(f"%{class_name.strip()}%"))
 
     if q:
         kw = f"%{q.strip()}%"
@@ -817,6 +825,7 @@ def list_students():
             | (Student.full_name.ilike(kw))
             | (Student.email.ilike(kw))
             | (Student.phone.ilike(kw))
+            | (Student.class_name.ilike(kw))
         )
 
     if sort:
@@ -994,6 +1003,7 @@ def create_student():
         full_name=validated.get("full_name"),
         phone=validated.get("phone"),
         email=validated.get("email"),
+        class_name=validated.get("class_name"),
         require_full_name=True,
     )
     if validation_err:
@@ -1219,6 +1229,7 @@ def update_student(student_id: str):
                 "full_name",
                 "email",
                 "phone",
+                "class_name",
             }
 
             unknown_fields = set(form_data) - allowed_fields
@@ -1232,7 +1243,7 @@ def update_student(student_id: str):
                 )
 
             data = {
-                field: form_data[field].strip()
+                field: (form_data[field].strip() or None) if field == "class_name" else form_data[field].strip()
                 for field in allowed_fields
                 if field in form_data
             }
@@ -1242,6 +1253,7 @@ def update_student(student_id: str):
                 full_name=data.get("full_name"),
                 phone=data.get("phone"),
                 email=data.get("email"),
+                class_name=data.get("class_name"),
                 require_full_name=("full_name" in data),
             )
 
@@ -1305,10 +1317,14 @@ def update_student(student_id: str):
                 full_name=data.get("full_name") if "full_name" in data else None,
                 phone=data.get("phone") if "phone" in data else None,
                 email=data.get("email") if "email" in data else None,
+                class_name=data.get("class_name") if "class_name" in data else None,
                 require_full_name=("full_name" in data),
             )
             if validation_err:
                 return error_response("VALIDATION_ERROR", validation_err, 422)
+
+            if "class_name" in data and isinstance(data["class_name"], str):
+                data["class_name"] = data["class_name"].strip() or None
 
             updated = StudentRepository.update_student(
                 student_id,
@@ -1667,7 +1683,9 @@ def list_subjects():
     if q:
         kw = f"%{q.strip()}%"
         query = query.filter(
-            (Subject.subject_id.ilike(kw)) | (Subject.subject_name.ilike(kw))
+            (Subject.subject_id.ilike(kw))
+            | (Subject.subject_name.ilike(kw))
+            | (Subject.description.ilike(kw))
         )
 
     if sort:
@@ -1740,10 +1758,20 @@ def create_subject():
     except ValueError as exc:
         return error_response("VALIDATION_ERROR", str(exc), 422)
 
+    ok_credits, norm_credits, err_credits = validate_subject_credits(data.get("credits"))
+    if not ok_credits:
+        return error_response("VALIDATION_ERROR", err_credits, 422)
+
+    ok_desc, norm_desc, err_desc = validate_subject_description(data.get("description"))
+    if not ok_desc:
+        return error_response("VALIDATION_ERROR", err_desc, 422)
+
     data["subject_id"] = subject_id
     data["subject_name"] = subject_name
     data["semester_start_date"] = norm_start
     data["semester_end_date"] = norm_end
+    data["credits"] = norm_credits
+    data["description"] = norm_desc
 
     # Phân quyền: nếu là giảng viên (ADMIN), tự động gán instructor_id là chính mình
     if admin.role != "SUPER_ADMIN":
@@ -1766,6 +1794,8 @@ def create_subject():
         existing.subject_status = data.get("subject_status", "ASSIGNED")
         existing.semester_start_date = data.get("semester_start_date")
         existing.semester_end_date = data.get("semester_end_date")
+        existing.credits = norm_credits
+        existing.description = norm_desc
         existing.updated_at = now
         db.session.commit()
         return jsonify(existing.to_dict()), 201
@@ -1818,6 +1848,18 @@ def update_subject(subject_id: str):
             data["semester_start_date"] = norm_start
         if end_provided:
             data["semester_end_date"] = norm_end
+
+    if "credits" in data:
+        ok_credits, norm_credits, err_credits = validate_subject_credits(data.get("credits"))
+        if not ok_credits:
+            return error_response("VALIDATION_ERROR", err_credits, 422)
+        data["credits"] = norm_credits
+
+    if "description" in data:
+        ok_desc, norm_desc, err_desc = validate_subject_description(data.get("description"))
+        if not ok_desc:
+            return error_response("VALIDATION_ERROR", err_desc, 422)
+        data["description"] = norm_desc
 
     updated = SubjectRepository.update(subject_id, data)
     return jsonify(updated.to_dict()), 200

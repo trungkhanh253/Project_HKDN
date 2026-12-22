@@ -237,6 +237,19 @@ components:
           type: string
           nullable: true
           example: 30/11/2026
+        credits:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 30
+          description: Số tín chỉ của môn học
+          example: 3
+        description:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: Mô tả chi tiết môn học
+          example: Môn học cơ sở ngành về lập trình hướng đối tượng.
         uuid:
           type: string
           format: uuid
@@ -274,6 +287,12 @@ components:
           type: string
           nullable: true
           example: 0912345678
+        class_name:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: Lớp sinh hoạt của sinh viên
+          example: 22DTHD1
         photo_path:
           type: string
           nullable: true
@@ -467,6 +486,10 @@ components:
         has_iris:
           type: integer
           default: 0
+        has_face_embedding:
+          type: boolean
+          description: Cho biết quản trị viên đã đăng ký dữ liệu khuôn mặt 512 chiều hay chưa
+          example: false
         uuid:
           type: string
           format: uuid
@@ -506,6 +529,12 @@ components:
           type: string
           nullable: true
           example: 0912345678
+        class_name:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: Lớp sinh hoạt của sinh viên
+          example: 22DTHD1
         photo_path:
           type: string
           nullable: true
@@ -620,6 +649,11 @@ components:
         phone:
           type: string
           nullable: true
+        class_name:
+          type: string
+          nullable: true
+          maxLength: 100
+          example: 22DTHD1
         subject_id:
           type: string
           nullable: true
@@ -649,6 +683,11 @@ components:
         phone:
           type: string
           nullable: true
+        class_name:
+          type: string
+          nullable: true
+          maxLength: 100
+          example: 22DTHD2
         checkin_password:
           type: string
           nullable: true
@@ -691,6 +730,17 @@ components:
           type: string
           nullable: true
           example: 30/11/2026
+        credits:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 30
+          example: 3
+        description:
+          type: string
+          nullable: true
+          maxLength: 2000
+          example: Môn học nhập môn lập trình Python.
     SubjectUpdate:
       type: object
       description: Chỉ cập nhật các trường được gửi.
@@ -718,6 +768,17 @@ components:
           type: string
           nullable: true
           example: 30/11/2026
+        credits:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 30
+          example: 4
+        description:
+          type: string
+          nullable: true
+          maxLength: 2000
+          example: Cập nhật mô tả môn học.
     EnrolledStudent:
       allOf:
       - $ref: '#/components/schemas/StudentRecord'
@@ -968,6 +1029,9 @@ components:
           type: string
         phone:
           type: string
+        class_name:
+          type: string
+          example: 22DTHD1
         subject_id:
           type: string
           example: CN2222
@@ -997,6 +1061,10 @@ components:
         phone:
           type: string
           example: '0901234567'
+
+        class_name:
+          type: string
+          example: 22DTHD1
 
         photo:
           type: string
@@ -1098,6 +1166,12 @@ components:
           type: string
           nullable: true
           example: 0912345678
+        class_name:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: Lớp sinh hoạt của sinh viên
+          example: 22DTHD1
         photo_path:
           type: string
           nullable: true
@@ -1339,6 +1413,10 @@ components:
         has_iris:
           type: integer
           default: 0
+        has_face_embedding:
+          type: boolean
+          description: Cho biết quản trị viên đã đăng ký dữ liệu khuôn mặt 512 chiều hay chưa
+          example: false
         uuid:
           type: string
           format: uuid
@@ -1398,6 +1476,19 @@ components:
           type: string
           nullable: true
           example: 30/11/2026
+        credits:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 30
+          description: Số tín chỉ của môn học
+          example: 3
+        description:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: Mô tả chi tiết môn học
+          example: Môn học cơ sở ngành về lập trình hướng đối tượng.
         uuid:
           type: string
           format: uuid
@@ -2769,7 +2860,13 @@ paths:
         required: false
         schema:
           type: string
-        description: Từ khóa tìm kiếm (theo mã SV, họ tên, email, sđt)
+        description: Từ khóa tìm kiếm (theo mã SV, họ tên, email, sđt, lớp)
+      - name: class_name
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Lọc gần đúng theo tên lớp sinh viên (vd 22DTHD1)
       - name: sort
         in: query
         required: false
@@ -3781,6 +3878,335 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       description: Route hiện tại không yêu cầu JWT; đây là hành vi hiện tại của backend, cần rà soát bảo mật.
+  /admins/{admin_id}/face:
+    parameters:
+    - name: admin_id
+      in: path
+      required: true
+      description: Mã tài khoản quản trị viên
+      schema:
+        type: string
+        example: ADM_001
+    post:
+      tags:
+      - Admins
+      summary: Đăng ký hoặc cập nhật ảnh khuôn mặt 512 chiều cho Admin
+      description: >
+        Tải lên ảnh JPEG/PNG (tối đa 5MB) qua `multipart/form-data` (trường `photo` hoặc `image`).
+        Server gọi Face Service trích xuất vector 192D & 512D (model `mbf`), kiểm tra trùng file ảnh (SHA-256)
+        và trùng khuôn mặt trên các tài khoản Admin khác. SUPER_ADMIN được thao tác cho mọi Admin;
+        ADMIN chỉ được đăng ký cho chính mình.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                photo:
+                  type: string
+                  format: binary
+                  description: Ảnh khuôn mặt JPEG/PNG (tối đa 5MB). Có thể gửi dưới key `image`.
+              required:
+              - photo
+      responses:
+        '200':
+          description: Đăng ký/cập nhật khuôn mặt quản trị viên thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+                  message:
+                    type: string
+                  model:
+                    type: string
+                    example: mbf
+                  admin:
+                    $ref: '#/components/schemas/AdminPublic'
+        '400':
+          description: 'Mã lỗi: INVALID_PHOTO.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: ADMIN_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'Mã lỗi: FACE_ALREADY_REGISTERED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Mã lỗi: INVALID_FACE_IMAGE, VALIDATION_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: 'Mã lỗi: FACE_SERVICE_ERROR, FACE_SERVICE_AUTH_ERROR, FACE_SERVICE_MODEL_MISMATCH.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'Mã lỗi: FACE_SERVICE_UNAVAILABLE.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: 'Mã lỗi: FACE_SERVICE_TIMEOUT.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admins/{admin_id}/photo:
+    parameters:
+    - name: admin_id
+      in: path
+      required: true
+      description: Mã tài khoản quản trị viên
+      schema:
+        type: string
+        example: ADM_001
+    get:
+      tags:
+      - Admins
+      summary: Lấy ảnh khuôn mặt đã đăng ký của Admin
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Tệp ảnh JPEG hoặc PNG của quản trị viên.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: ADMIN_NOT_FOUND, PHOTO_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admins/{admin_id}/face/verify:
+    parameters:
+    - name: admin_id
+      in: path
+      required: true
+      description: Mã tài khoản quản trị viên
+      schema:
+        type: string
+        example: ADM_001
+    post:
+      tags:
+      - Admins
+      summary: Xác thực khuôn mặt 1:1 (512 chiều) cho Admin
+      description: >
+        Gửi ảnh chụp qua `multipart/form-data` (trường `image` hoặc `photo`) để so khớp 1:1 với vector 512 chiều
+        đã đăng ký của quản trị viên (cùng không gian model `mbf`/`r50`, ngưỡng Cosine Similarity 0.40).
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: Ảnh khuôn mặt cần xác thực (JPEG/PNG/WebP). Có thể gửi dưới key `photo`.
+              required:
+              - image
+      responses:
+        '200':
+          description: Xác thực khuôn mặt thành công (khớp).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  verified:
+                    type: boolean
+                    example: true
+                  matched:
+                    type: boolean
+                    example: true
+                  status:
+                    type: string
+                    example: MATCHED
+                  admin_id:
+                    type: string
+                    example: ADM_001
+                  score:
+                    type: number
+                    format: float
+                    example: 0.8921
+                  threshold:
+                    type: number
+                    format: float
+                    example: 0.4
+                  threshold_provisional:
+                    type: boolean
+                    example: true
+                  model:
+                    type: string
+                    example: mbf
+                  message:
+                    type: string
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: ADMIN_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Mã lỗi: MISSING_IMAGE, MISSING_VECTOR_512, MISSING_MODEL_512, FACE_VERIFICATION_FAILED, FACE_NOT_DETECTED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'Mã lỗi: FACE_SERVICE_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: 'Mã lỗi: FACE_SERVICE_TIMEOUT.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/face-verify:
+    post:
+      tags:
+      - Auth
+      summary: Xác thực khuôn mặt 1:1 cho Admin đang đăng nhập
+      description: Xác thực khuôn mặt 512 chiều cho chính tài khoản Admin đang giữ JWT Bearer token.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: Ảnh khuôn mặt cần xác thực (JPEG/PNG/WebP). Có thể gửi dưới key `photo`.
+              required:
+              - image
+      responses:
+        '200':
+          description: Xác thực khuôn mặt thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  verified:
+                    type: boolean
+                    example: true
+                  matched:
+                    type: boolean
+                    example: true
+                  status:
+                    type: string
+                    example: MATCHED
+                  admin_id:
+                    type: string
+                    example: ADM_001
+                  score:
+                    type: number
+                    format: float
+                    example: 0.9012
+                  threshold:
+                    type: number
+                    format: float
+                    example: 0.4
+                  model:
+                    type: string
+                    example: mbf
+                  message:
+                    type: string
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '422':
+          description: 'Mã lỗi: MISSING_IMAGE, MISSING_VECTOR_512, FACE_VERIFICATION_FAILED, FACE_NOT_DETECTED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'Mã lỗi: FACE_SERVICE_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /subjects/{subject_id}/email-recipients:
     parameters:
     - name: subject_id

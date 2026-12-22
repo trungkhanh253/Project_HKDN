@@ -697,6 +697,8 @@ class SyncRepository(BaseRepository):
                 "created_at",
                 "semester_start_date",
                 "semester_end_date",
+                "credits",
+                "description",
             ):
                 if field in item:
                     setattr(obj, field, item[field])
@@ -713,6 +715,7 @@ class SyncRepository(BaseRepository):
                 "full_name",
                 "email",
                 "phone",
+                "class_name",
             ):
                 if field in item:
                     setattr(obj, field, item[field])

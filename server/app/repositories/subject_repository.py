@@ -176,6 +176,7 @@ class SubjectRepository(BaseRepository):
                     Subject.subject_id.ilike(kw),
                     Subject.subject_name.ilike(kw),
                     Subject.time_slot.ilike(kw),
+                    Subject.description.ilike(kw),
                 )
             )
 
@@ -214,6 +215,8 @@ class SubjectRepository(BaseRepository):
             created_at=subject_data.get('created_at'),
             semester_start_date=norm_start,
             semester_end_date=norm_end,
+            credits=subject_data.get('credits'),
+            description=subject_data.get('description'),
             uuid=subject_data.get('uuid', BaseRepository.generate_uuid()),
             updated_at=BaseRepository.get_current_time()
         )
@@ -252,6 +255,10 @@ class SubjectRepository(BaseRepository):
         for field in allowed_fields:
             if field in update_data and update_data[field] is not None:
                 setattr(subject, field, update_data[field])
+        if "credits" in update_data:
+            subject.credits = update_data["credits"]
+        if "description" in update_data:
+            subject.description = update_data["description"]
         subject.updated_at = BaseRepository.get_current_time()
         db.session.commit()
         return subject
@@ -287,6 +294,7 @@ class SubjectRepository(BaseRepository):
                     Student.full_name.ilike(kw),
                     Student.email.ilike(kw),
                     Student.phone.ilike(kw),
+                    Student.class_name.ilike(kw),
                 )
             )
         total = query.count()

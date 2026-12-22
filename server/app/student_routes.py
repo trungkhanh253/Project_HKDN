@@ -291,6 +291,7 @@ def student_profile():
             "full_name": student.full_name,
             "email": student.email,
             "phone": student.phone,
+            "class_name": student.class_name,
             "login_email": account.email,
             "iris_status": "UNAVAILABLE",
         }
@@ -602,6 +603,8 @@ def student_courses():
             "subject_status": subject.subject_status,
             "semester_start_date": subject.semester_start_date,
             "semester_end_date": subject.semester_end_date,
+            "credits": subject.credits,
+            "description": subject.description,
         },
     )
 

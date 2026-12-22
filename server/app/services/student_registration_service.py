@@ -64,7 +64,7 @@ class StudentRegistrationService:
 
             result[field] = value.strip()
 
-        for field in ("email", "phone", "subject_id"):
+        for field in ("email", "phone", "class_name", "subject_id"):
             value = data.get(field)
 
             if value is not None:
@@ -357,6 +357,7 @@ class StudentRegistrationService:
                 "full_name",
                 "email",
                 "phone",
+                "class_name",
             )
 
             update_data = {
