@@ -102,6 +102,7 @@ class Admin(db.Model, SyncMetadataMixin):
             "admin_code": self.admin_code,
             "is_first_login": self.is_first_login,
             "has_iris": self.has_iris,
+            "is_active": self.is_active,
             "has_face_embedding": self.face_embedding_512 is not None,
             "uuid": self.uuid,
             "updated_at": _format_dt(self.updated_at),

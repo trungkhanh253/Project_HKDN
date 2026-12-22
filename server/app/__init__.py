@@ -282,6 +282,10 @@ def create_app():
     app.register_blueprint(admin_face_bp, url_prefix="/api/v1")
     app.register_blueprint(admin_face_bp, name="admin_face_root", url_prefix="")
 
+    from app.backup_routes import backup_bp
+    app.register_blueprint(backup_bp, url_prefix="/api/v1")
+    app.register_blueprint(backup_bp, name="system_backup_root", url_prefix="")
+
     @app.route("/openapi.yml", methods=["GET"])
     @app.route("/api/v1/openapi.yml", methods=["GET"])
     def serve_openapi_yaml():

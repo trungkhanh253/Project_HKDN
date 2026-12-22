@@ -21,6 +21,7 @@ from app.services.token_revocation_service import (
 from app import db
 from app.models import (
     Admin,
+    AuditEvent,
     Subject,
     Student,
     Enrollment,
@@ -62,7 +63,9 @@ from app.services.face_matching_service import (
     FaceNotDetectedError,
 )
 from app.validators import (
+    validate_student_email,
     validate_student_fields,
+    validate_student_phone,
     validate_subject_credits,
     validate_subject_description,
 )
@@ -400,6 +403,13 @@ def auth_login():
                 "INVALID_CREDENTIALS",
                 "Email hoặc mật khẩu không chính xác.",
                 401,
+            )
+
+        if not admin.is_active:
+            return error_response(
+                "ACCOUNT_DISABLED",
+                "Tài khoản quản trị viên đã bị vô hiệu hóa.",
+                403,
             )
 
         if admin.role not in ("ADMIN", "SUPER_ADMIN"):
@@ -785,6 +795,13 @@ def _get_authenticated_admin():
             "ADMIN_NOT_FOUND",
             "Không tìm thấy tài khoản quản trị viên.",
             404,
+        )
+
+    if not admin.is_active:
+        return None, error_response(
+            "ACCOUNT_DISABLED",
+            "Tài khoản quản trị viên đã bị vô hiệu hóa.",
+            401,
         )
 
     if admin.role != payload.get("role"):
@@ -2035,6 +2052,286 @@ def get_admin_detail(admin_id: str):
     if not target_admin:
         return error_response("ADMIN_NOT_FOUND", f"Không tìm thấy tài khoản quản trị viên '{admin_id}'.", 404)
     return jsonify({"admin": target_admin.to_dict(include_password=False)}), 200
+
+
+@api_bp.route("/admins/<string:admin_id>", methods=["PUT"])
+@require_auth
+def update_admin(admin_id: str):
+    """Cập nhật thông tin tài khoản quản trị viên / giảng viên."""
+    current_admin, err = _get_authenticated_admin()
+    if err:
+        return err
+
+    if current_admin.role != "SUPER_ADMIN" and admin_id != current_admin.admin_id:
+        return error_response(
+            "FORBIDDEN",
+            "Bạn không có quyền chỉnh sửa tài khoản quản trị viên khác.",
+            403,
+        )
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response("INVALID_JSON", "Body request phải là JSON object.", 400)
+
+    if not data:
+        return error_response("INVALID_REQUEST", "Không có dữ liệu cần cập nhật.", 400)
+
+    protected_fields = {
+        "admin_id",
+        "photo_path",
+        "face_embedding",
+        "face_embedding_512",
+        "face_embedding_512_model",
+        "photo_sha256",
+        "uuid",
+        "seq",
+        "deleted_at",
+        "updated_at",
+        "auth_version",
+    }
+    if protected_fields.intersection(data):
+        return error_response(
+            "INVALID_REQUEST",
+            "Không được phép cập nhật trực tiếp các trường hệ thống hoặc dữ liệu khuôn mặt qua API này.",
+            400,
+        )
+
+    allowed_fields = {
+        "full_name",
+        "email",
+        "phone",
+        "date_of_birth",
+        "gender",
+        "description",
+        "admin_code",
+        "role",
+        "is_active",
+        "password",
+    }
+    unknown_fields = set(data) - allowed_fields
+    if unknown_fields:
+        return error_response(
+            "INVALID_REQUEST",
+            "Trường không được hỗ trợ: " + ", ".join(sorted(unknown_fields)),
+            400,
+        )
+
+    # Giảng viên thường không được tự đổi role hoặc trạng thái is_active
+    if current_admin.role != "SUPER_ADMIN" and ({"role", "is_active"} & set(data)):
+        return error_response(
+            "FORBIDDEN",
+            "Chỉ Super Admin được thay đổi vai trò (role) hoặc trạng thái hoạt động (is_active).",
+            403,
+        )
+
+    target_admin = AdminRepository.get_by_id(admin_id)
+    if not target_admin:
+        return error_response(
+            "ADMIN_NOT_FOUND",
+            f"Không tìm thấy tài khoản quản trị viên '{admin_id}'.",
+            404,
+        )
+
+    update_payload = {}
+
+    if "full_name" in data:
+        raw_name = data["full_name"]
+        if not isinstance(raw_name, str) or not raw_name.strip() or len(raw_name.strip()) > 255:
+            return error_response(
+                "VALIDATION_ERROR",
+                "Họ tên (full_name) phải là chuỗi không rỗng (tối đa 255 ký tự).",
+                422,
+            )
+        update_payload["full_name"] = raw_name.strip()
+
+    if "email" in data:
+        raw_email = data["email"]
+        if not isinstance(raw_email, str) or not raw_email.strip():
+            return error_response("VALIDATION_ERROR", "Email không được để trống.", 422)
+        norm_email = raw_email.strip().lower()
+        ok_email, err_email = validate_student_email(norm_email)
+        if not ok_email:
+            return error_response("VALIDATION_ERROR", err_email, 422)
+        existing_email = AdminRepository.get_by_email(norm_email, include_deleted=True)
+        if existing_email is not None and existing_email.admin_id != target_admin.admin_id:
+            return error_response(
+                "EMAIL_CONFLICT",
+                f"Email '{norm_email}' đã được sử dụng bởi tài khoản quản trị khác.",
+                409,
+            )
+        update_payload["email"] = norm_email
+
+    if "phone" in data:
+        raw_phone = data["phone"]
+        if raw_phone is not None and not isinstance(raw_phone, str):
+            return error_response("VALIDATION_ERROR", "Số điện thoại phải là chuỗi hoặc null.", 422)
+        ok_phone, err_phone = validate_student_phone(raw_phone)
+        if not ok_phone:
+            return error_response("VALIDATION_ERROR", err_phone, 422)
+        update_payload["phone"] = raw_phone.strip() if isinstance(raw_phone, str) and raw_phone.strip() else None
+
+    for str_field, max_len in (
+        ("date_of_birth", 50),
+        ("gender", 50),
+        ("admin_code", 100),
+        ("description", 2000),
+    ):
+        if str_field in data:
+            val = data[str_field]
+            if val is not None:
+                if not isinstance(val, str) or len(val.strip()) > max_len:
+                    return error_response(
+                        "VALIDATION_ERROR",
+                        f"Trường '{str_field}' phải là chuỗi (tối đa {max_len} ký tự) hoặc null.",
+                        422,
+                    )
+                val = val.strip() or None
+            update_payload[str_field] = val
+
+    if "role" in data:
+        raw_role = data["role"]
+        if not isinstance(raw_role, str) or raw_role.strip().upper() not in ("ADMIN", "SUPER_ADMIN"):
+            return error_response(
+                "VALIDATION_ERROR",
+                "Vai trò (role) chỉ chấp nhận 'ADMIN' hoặc 'SUPER_ADMIN'.",
+                422,
+            )
+        new_role = raw_role.strip().upper()
+        if (
+            target_admin.role == "SUPER_ADMIN"
+            and new_role != "SUPER_ADMIN"
+            and AdminRepository.count_active_super_admins(exclude_admin_id=target_admin.admin_id) == 0
+        ):
+            return error_response(
+                "LAST_SUPER_ADMIN",
+                "Không thể hạ quyền tài khoản SUPER_ADMIN hoạt động cuối cùng của hệ thống.",
+                409,
+            )
+        update_payload["role"] = new_role
+
+    if "is_active" in data:
+        raw_active = data["is_active"]
+        if not isinstance(raw_active, bool):
+            return error_response(
+                "VALIDATION_ERROR",
+                "Trường 'is_active' phải là kiểu boolean (true/false).",
+                422,
+            )
+        if (
+            not raw_active
+            and target_admin.role == "SUPER_ADMIN"
+            and AdminRepository.count_active_super_admins(exclude_admin_id=target_admin.admin_id) == 0
+        ):
+            return error_response(
+                "LAST_SUPER_ADMIN",
+                "Không thể vô hiệu hóa tài khoản SUPER_ADMIN hoạt động cuối cùng của hệ thống.",
+                409,
+            )
+        update_payload["is_active"] = raw_active
+
+    if "password" in data:
+        raw_pw = data["password"]
+        if not isinstance(raw_pw, str) or not (6 <= len(raw_pw) <= 128):
+            return error_response(
+                "VALIDATION_ERROR",
+                "Mật khẩu mới phải là chuỗi có độ dài từ 6 đến 128 ký tự.",
+                422,
+            )
+        update_payload["password"] = hash_password(raw_pw)
+
+    try:
+        updated = AdminRepository.update_admin(target_admin.admin_id, update_payload)
+        db.session.add(
+            AuditEvent(
+                request_id=str(uuid.uuid4()),
+                actor_type="ADMIN",
+                actor_id=current_admin.admin_id,
+                action="ADMIN_UPDATE",
+                target_type="ADMIN",
+                target_id=target_admin.admin_id,
+                result="SUCCESS",
+            )
+        )
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return error_response("EMAIL_CONFLICT", "Thông tin quản trị viên bị trùng lặp.", 409)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Update admin failed")
+        return error_response("INTERNAL_ERROR", "Không thể cập nhật tài khoản quản trị viên.", 500)
+
+    return jsonify({
+        "status": "updated",
+        "message": "Cập nhật tài khoản quản trị viên thành công.",
+        "admin": updated.to_dict(include_password=False),
+    }), 200
+
+
+@api_bp.route("/admins/<string:admin_id>", methods=["DELETE"])
+@require_auth
+def delete_admin(admin_id: str):
+    """Xóa mềm tài khoản quản trị viên / giảng viên (chỉ SUPER_ADMIN)."""
+    current_admin, err = _get_authenticated_admin()
+    if err:
+        return err
+
+    if current_admin.role != "SUPER_ADMIN":
+        return error_response(
+            "FORBIDDEN",
+            "Chỉ Super Admin được quyền xóa tài khoản quản trị viên.",
+            403,
+        )
+
+    target_admin = AdminRepository.get_by_id(admin_id)
+    if not target_admin:
+        return error_response(
+            "ADMIN_NOT_FOUND",
+            f"Không tìm thấy tài khoản quản trị viên '{admin_id}'.",
+            404,
+        )
+
+    if target_admin.admin_id == current_admin.admin_id:
+        return error_response(
+            "CANNOT_DELETE_SELF",
+            "Không thể tự xóa tài khoản quản trị viên đang đăng nhập.",
+            400,
+        )
+
+    if (
+        target_admin.role == "SUPER_ADMIN"
+        and AdminRepository.count_active_super_admins(exclude_admin_id=target_admin.admin_id) == 0
+    ):
+        return error_response(
+            "LAST_SUPER_ADMIN",
+            "Không thể xóa tài khoản SUPER_ADMIN hoạt động cuối cùng của hệ thống.",
+            409,
+        )
+
+    try:
+        AdminRepository.soft_delete_admin(target_admin.admin_id)
+        db.session.add(
+            AuditEvent(
+                request_id=str(uuid.uuid4()),
+                actor_type="ADMIN",
+                actor_id=current_admin.admin_id,
+                action="ADMIN_DELETE",
+                target_type="ADMIN",
+                target_id=target_admin.admin_id,
+                result="SUCCESS",
+            )
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Delete admin failed")
+        return error_response("INTERNAL_ERROR", "Không thể xóa tài khoản quản trị viên.", 500)
+
+    return jsonify({
+        "status": "deleted",
+        "message": "Xóa tài khoản quản trị viên thành công.",
+        "admin_id": target_admin.admin_id,
+    }), 200
 
 
 @api_bp.route("/import/csv", methods=["POST"])

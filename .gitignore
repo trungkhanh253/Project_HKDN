@@ -27,5 +27,6 @@ Thumbs.db
 # Database backup files
 *.dump
 
-# Student uploaded photos
+# Student & Admin uploaded photos and system backups
 /server/uploads/
+/server/backups/
