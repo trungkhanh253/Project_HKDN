@@ -1,4 +1,4 @@
-import os
+﻿import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -1748,6 +1748,34 @@ def get_subject_detail(subject_id: str):
     return jsonify({"subject": subject.to_dict()}), 200
 
 
+def _validate_subject_assignment(data):
+    if "instructor_id" in data:
+        instructor_id = data["instructor_id"]
+
+        if not isinstance(instructor_id, str) or not instructor_id.strip():
+            return error_response(
+                "VALIDATION_ERROR", "Mã giảng viên không tồn tại.", 422
+            )
+
+        instructor_id = instructor_id.strip()
+        if AdminRepository.get_by_id(instructor_id) is None:
+            return error_response(
+                "VALIDATION_ERROR", "Mã giảng viên không tồn tại.", 422
+            )
+
+        data["instructor_id"] = instructor_id
+
+    if "subject_status" in data:
+        allowed_statuses = ("ASSIGNED", "UNASSIGNED", "ACTIVE")
+        if data["subject_status"] not in allowed_statuses:
+            return error_response(
+                "VALIDATION_ERROR",
+                "Trạng thái môn học phải là ASSIGNED, UNASSIGNED hoặc ACTIVE.",
+                422,
+            )
+
+    return None
+
 @api_bp.route("/subjects", methods=["POST"])
 @require_auth
 def create_subject():
@@ -1789,6 +1817,9 @@ def create_subject():
     data["semester_end_date"] = norm_end
     data["credits"] = norm_credits
     data["description"] = norm_desc
+    validation_error = _validate_subject_assignment(data)
+    if validation_error is not None:
+        return validation_error
 
     # Phân quyền: nếu là giảng viên (ADMIN), tự động gán instructor_id là chính mình
     if admin.role != "SUPER_ADMIN":
@@ -1799,31 +1830,50 @@ def create_subject():
 
     data["created_by"] = admin.admin_id
 
-    existing = SubjectRepository.get_by_id(subject_id, include_deleted=True)
-    if existing:
-        if existing.deleted_at is None:
-            return error_response("SUBJECT_CONFLICT", f"Môn học với mã '{subject_id}' đã tồn tại.", 409)
-        now = SubjectRepository.get_current_time()
-        existing.deleted_at = None
-        existing.subject_name = subject_name
-        existing.time_slot = data.get("time_slot")
-        existing.instructor_id = data.get("instructor_id")
-        existing.subject_status = data.get("subject_status", "ASSIGNED")
-        existing.semester_start_date = data.get("semester_start_date")
-        existing.semester_end_date = data.get("semester_end_date")
-        existing.credits = norm_credits
-        existing.description = norm_desc
-        existing.updated_at = now
-        db.session.commit()
-        return jsonify(existing.to_dict()), 201
-
     try:
+        existing = SubjectRepository.get_by_id(subject_id, include_deleted=True)
+        if existing:
+            if existing.deleted_at is None:
+                return error_response(
+                    "SUBJECT_CONFLICT",
+                    f"Môn học với mã '{subject_id}' đã tồn tại.",
+                    409,
+                )
+
+            existing.deleted_at = None
+            existing.subject_name = subject_name
+            existing.time_slot = data.get("time_slot")
+            existing.instructor_id = data["instructor_id"]
+            existing.subject_status = data.get("subject_status", "ASSIGNED")
+            existing.semester_start_date = norm_start
+            existing.semester_end_date = norm_end
+            existing.credits = norm_credits
+            existing.description = norm_desc
+            existing.updated_at = SubjectRepository.get_current_time()
+            db.session.commit()
+            return jsonify(existing.to_dict()), 201
+
         new_subj = SubjectRepository.create(data)
         return jsonify(new_subj.to_dict()), 201
-    except Exception as exc:
-        db.session.rollback()
-        return error_response("CREATE_SUBJECT_FAILED", f"Không thể tạo môn học: {str(exc)}", 400)
 
+    except (IntegrityError, DataError) as exc:
+        db.session.rollback()
+        original = getattr(exc, "orig", None)
+        constraint = getattr(getattr(original, "diag", None), "constraint_name", "") or ""
+
+        if getattr(original, "pgcode", None) == "23503" and "instructor" in constraint:
+            return error_response(
+                "VALIDATION_ERROR", "Mã giảng viên không tồn tại.", 422
+            )
+        if getattr(original, "pgcode", None) == "23505":
+            return error_response("SUBJECT_CONFLICT", "Dữ liệu môn học đã tồn tại.", 409)
+
+        return error_response("VALIDATION_ERROR", "Dữ liệu môn học không hợp lệ.", 422)
+
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed to create subject")
+        return error_response("CREATE_SUBJECT_FAILED", "Không thể tạo môn học.", 500)
 
 @api_bp.route("/subjects/<string:subject_id>", methods=["PUT"])
 @require_auth
@@ -1844,6 +1894,12 @@ def update_subject(subject_id: str):
     if admin.role != "SUPER_ADMIN" and subject.instructor_id != admin.admin_id:
         return error_response("FORBIDDEN", "Bạn không có quyền chỉnh sửa môn học này.", 403)
 
+    validation_error = _validate_subject_assignment(data)
+    if validation_error is not None:
+        return validation_error
+
+    if admin.role != "SUPER_ADMIN" and "instructor_id" in data:
+        data["instructor_id"] = admin.admin_id
     if admin.role != "SUPER_ADMIN" and "instructor_id" in data:
         data["instructor_id"] = admin.admin_id
 
@@ -1878,7 +1934,14 @@ def update_subject(subject_id: str):
             return error_response("VALIDATION_ERROR", err_desc, 422)
         data["description"] = norm_desc
 
-    updated = SubjectRepository.update(subject_id, data)
+    try:
+        updated = SubjectRepository.update(subject_id, data)
+    except (IntegrityError, DataError):
+        db.session.rollback()
+        return error_response(
+            "VALIDATION_ERROR", "Dữ liệu môn học không hợp lệ.", 422
+        )
+
     return jsonify(updated.to_dict()), 200
 
 
@@ -2002,6 +2065,14 @@ def list_admins():
 
     query = Admin.query.filter(Admin.deleted_at.is_(None))
     query = filter_accessible(query, Admin)
+
+    role = request.args.get("role")
+    if role is not None:
+        if role not in ("ADMIN", "SUPER_ADMIN"):
+            return error_response(
+                "VALIDATION_ERROR", "Role phải là ADMIN hoặc SUPER_ADMIN.", 422
+            )
+        query = query.filter(Admin.role == role)
 
     if q:
         kw = f"%{q.strip()}%"

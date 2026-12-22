@@ -718,14 +718,23 @@ components:
           description: Lịch học theo thứ trong tuần và giờ bắt đầu, giờ kết thúc. Hỗ trợ cả định dạng có dấu ngoặc.
         instructor_id:
           type: string
-          nullable: true
-          description: Giảng viên phụ trách (FK admin.admin_id). ADMIN tạo môn thì server tự gán là chính họ.
+          minLength: 1
+          pattern: '\S'
+          description: >-
+            Mã giảng viên phụ trách. Nếu gửi, mã phải tồn tại.
+            Giá trị null, rỗng, chỉ có khoảng trắng hoặc mã không tồn tại
+            trả về 422 với thông báo “Mã giảng viên không tồn tại.”.
+            Khi bỏ qua, server gán người tạo làm giảng viên phụ trách.
+            Với tài khoản ADMIN, server luôn gán môn cho chính người tạo.
           example: ADM_001
         subject_status:
           type: string
+          enum: [ASSIGNED, UNASSIGNED, ACTIVE]
           default: ACTIVE
           example: ASSIGNED
-          description: Tạo mới mặc định ACTIVE; khôi phục bản ghi xóa mềm mặc định ASSIGNED.
+          description: >-
+            Tạo mới mặc định ACTIVE. Khi khôi phục môn đã xóa mềm,
+            giá trị mặc định là ASSIGNED. Giá trị ngoài danh sách trả về 422.
         semester_start_date:
           type: string
           nullable: true
@@ -758,12 +767,23 @@ components:
           description: Lịch học theo thứ trong tuần và giờ bắt đầu, giờ kết thúc. Hỗ trợ cả định dạng có dấu ngoặc.
         instructor_id:
           type: string
-          nullable: true
-          description: Giảng viên phụ trách (FK admin.admin_id). ADMIN tạo môn thì server tự gán là chính họ.
+          minLength: 1
+          pattern: '\S'
+          description: >-
+            Bỏ qua trường này để giữ nguyên giảng viên hiện tại.
+            Nếu gửi, mã phải tồn tại. Giá trị null, rỗng, chỉ có khoảng trắng
+            hoặc mã không tồn tại trả về 422 với thông báo
+            “Mã giảng viên không tồn tại.”.
+            SUPER_ADMIN có thể đổi giảng viên phụ trách.
+            Khi ADMIN sửa môn của mình, môn vẫn thuộc ADMIN đó.
           example: ADM_001
         subject_status:
           type: string
+          enum: [ASSIGNED, UNASSIGNED, ACTIVE]
           example: ASSIGNED
+          description: >-
+            Bỏ qua trường này để giữ nguyên trạng thái hiện tại.
+            Giá trị ngoài danh sách trả về 422.
         semester_start_date:
           type: string
           nullable: true
@@ -3821,6 +3841,17 @@ paths:
       - $ref: '#/components/parameters/Offset'
       - $ref: '#/components/parameters/Q'
       - $ref: '#/components/parameters/Sort'
+      - name: role
+        in: query
+        required: false
+        description: >-
+          Lọc tài khoản theo vai trò. SUPER_ADMIN có thể xem cả hai nhóm.
+          Với ADMIN, kết quả chỉ bao gồm tài khoản của chính mình nếu khớp bộ lọc.
+          Giá trị ngoài danh sách trả về 422.
+        schema:
+          type: string
+          enum: [ADMIN, SUPER_ADMIN]
+        example: ADMIN
       responses:
         '200':
           description: Thành công
@@ -5488,6 +5519,56 @@ paths:
                 $ref: '#/components/schemas/CombinedErrorResponse'
         '503':
           description: 'Mã lỗi: AUTH_SERVICE_UNAVAILABLE.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+  /students/{student_id}/photo:
+    get:
+      tags:
+      - Students
+      summary: Lấy ảnh sinh viên
+      description: >-
+        Trả về nội dung ảnh JPEG hoặc PNG của sinh viên.
+        SUPER_ADMIN có thể xem ảnh của mọi sinh viên.
+        ADMIN chỉ được xem ảnh sinh viên thuộc lớp học phần mình phụ trách.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: student_id
+        in: path
+        required: true
+        description: Mã sinh viên cần lấy ảnh.
+        schema:
+          type: string
+        example: TEST_MBF_001
+      responses:
+        '200':
+          description: Nội dung nhị phân của ảnh sinh viên.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: >-
+            STUDENT_NOT_FOUND nếu không tìm thấy sinh viên.
+            PHOTO_NOT_FOUND nếu sinh viên chưa có ảnh hoặc ảnh không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực tạm thời không khả dụng.
           content:
             application/json:
               schema:
