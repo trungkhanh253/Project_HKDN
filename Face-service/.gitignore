@@ -10,7 +10,7 @@ report/
 
 # ONNX models
 models/*.onnx
-
+buffalo_s/*.onnx
 # Datasets
 datasets/
 *.zip
