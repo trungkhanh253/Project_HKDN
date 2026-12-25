@@ -1717,9 +1717,22 @@ def list_subjects():
     else:
         query = query.order_by(Subject.subject_id.asc())
 
+    
     total = query.count()
     subjects = query.limit(limit).offset(offset).all()
-    items_data = [s.to_dict() for s in subjects]
+
+    counts = SubjectRepository.student_counts(
+        [s.subject_id for s in subjects]
+    )
+
+    items_data = [
+        dict(
+            s.to_dict(),
+            student_count=counts.get(s.subject_id, 0)
+        )
+        for s in subjects
+    ]
+
 
     return jsonify({
         "items": items_data,
@@ -1745,7 +1758,16 @@ def get_subject_detail(subject_id: str):
     if admin.role != "SUPER_ADMIN" and subject.instructor_id != admin.admin_id:
         return error_response("FORBIDDEN", "Bạn không có quyền xem thông tin môn học này.", 403)
 
-    return jsonify({"subject": subject.to_dict()}), 200
+    
+    counts = SubjectRepository.student_counts([subject_id])
+
+    return jsonify({
+        "subject": dict(
+            subject.to_dict(),
+            student_count=counts.get(subject_id, 0)
+        )
+    }), 200
+
 
 
 def _validate_subject_assignment(data):

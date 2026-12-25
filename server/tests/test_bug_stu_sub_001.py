@@ -303,32 +303,38 @@ def _isolated_flask_subject_env():
         flask_app.register_blueprint(routes_mod.api_bp, url_prefix="/api/v1")
         flask_app.register_blueprint(routes_mod.api_bp, name="api_root", url_prefix="")
 
+        
         admins = {
             "ADM_001": SimpleNamespace(
                 admin_id="ADM_001",
                 email="lecturer@hkdn.edu.vn",
                 role="ADMIN",
                 deleted_at=None,
+                is_active=True,
             ),
             "SADM_001": SimpleNamespace(
                 admin_id="SADM_001",
                 email="admin@hkdn.edu.vn",
                 role="SUPER_ADMIN",
                 deleted_at=None,
+                is_active=True,
             ),
             "ADM_SOFT_DELETED": SimpleNamespace(
                 admin_id="ADM_SOFT_DELETED",
                 email="deleted@hkdn.edu.vn",
                 role="ADMIN",
                 deleted_at="2026-12-01T00:00:00Z",
+                is_active=True,
             ),
             "ADM_UNKNOWN_ROLE": SimpleNamespace(
                 admin_id="ADM_UNKNOWN_ROLE",
                 email="guest@hkdn.edu.vn",
                 role="GUEST",
                 deleted_at=None,
+                is_active=True,
             ),
         }
+
 
         subjects = {
             "SWG_A": SimpleNamespace(
@@ -372,6 +378,16 @@ def _isolated_flask_subject_env():
             routes_mod.SubjectRepository,
             "get_by_id",
             staticmethod(lambda sid, include_deleted=False: subjects.get(sid)),
+        )
+        _patch_attr(
+            routes_mod.SubjectRepository,
+            "student_counts",
+            staticmethod(
+                lambda subject_ids: {
+                    sid: 2 if sid == "SWG_A" else 0
+                    for sid in subject_ids
+                }
+            ),
         )
         _patch_attr(rev_mod, "is_token_revoked", fake_is_token_revoked)
 
@@ -522,6 +538,7 @@ def _run_valid_access_token_checks(env):
         data = r_ok.get_json()
         assert data["subject"]["subject_id"] == "SWG_A"
         assert data["subject"]["instructor_id"] == "ADM_001"
+        assert data["subject"]["student_count"] == 2
 
         r_404 = env.client.get(f"{prefix}/subjects/UNKNOWN_SUB", headers=headers)
         assert r_404.status_code == 404

@@ -263,10 +263,25 @@ components:
           format: date-time
           nullable: true
           example: null
+        
         seq:
           type: integer
           readOnly: true
           example: 2
+    SubjectRecordWithStudentCount:
+      allOf:
+      - $ref: '#/components/schemas/SubjectRecord'
+      - type: object
+        required:
+        - student_count
+        properties:
+          student_count:
+            type: integer
+            minimum: 0
+            readOnly: true
+            example: 35
+            description: Số sinh viên đang ghi danh vào môn học. Chỉ tính ghi danh có trạng thái Enrolled, chưa bị xóa mềm và sinh viên chưa bị xóa mềm. Trả về 0 nếu không có sinh viên đang ghi danh.
+
     StudentRecord:
       type: object
       required:
@@ -580,6 +595,7 @@ components:
           type: integer
         offset:
           type: integer
+    
     SubjectList:
       type: object
       required:
@@ -593,7 +609,7 @@ components:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/SubjectRecord'
+            $ref: '#/components/schemas/SubjectRecordWithStudentCount'
         total:
           type: integer
           description: Tổng số bản ghi khớp bộ lọc (chưa phân trang)
@@ -609,7 +625,8 @@ components:
         subjects:
           type: array
           items:
-            $ref: '#/components/schemas/SubjectRecord'
+            $ref: '#/components/schemas/SubjectRecordWithStudentCount'
+
     AdminList:
       type: object
       required:
@@ -915,9 +932,11 @@ components:
         total_sessions:
           type: integer
           minimum: 0
-          description: Tổng số buổi học theo lịch cố định hằng tuần, được tính từ time_slot, semester_start_date
-            và semester_end_date trong khoảng thời gian lọc. Chỉ tính các buổi đã kết thúc theo giờ Việt Nam (UTC+7),
-            kể cả khi không có sinh viên điểm danh.
+          description: |
+            Tổng số buổi học theo lịch đã kết thúc trong khoảng
+            thời gian thống kê, dựa trên lịch học và thời gian
+            học kỳ của môn. Không phụ thuộc vào việc buổi học
+            có phát sinh lượt điểm danh hay không.
           example: 12
         items:
           type: array
@@ -3051,8 +3070,16 @@ paths:
       tags:
       - Subjects
       summary: Danh sách môn học
-      description: 'Lọc thêm `status` và `instructor_id`. `sort` hợp lệ: `subject_id`, `subject_name`, `updated_at`.
-        ADMIN chỉ thấy môn của mình.'
+      description: |
+        Lọc thêm `status` và `instructor_id`.
+        `sort` hợp lệ: `subject_id`, `subject_name`, `updated_at`.
+        ADMIN chỉ thấy môn của mình.
+
+        Mỗi môn học trong `items` và `subjects` có trường `student_count`,
+        thể hiện số sinh viên hiện đang ghi danh vào môn học.
+        Không tính ghi danh đã bị xóa mềm, ghi danh không có trạng thái
+        Enrolled hoặc sinh viên đã bị xóa mềm.
+        Môn học không có sinh viên đang ghi danh trả về `student_count: 0`.
       x-status: implemented
       security:
       - BearerAuth: []
@@ -3168,11 +3195,17 @@ paths:
       schema:
         type: string
         example: IT001
+    
     get:
       tags:
       - Subjects
       summary: Chi tiết một môn học
-      description: Yêu cầu Bearer Access Token hợp lệ để truy cập thông tin chi tiết môn học.
+      description: |
+        Yêu cầu Bearer Access Token hợp lệ để truy cập thông tin chi tiết môn học.
+
+        Đối tượng `subject` bao gồm trường `student_count`,
+        thể hiện số sinh viên hiện đang ghi danh vào môn học.
+        Trả về 0 nếu không có sinh viên đang ghi danh.
       x-status: implemented
       security:
       - BearerAuth: []
@@ -3185,9 +3218,10 @@ paths:
                 type: object
                 properties:
                   subject:
-                    $ref: '#/components/schemas/SubjectRecord'
+                    $ref: '#/components/schemas/SubjectRecordWithStudentCount'
                 required:
                 - subject
+
         '401':
           description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN, UNAUTHORIZED.'
           content:
@@ -3440,12 +3474,25 @@ paths:
       tags:
       - Subjects
       summary: Hủy ghi danh sinh viên khỏi môn (xóa mềm)
+      description: |
+        Hủy ghi danh sinh viên khỏi môn học bằng cơ chế xóa mềm.
+
+        Sau khi hủy ghi danh:
+        - Sinh viên không còn trong danh sách đang ghi danh của môn học.
+        - Sinh viên không còn được tính vào `student_count`.
+        - Các lượt điểm danh đã phát sinh trước đó vẫn được lưu giữ.
+        - Không xóa lịch sử điểm danh của sinh viên.
+        - Sinh viên không còn xuất hiện trong báo cáo `attendance-summary`
+          dành cho danh sách sinh viên đang ghi danh.
+        - Có thể ghi danh lại sinh viên vào môn học khi cần thiết.
+
+        Trả về HTTP 204 khi hủy ghi danh thành công.
       x-status: implemented
       security:
       - BearerAuth: []
       responses:
         '204':
-          description: Thành công, không có nội dung trả về
+          description: Thành công, không có nội dung trả về. Lịch sử điểm danh trước đó vẫn được lưu giữ.
         '401':
           description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN, UNAUTHORIZED.'
           content:
@@ -3474,10 +3521,19 @@ paths:
     get:
       tags:
       - Attendance
+      
       summary: Lịch sử điểm danh
-      description: 'Lọc theo `subject_id`, `student_id`, khoảng ngày. `sort` hợp lệ: `checkin_date`, `checkin_time`,
-        `updated_at` (mặc định `-checkin_date`). ADMIN chỉ thấy môn của mình.'
+      description: |
+        Lọc theo `subject_id`, `student_id`, khoảng ngày.
+        `sort` hợp lệ: `checkin_date`, `checkin_time`, `updated_at`
+        (mặc định `-checkin_date`).
+        ADMIN chỉ thấy môn của mình.
+
+        Lịch sử điểm danh không phụ thuộc vào trạng thái ghi danh hiện tại.
+        Các lượt điểm danh chưa bị xóa mềm của sinh viên đã hủy ghi danh
+        vẫn được trả về nếu khớp bộ lọc và phạm vi phân quyền.
       x-status: implemented
+
       security:
       - BearerAuth: []
       parameters:
@@ -3774,10 +3830,26 @@ paths:
     get:
       tags:
       - Attendance
+      
       summary: Thống kê điểm danh của một môn
-      description: Mỗi sinh viên đã ghi danh một dòng. Số buổi tính từ các ngày có điểm danh của môn (xem `total_sessions`).
+      description: |
+        Mỗi sinh viên hiện đang ghi danh vào môn học được hiển thị một dòng.
+        Chỉ tính ghi danh có trạng thái Enrolled, chưa bị xóa mềm
+        và sinh viên chưa bị xóa mềm.
+
+        Số buổi học được tính dựa trên lịch học của môn,
+        ngày bắt đầu và ngày kết thúc học kỳ.
+        Chỉ tính các buổi học theo lịch đã kết thúc
+        trong khoảng thời gian được yêu cầu.
+        Các buổi học không phát sinh lượt điểm danh
+        vẫn được tính nếu đáp ứng các điều kiện trên.
         Dùng `date_from` và `date_to` để giới hạn.
+
+        Sinh viên đã hủy ghi danh không xuất hiện trong báo cáo này.
+        Các lượt điểm danh trước khi hủy ghi danh vẫn được lưu giữ
+        và không bị xóa khỏi lịch sử điểm danh.
       x-status: implemented
+
       security:
       - BearerAuth: []
       parameters:
@@ -5003,11 +5075,25 @@ paths:
     post:
       tags:
       - Email Reports
+      
       summary: Gửi báo cáo điểm danh qua email
-      description: 'Gửi email báo cáo điểm danh kèm tệp đính kèm CSV (UTF-8 BOM) cho các người nhận có `is_selected = true`.
-        Hỗ trợ lọc tùy chọn theo `date_from` / `date_to` (YYYY-MM-DD). Chạy nền qua Redis Queue (RQ): trả `202` kèm `job_id`,
-        theo dõi bằng `GET /jobs/{job_id}`. Nếu SMTP lỗi xác thực/timeout, job sẽ chuyển trạng thái `failed`.'
+      description: |
+        Gửi email báo cáo điểm danh kèm tệp đính kèm CSV (UTF-8 BOM)
+        cho các người nhận có `is_selected = true`.
+
+        Hỗ trợ lọc tùy chọn theo `date_from` / `date_to` (YYYY-MM-DD).
+        Chạy nền qua Redis Queue (RQ): trả `202` kèm `job_id`,
+        theo dõi bằng `GET /jobs/{job_id}`.
+        Nếu SMTP lỗi xác thực/timeout, job sẽ chuyển trạng thái `failed`.
+
+        Báo cáo CSV lấy dữ liệu từ lịch sử điểm danh của môn học.
+        Các lượt điểm danh chưa bị xóa mềm của sinh viên đã hủy ghi danh
+        vẫn được đưa vào báo cáo nếu thuộc khoảng thời gian được chọn.
+
+        Báo cáo này khác với `attendance-summary`, vốn chỉ hiển thị
+        các sinh viên hiện đang ghi danh vào môn học.
       x-status: implemented
+
       security:
       - BearerAuth: []
       requestBody:
@@ -6457,8 +6543,7 @@ paths:
                 - summary
                 - denominator
         '401':
-          description: Missing
-          expired or revoked Student identity.: null
+          description: 'Missing, expired or revoked Student identity.'
           content:
             application/json:
               schema:
@@ -7048,9 +7133,15 @@ paths:
     get:
       tags:
       - Attendance sessions
+      
       summary: Read session results
-      description: Returns session, frozen roster results and summary roster_count/counts. UNRECORDED differs from
-        explicit ABSENT.
+      description: |
+        Returns session, frozen roster results and summary roster_count/counts.
+        UNRECORDED differs from explicit ABSENT.
+
+        Unenrolling a student does not remove the student from
+        previously frozen session rosters or delete existing session results.
+
       security:
       - BearerAuth: []
       responses:

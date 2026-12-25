@@ -307,6 +307,35 @@ class SubjectRepository(BaseRepository):
             items.append(s_dict)
         return items, total
 
+    
+    @staticmethod
+    def student_counts(subject_ids):
+        """Count current enrollments for a batch of subjects."""
+        if not subject_ids:
+            return {}
+
+        rows = (
+            db.session.query(
+                Enrollment.subject_id,
+                sa.func.count(Enrollment.student_id)
+            )
+            .join(
+                Student,
+                Student.student_id == Enrollment.student_id
+            )
+            .filter(
+                Enrollment.subject_id.in_(subject_ids),
+                Enrollment.deleted_at.is_(None),
+                Enrollment.enrollment_status == "Enrolled",
+                Student.deleted_at.is_(None),
+            )
+            .group_by(Enrollment.subject_id)
+            .all()
+        )
+
+        return dict(rows)
+
+
     @staticmethod
     def enroll_student(subject_id: str, student_id: str, enrollment_status: str = "Enrolled"):
         enrollment_status = validate_enrollment_status(enrollment_status)
