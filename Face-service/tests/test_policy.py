@@ -106,13 +106,13 @@ def test_profiles(engine_factory, face_factory):
 
 def test_fail_fast_v2(engine_factory, face_factory):
     engine = engine_factory(lambda _: [face_factory()])
-    cfg = Settings(required_checks=("makeup", "spoof"), fail_fast=True)
+    cfg = Settings(required_checks=("makeup", "mask"), fail_fast=True)
     with TestClient(create_app(cfg, engine, FaceStore(":memory:"))) as c:
         body = c.post("/api/v2/faces/validate", files={"file": upload()}).json()
         assert body["action"] == "RETRY"
         assert body["states"]["makeup"] == "ERROR"
-        assert body["states"]["spoof"] == "SKIPPED"
-        assert c.get("/api/v1/faces/validation-config").json()["required"] == ["makeup", "spoof"]
+        assert body["states"]["mask"] == "SKIPPED"
+        assert c.get("/api/v1/faces/validation-config").json()["required"] == ["makeup", "mask"]
 
 
 def test_tiny_second_face(engine_factory, face_factory):
@@ -123,32 +123,11 @@ def test_tiny_second_face(engine_factory, face_factory):
 
 
 
-def test_challenge_expiry(monkeypatch):
-    from app.validation.session import Challenges
-    sessions = Challenges(60, 1)
-    token, direction = sessions.begin()
-    with pytest.raises(OverflowError):
-        sessions.begin()
-    assert sessions.consume(token) == direction
-    assert sessions.consume(token) is None
-    token, _ = sessions.begin()
-    monkeypatch.setattr("app.validation.session.time.monotonic", lambda: float("inf"))
-    assert sessions.consume(token) is None
-
-
-@pytest.mark.parametrize("turn,other,ok", [(.2, False, True), (-.2, False, False),
-                                         (0, False, False), (.2, True, False)])
-def test_continuity(turn, other, ok):
-    from app.validation.session import continuous
-    a, b = np.eye(2)
-    assert continuous([a, b if other else a, a], [0, turn, 0], 1, .4, .15) == ok
-
-
-def test_missing_liveness(engine_factory):
+def test_liveness_routes_removed(engine_factory):
     with TestClient(create_app(Settings(), engine_factory(lambda _: []), FaceStore(":memory:"))) as c:
-        assert c.post("/api/v1/faces/liveness/start").status_code == 503
+        assert c.post("/api/v1/faces/liveness/start").status_code == 404
         response = c.post("/api/v1/faces/liveness", files={"frames": upload()}, data={"session_id":"missing"})
-        assert response.status_code == 410
+        assert response.status_code == 404
 
 
 def test_swagger_quality_endpoints(engine_factory, face_factory):

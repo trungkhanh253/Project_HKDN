@@ -17,7 +17,7 @@ from threading import BoundedSemaphore
 import logging
 from ..catalog import RISK
 from .models import builtins, Shared
-from .decision import mild_signal
+from .decision import mild_signal, gaze_advisory
 
 CODES = {k: v[0] for k, v in RISK.items()}
 
@@ -190,8 +190,11 @@ def classify(aligned: np.ndarray, cfg: Settings, models: dict[str, Classifier],
                 code = "INCONCLUSIVE"
             except Exception:
                 value, code = None, "MODEL_ERROR"
+        if name == "gaze" and value is not None:
+            rule = f"warning >= {model.low}"
         checks.append(dict(name=name, code=code, value=value, passed=passed, rule=rule))
-        advisory = code == "INCONCLUSIVE" and value is not None and mild_signal(cfg, name, model)
+        advisory = gaze_advisory(name, code) or (
+            code == "INCONCLUSIVE" and value is not None and mild_signal(cfg, name, model))
         if not passed and cfg.fail_fast and not advisory:
             break
     # A painted face can also trigger the mask detector. Only qualify an existing
@@ -209,8 +212,7 @@ def classify(aligned: np.ndarray, cfg: Settings, models: dict[str, Classifier],
         mask = failed.get("mask")
         cover = failed.get("occlusion", {}).get("code")
         if (mask and mask["code"] == "MASK_DETECTED" and cover != "MASK_DETECTED"
-                and (cover not in (None, "INCONCLUSIVE", "MODEL_ERROR", "MODEL_UNAVAILABLE")
-                     or failed.get("spoof", {}).get("code") == "SPOOF_DETECTED")):
+                and cover not in (None, "INCONCLUSIVE", "MODEL_ERROR", "MODEL_UNAVAILABLE")):
             mask["code"] = "FACE_OCCLUDED"
     if isinstance(portrait, Shared):
         category = (cache.get(portrait.runner) or {}).get("subtype")

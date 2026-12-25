@@ -10,9 +10,9 @@ from app.catalog import MESH
 
 
 def main():
-    config = Settings(mesh_path="models/quality/landmarker.task", pad_path="models/quality/mn3.onnx",
+    config = Settings(mesh_path="models/quality/landmarker.task",
                       mask_dir="models/quality", portrait_dir="models/quality", allow_debug=False,
-                      profile_checks={"STRICT":["portrait",*MESH,"spoof","mask"]})
+                      profile_checks={"STRICT":["portrait",*MESH,"mask"]})
     detector = ScrfdDetector("models/det_10g.onnx", ["CPUExecutionProvider"])
     app = create_app(config, SimpleNamespace(detector=detector), FaceStore(":memory:"))
     headers = {"X-API-Key":config.api_key}

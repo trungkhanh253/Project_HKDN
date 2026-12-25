@@ -23,13 +23,15 @@ Ngưỡng ở đây dùng mặc định của Settings hoặc cấu hình model 
 |eye_distance|FACE_TOO_SMALL|>= 20.0 px|px|RETAKE|Đưa camera gần hơn hoặc tăng độ phân giải.|
 |det_score|LOW_DET_SCORE|>= 0.6|score|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
 |roll|POSE_ROLL|∣roll∣ <= 45.0°|deg|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
-|yaw|POSE_YAW|∣yaw∣ <= 30.0°|deg (ước tính)|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
+|yaw|POSE_YAW_WARNING|35° < ∣yaw∣ <= 40°|deg (ước tính)|WARNING|Vui lòng nhìn thẳng hơn để tăng độ chính xác.|
+|yaw|POSE_YAW|∣yaw∣ <= 40.0°|deg (ước tính)|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
 |pitch|POSE_PITCH|0.3 <= pitch <= 0.72|ratio|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
 |blur|BLURRY|>= 100 (Laplacian var)|Laplacian variance|RETAKE|Giữ máy ổn định, lấy nét vào mắt và dùng ảnh gốc.|
 |brightness|BAD_BRIGHTNESS|40 <= brightness <= 220|gray|RETAKE|Dùng ánh sáng dịu từ phía trước và tránh nguồn sáng phía sau.|
 |edge|FACE_CROPPED|>= 0.01|ratio|RETAKE|Lùi lại và đặt toàn bộ khuôn mặt ở giữa khung.|
-|min_area|FACE_TOO_SMALL|>= 0.03|ratio|RETAKE|Đưa camera gần hơn hoặc tăng độ phân giải.|
-|max_area|FACE_TOO_CLOSE|<= 0.85|ratio|RETAKE|Lùi lại và đặt toàn bộ khuôn mặt ở giữa khung.|
+|min_area|FACE_TOO_FAR_WARNING|0.05 ≤ diện tích < 0.10|ratio|WARNING|Lại gần camera hơn.|
+|min_area|FACE_TOO_FAR|>= 0.05|ratio|RETAKE|Đưa camera gần hơn hoặc tăng độ phân giải.|
+|max_area|FACE_TOO_CLOSE|<= 0.65|ratio|RETAKE|Lùi lại và đặt toàn bộ khuôn mặt ở giữa khung.|
 |offset|FACE_OFF_CENTER|<= 0.25|ratio|RETAKE|Lùi lại và đặt toàn bộ khuôn mặt ở giữa khung.|
 |light_delta|UNEVEN_LIGHTING|<= 50.0|gray|RETAKE|Dùng ánh sáng dịu từ phía trước và tránh nguồn sáng phía sau.|
 |resolution|LOW_RESOLUTION|>= 160|px|RETAKE|Đưa camera gần hơn hoặc tăng độ phân giải.|
@@ -48,7 +50,8 @@ Ngưỡng ở đây dùng mặc định của Settings hoặc cấu hình model 
 |squint|EYES_SQUINTING|<0.35, lỗi ≥0.70|score|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
 |open|MOUTH_OPEN|<0.35, lỗi ≥0.70|score|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
 |smile|EXTREME_SMILE|<0.35, lỗi ≥0.70|score|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
-|gaze|GAZE_OFF_CAMERA|<0.35, lỗi ≥0.70|score|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
+|gaze|GAZE_OFF_CAMERA|≥0.35|score|WARNING|Nhìn về phía camera nếu có thể.|
+|gaze|GAZE_UNCERTAIN|Không đo được|—|WARNING|Chưa xác định được hướng nhìn.|
 |mask|MASK_DETECTED|<0.20, lỗi ≥0.80|score|RETAKE|Bỏ vật che để lộ cả mắt, mũi và miệng.|
 |glasses|SUNGLASSES_DETECTED|Theo manifest|score|RETAKE|Bỏ vật che để lộ cả mắt, mũi và miệng.|
 |eyes|EYES_OCCLUDED|Theo manifest|score|RETAKE|Bỏ vật che để lộ cả mắt, mũi và miệng.|
@@ -58,14 +61,11 @@ Ngưỡng ở đây dùng mặc định của Settings hoặc cấu hình model 
 |expression|EXTREME_EXPRESSION|Theo manifest|score|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
 |makeup|HEAVY_MAKEUP|Theo manifest|score|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
 |paint|FACE_PAINT|Theo manifest|score|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
-|spoof|SPOOF_DETECTED|<0.425, lỗi ≥0.85|score|REJECT|Chuyển sang xác minh trực tiếp.|
 |manipulation|FACE_MANIPULATED|Theo manifest|score|REJECT|Chuyển sang xác minh trực tiếp.|
 |synthetic|SYNTHETIC_FACE|Theo manifest|score|REJECT|Chuyển sang xác minh trực tiếp.|
-|liveness|LIVENESS_FAILED|Theo manifest|score|REJECT|Chuyển sang xác minh trực tiếp.|
 |artificial|ARTIFICIAL_FACE|Theo manifest|score|REJECT|Chuyển sang xác minh trực tiếp.|
 |prosthetic|PROSTHETIC_DETECTED|Theo manifest|score|REJECT|Chuyển sang xác minh trực tiếp.|
 |fiqa|LOW_FACE_QUALITY|Theo manifest|score|RETAKE|Chụp một người, nhìn thẳng, mở mắt và giữ nét mặt tự nhiên.|
-|active|LIVENESS_REQUIRED|PASS|—|LIVENESS_REQUIRED|Thực hiện thử thách theo hướng dẫn.|
 
 ## Mã chi tiết trong errors
 
@@ -76,7 +76,6 @@ Ngưỡng ở đây dùng mặc định của Settings hoặc cấu hình model 
 - `FACE_TOO_FAR` — Khuôn mặt quá xa.
 - `FACE_NEAR_EDGE` — Mặt quá sát mép.
 - `EYE_DISTANCE_TOO_SMALL` — Khoảng cách mắt quá nhỏ.
-- `LIVENESS_REQUIRED` — Cần thực hiện thử thách nhiều khung hình.
 - `INVALID_POSE` — Không xác định được tư thế.
 - `NOT_FRONTAL` — Mặt chưa trực diện.
 

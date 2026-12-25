@@ -107,6 +107,7 @@ FACE_QUALITY_MESSAGES: Dict[str, str] = {
     "INVALID_ASPECT_RATIO": "Tỷ lệ khung hình ảnh không hợp lệ.",
     "FACE_TOO_SMALL": "Khuôn mặt quá nhỏ hoặc quá xa camera. Vui lòng đưa mặt lại gần hơn.",
     "FACE_TOO_FAR": "Khuôn mặt quá xa camera. Vui lòng đưa khuôn mặt lại gần hơn.",
+    "FACE_TOO_FAR_WARNING": "Khuôn mặt hơi xa camera. Vui lòng lại gần hơn để tăng độ chính xác.",
     "FACE_TOO_CLOSE": "Khuôn mặt quá gần camera. Vui lòng lùi xa một chút.",
     "FACE_OFF_CENTER": "Khuôn mặt bị lệch khỏi tâm khung hình. Vui lòng đưa mặt vào giữa.",
     "FACE_CROPPED": "Khuôn mặt bị sát hoặc cắt mất ở mép ảnh. Vui lòng đưa trọn mặt vào khung.",
@@ -114,7 +115,8 @@ FACE_QUALITY_MESSAGES: Dict[str, str] = {
     "EYE_DISTANCE_TOO_SMALL": "Khoảng cách hai mắt quá nhỏ (mặt quá xa camera).",
     "LOW_DET_SCORE": "Độ tin cậy nhận diện khuôn mặt quá thấp. Vui lòng chụp rõ nét hơn.",
     "POSE_ROLL": "Đầu bị nghiêng quá nhiều. Vui lòng giữ đầu thẳng.",
-    "POSE_YAW": "Khuôn mặt quay ngang quá nhiều. Vui lòng nhìn thẳng vào camera.",
+    "POSE_YAW": "Vui lòng nhìn thẳng hơn vào camera.",
+    "POSE_YAW_WARNING": "Vui lòng nhìn thẳng hơn để tăng độ chính xác.",
     "POSE_PITCH": "Khuôn mặt ngửa hoặc cúi quá nhiều. Vui lòng nhìn thẳng vào camera.",
     "POSE_PITCH_UP": "Khuôn mặt đang ngửa quá mức.",
     "POSE_PITCH_DOWN": "Khuôn mặt đang cúi quá mức.",
@@ -126,7 +128,8 @@ FACE_QUALITY_MESSAGES: Dict[str, str] = {
     "MOUTH_OPEN": "Miệng đang mở quá rộng. Vui lòng khép miệng tự nhiên.",
     "EXTREME_SMILE": "Biểu cảm cười quá rộng làm biến dạng đặc trưng mặt.",
     "EXTREME_EXPRESSION": "Biểu cảm khuôn mặt quá mức. Vui lòng giữ nét mặt tự nhiên.",
-    "GAZE_OFF_CAMERA": "Hướng nhìn đang lệch khỏi camera. Vui lòng nhìn thẳng.",
+    "GAZE_OFF_CAMERA": "Hướng mắt có thể lệch camera. Hãy nhìn về phía camera nếu có thể.",
+    "GAZE_UNCERTAIN": "Chưa xác định được hướng nhìn.",
     "SPOOF_DETECTED": "Phát hiện dấu hiệu ảnh giả mạo (chụp lại qua màn hình/ảnh in). Vui lòng chụp trực tiếp.",
     "FACE_COMPOSITE_DETECTED": "Ảnh có dấu hiệu cắt ghép khuôn mặt. Vui lòng chụp trực tiếp.",
     "FACE_MANIPULATED": "Khuôn mặt có dấu hiệu bị chỉnh sửa. Vui lòng dùng ảnh chụp gốc.",
@@ -457,10 +460,18 @@ class FaceServiceClient:
             )
 
         is_model_error = (
-            error_code in ("INVALID_MODEL", "MODEL_NOT_FOUND", "UNSUPPORTED_MODEL", "MODEL_UNAVAILABLE")
+            error_code in (
+                "INVALID_MODEL",
+                "MODEL_NOT_FOUND",
+                "UNSUPPORTED_MODEL",
+                "MODEL_UNAVAILABLE",
+                "UNSUPPORTED_DETECTOR",
+                "INVALID_DETECTOR",
+            )
             or "model" in fields
+            or "detector" in fields
             or (
-                "model" in lower_msg
+                ("model" in lower_msg or "detector" in lower_msg)
                 and any(
                     kw in lower_msg
                     for kw in (
@@ -480,7 +491,7 @@ class FaceServiceClient:
         )
 
         if is_model_error:
-            raise InvalidModelError(f"Face Service lỗi model (HTTP {status_code}): {error_msg}")
+            raise InvalidModelError(f"Face Service lỗi model/detector (HTTP {status_code}): {error_msg}")
 
         if status_code in (400, 413, 415) or error_code in (
             "INVALID_IMAGE",
@@ -650,6 +661,10 @@ class FaceServiceClient:
                 label="embedding_192",
             )
 
+        face_meta = data.get("face")
+        raw_warnings = face_meta.get("warnings") if isinstance(face_meta, dict) else None
+        warnings = list(raw_warnings) if isinstance(raw_warnings, list) else []
+
         return {
             "model": returned_model,
             "dim": self.VECTOR_DIMENSION,
@@ -657,6 +672,7 @@ class FaceServiceClient:
             "dim_192": self.VECTOR_192_DIMENSION if embedding_192 is not None else None,
             "embedding_192": embedding_192,
             "detector": data.get("detector"),
+            "warnings": warnings,
         }
 
     def _mock_vector(self, image_bytes: bytes, dim: int, salt: str) -> List[float]:

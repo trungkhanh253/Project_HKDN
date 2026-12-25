@@ -1,13 +1,17 @@
 from ..catalog import MESSAGES, INPUT, OCCLUSION_MESSAGES
 from .models import Shared, Landmarker
 
-REJECT = {"SPOOF_DETECTED", "LIVENESS_FAILED", "FACE_MANIPULATED", "SYNTHETIC_FACE",
+REJECT = {"FACE_MANIPULATED", "SYNTHETIC_FACE",
           "ARTIFICIAL_FACE", "PROSTHETIC_DETECTED"}
-PRIORITY = ["ACCEPT", "LIVENESS_REQUIRED", "REVIEW", "RETAKE", "RETRY", "REJECT"]
+PRIORITY = ["ACCEPT", "REVIEW", "RETAKE", "RETRY", "REJECT"]
+
+
+def gaze_advisory(name, code):
+    return name == "gaze" and code in {"GAZE_OFF_CAMERA", "INCONCLUSIVE"}
 
 
 def mild_signal(cfg, name, model):
-    return (cfg.quality_retake_first and name in {"smile", "squint", "gaze"}
+    return (cfg.quality_retake_first and name in {"smile", "squint"}
             and isinstance(model, Shared) and isinstance(model.runner, Landmarker))
 
 
@@ -17,7 +21,7 @@ def action(code):
     if code in REJECT:
         return "REJECT"
     return {"OK": "ACCEPT", "INCONCLUSIVE": "REVIEW", "MODEL_ERROR": "RETRY",
-            "MODEL_UNAVAILABLE": "RETRY", "LIVENESS_REQUIRED": "LIVENESS_REQUIRED"}.get(code, "RETAKE")
+            "MODEL_UNAVAILABLE": "RETRY"}.get(code, "RETAKE")
 
 
 def primary(reasons):
@@ -26,20 +30,21 @@ def primary(reasons):
 
 def cover_reason(reasons, default):
     # Never hide service failures or independent evidence of manipulation.
-    if any(action(c) in {"RETRY", "REJECT"} and c != "SPOOF_DETECTED" for c in reasons):
+    if any(action(c) in {"RETRY", "REJECT"} for c in reasons):
         return default
     return next((c for c in reasons if c in OCCLUSION_MESSAGES or c == "FACE_OCCLUDED"), default)
 
 
 def suggestion(code):
+    if code == "GAZE_OFF_CAMERA":
+        return "Hãy nhìn về phía camera nếu có thể."
     if code in OCCLUSION_MESSAGES:
         return OCCLUSION_MESSAGES[code].split(". ")[-1]
     if code == "PORTRAIT_REVIEW":
         return "Chụp trực tiếp bằng camera hoặc chuyển sang xác minh thủ công."
     if action(code) != "RETAKE":
         return {"ACCEPT":"Không cần chụp lại.", "REJECT":"Chuyển sang xác minh trực tiếp.",
-                "REVIEW":"Cần kiểm tra bổ sung.", "RETRY":"Thử lại khi mô hình sẵn sàng.",
-                "LIVENESS_REQUIRED":"Thực hiện thử thách theo hướng dẫn."}[action(code)]
+                "REVIEW":"Cần kiểm tra bổ sung.", "RETRY":"Thử lại khi mô hình sẵn sàng."}[action(code)]
     if code in {p[0] for p in INPUT.values()}:
         return "Gửi một ảnh JPEG hoặc PNG hợp lệ trong giới hạn kích thước."
     if code in ("FACE_TOO_SMALL", "FACE_TOO_FAR", "LOW_RESOLUTION", "EYE_DISTANCE_TOO_SMALL"):
@@ -77,7 +82,6 @@ UNCERTAIN = {
     "composite": "Chưa loại trừ khả năng ghép mặt. Vui lòng chụp lại trực tiếp.",
     "manipulation": "Chưa xác định được ảnh có bị chỉnh sửa hay không. Vui lòng dùng ảnh gốc.",
     "synthetic": "Chưa xác định được ảnh có phải ảnh tổng hợp hay không. Cần xác minh thêm.",
-    "spoof": "Chưa đủ bằng chứng kiểm tra ảnh chụp lại. Hãy chụp trực tiếp bằng camera.",
     "portrait": "Chưa phân biệt được chân dung và hình mô phỏng. Hãy chụp lại với nền đơn giản.",
     "mask": "Chưa xác định được vùng mũi và miệng có bị che hay không.",
     "closed": "Chưa xác định được độ mở của hai mắt. Hãy mở mắt và nhìn thẳng.",
@@ -125,10 +129,16 @@ def enrich(payload, result, rows, profile, cfg, messages):
     for row in result.get("warnings", ()):
         name, code = row["name"], row["code"]
         states[name] = "WARNING"
-        mild = code == "INCONCLUSIVE" and name in {"smile", "squint", "gaze"}
+        if name == "gaze":
+            payload["metrics"][name] = row["value"]
+            warnings.append(row)
+            continue
+        if code in {"POSE_YAW_WARNING", "FACE_TOO_FAR_WARNING"}:
+            warnings.append(row)
+            continue
+        mild = code == "INCONCLUSIVE" and name in {"smile", "squint"}
         text = {"smile":"Biểu cảm cười chưa vượt ngưỡng.",
-                "squint":"Mức nheo mắt chưa vượt ngưỡng.",
-                "gaze":"Độ lệch hướng nhìn chưa vượt ngưỡng."}
+                "squint":"Mức nheo mắt chưa vượt ngưỡng."}
         warnings.append(dict(name=name, code=code, severity="WARNING",
                              message=text[name] if mild else messages.get(code, code),
                              suggestion="Không cần chụp lại vì tín hiệu này." if mild else suggestion(code)))
@@ -137,7 +147,7 @@ def enrich(payload, result, rows, profile, cfg, messages):
     counts = {k: list(states.values()).count(k) for k in set(states.values())}
     payload.update(passed=result["passed"], identity_verified=False, quality_score=None,
                    profile=profile, states=states, errors=errors, warnings=warnings, skipped_reasons=skipped,
-                   action="REJECT" if "SPOOF_DETECTED" in result["reasons"] else action(result["code"]),
+                   action=action(result["code"]),
                    summary=dict(total=len(states),
                    warnings=counts.get("WARNING",0), passed=counts.get("PASS",0), failed=counts.get("FAIL",0),
                    errors=counts.get("ERROR",0), skipped=len(skipped), disabled=counts.get("DISABLED",0),

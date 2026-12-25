@@ -97,7 +97,6 @@ def registry(cfg, models, profile):
         add(name, pair, "QUALITY", name in cfg.extra_checks, *cfg.bounds(name), pair[2])
     for name, pair in RISK.items():
         add(name, pair, "AI", name in cfg.risks(profile), unit="score")
-    add("active", ("LIVENESS_REQUIRED", MESSAGES["LIVENESS_REQUIRED"]), "SESSION", cfg.active_required)
     for row in rows:
         if row["name"] == "occlusion" and cfg.screen_occlusion:
             row["additional_codes"] = list(OCCLUSION_MESSAGES)
@@ -107,7 +106,10 @@ def registry(cfg, models, profile):
             row["min_detail_ratio"] = cfg.min_detail_ratio
         if row["category"] == "AI" and row["model_loaded"]:
             model = models[row["name"]]
-            if mild_signal(cfg, row["name"], model):
+            if row["name"] == "gaze":
+                row.update(rule=f"warning >= {model.low}", severity="WARNING", action="ACCEPT",
+                           uncertain_action="WARNING", additional_codes=["GAZE_UNCERTAIN"])
+            elif mild_signal(cfg, row["name"], model):
                 row["uncertain_action"] = "WARNING"
             else:
                 row["uncertain_action"] = "REVIEW"

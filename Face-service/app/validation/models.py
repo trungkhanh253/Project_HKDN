@@ -7,7 +7,6 @@ import logging
 
 import cv2
 import numpy as np
-import onnxruntime as ort
 
 from ..catalog import MESH
 
@@ -25,9 +24,6 @@ ASSETS = {
     "landmarker.task": (
         "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
         "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"),
-    "mn3.onnx": (
-        "https://storage.openvinotoolkit.org/repositories/open_model_zoo/public/2022.1/anti-spoof-mn3/anti-spoof-mn3.onnx",
-        "C4C99AF04603B62D7E44F6F4DAEB33E0DAECCC696008C0B1D62F6F5CEBBB3262".lower()),
 }
 
 
@@ -91,20 +87,6 @@ class Mask:
         return {"mask": mask if mask >= bare else 1-bare}
 
 
-class AntiSpoof:
-    def __init__(self, data):
-        self.model = ort.InferenceSession(data, providers=["CPUExecutionProvider"])
-
-    def __call__(self, face):
-        rgb = cv2.resize(face, (128, 128))[:, :, ::-1]
-        x = (rgb - np.array([151.2405,119.595,107.8395])) / [63.0105,56.457,55.0035]
-        tensor = x.transpose(2, 0, 1)[None].astype(np.float32)
-        out, = self.model.run(None, {self.model.get_inputs()[0].name: tensor})
-        if out.shape != (1, 2) or not np.isclose(out.sum(), 1) or not np.all((out >= 0) & (out <= 1)):
-            raise ValueError("Invalid anti-spoof probabilities")
-        return {"spoof": float(out[0, 1])}
-
-
 @dataclass
 class Shared:
     runner: object
@@ -114,19 +96,15 @@ class Shared:
 
 def builtins(cfg):
     models = {}
-    for path, name, factory, keys in (
-            (cfg.mesh_path, "landmarker.task", Landmarker, MESH),
-            (cfg.pad_path, "mn3.onnx", AntiSpoof, ("spoof",))):
-        if not path:
-            continue
+    if cfg.mesh_path:
         try:
-            runner = factory(checked(path, name))
+            runner = Landmarker(checked(cfg.mesh_path, "landmarker.task"))
         except Exception:
-            logging.getLogger(__name__).error("Model unavailable: %s", name)
-            continue
-        for key in keys:
-            high = cfg.thresholds.get(key, .85 if key == "spoof" else .7)
-            models[key] = Shared(runner, high * .5, high)
+            logging.getLogger(__name__).error("Model unavailable: landmarker.task")
+        else:
+            for key in MESH:
+                high = cfg.thresholds.get(key, .7)
+                models[key] = Shared(runner, high * .5, high)
     if cfg.mask_dir:
         try:
             high = cfg.thresholds.get("mask", .8)

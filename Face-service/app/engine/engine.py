@@ -26,6 +26,19 @@ _ROTATIONS = [
 ]
 
 
+SUPPORTED_DETECTORS = ("retinaface", "scrfd")
+
+
+def normalize_detector_name(name: Optional[str], default: str = "retinaface") -> str:
+    """Chuẩn hóa và xác thực tên detector; chỉ chấp nhận retinaface hoặc scrfd."""
+    raw = default if name is None else name
+    key = raw.strip().lower() if isinstance(raw, str) else ""
+    if key not in SUPPORTED_DETECTORS:
+        supported = ", ".join(SUPPORTED_DETECTORS)
+        raise ValueError(f"Unsupported detector: '{name}'. Supported values: {supported}")
+    return key
+
+
 class NoFaceError(Exception):
     pass
 
@@ -49,6 +62,7 @@ class FaceResult:
     embedding_192: Optional[np.ndarray] = None  # (192,) float32, L2-normalized từ MobileFaceNet
     detector_name: str = "retinaface"
     model_name: str = "r50"
+    pose_warnings: tuple[dict, ...] = ()
 
 
 class FaceEngine:
@@ -77,12 +91,12 @@ class FaceEngine:
         else:
             self.mobilefacenet = None
 
-    def _init_detector(self, name: str):
-        name = (name or "retinaface").lower()
-        if name in self._detectors:
-            return self._detectors[name]
+    def _init_detector(self, name: Optional[str]):
+        key = normalize_detector_name(name, default=getattr(self.s, "detector_backend", "retinaface"))
+        if key in self._detectors:
+            return self._detectors[key]
         d = self.s.models_dir
-        if name == "scrfd":
+        if key == "scrfd":
             det = ScrfdDetector(os.path.join(d, self.s.scrfd_model), self.providers,
                                 self.s.det_score_threshold, self.s.det_nms_threshold,
                                 self.s.det_input_size)
@@ -90,7 +104,7 @@ class FaceEngine:
             det = RetinaFaceDetector(os.path.join(d, self.s.retinaface_model), self.providers,
                                      self.s.det_score_threshold, self.s.det_nms_threshold,
                                      self.s.det_input_size)
-        self._detectors[name] = det
+        self._detectors[key] = det
         return det
 
     def _init_recognizer(self, name: Optional[str] = None):
@@ -151,8 +165,9 @@ class FaceEngine:
                 model_name: Optional[str] = None, validate=None) -> FaceResult:
         rec_key = (model_name or "r50").strip().lower()
         rec = self._init_recognizer(rec_key)
-        det = self._init_detector(detector_backend) if detector_backend else getattr(self, "detector", None)
-        det_name = (detector_backend or getattr(self.s, "detector_backend", "retinaface")).lower()
+        default_det = getattr(self.s, "detector_backend", "retinaface")
+        det_name = normalize_detector_name(detector_backend, default=default_det)
+        det = self._init_detector(det_name) if detector_backend is not None else getattr(self, "detector", None)
 
         upright, faces, angle = self._detect_upright(img_bgr, detector=det, strict=validate is not None)
         if len(faces) > 1:

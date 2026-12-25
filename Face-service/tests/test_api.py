@@ -20,10 +20,15 @@ class FakeEngine:
     - 200 <= m <= 250: nhiều mặt (MultipleFacesError)
     - m < 200: đúng 1 mặt hợp lệ
     """
+    def __init__(self):
+        self.calls = []
+
     def extract(self, img, keep_aligned=False, detector_backend=None, extract_192=False, model_name=None):
+        self.calls.append({"detector_backend": detector_backend, "model_name": model_name, "extract_192": extract_192})
         model_key = (model_name or "r50").strip().lower()
         if model_key not in ("r50", "mbf"):
             raise ValueError(f"Model 512D không được hỗ trợ: '{model_name}'")
+        det_key = (detector_backend or "retinaface").strip().lower()
         m = float(img.mean())
         if m > 250:
             raise NoFaceError("Không phát hiện được khuôn mặt hợp lệ trong ảnh")
@@ -37,6 +42,7 @@ class FakeEngine:
         return FaceResult(
             v, [0, 0, 1, 1], [[0, 0]] * 5, 0.99, 1, 0, 0.0,
             embedding_192=v192,
+            detector_name=det_key,
             model_name=model_key,
         )
 
@@ -459,6 +465,92 @@ def test_b3_health_and_api_key_with_mbf():
             headers={"X-API-Key": "k123"},
         )
         assert r_auth.status_code == 200 and r_auth.json()["model"] == "mbf"
+
+
+# ---------------------------------------------------------------------------
+# Kiểm thử BUG-FACE-002: xác thực tham số detector trên POST /v1/embeddings
+# ---------------------------------------------------------------------------
+
+def test_bug_face_002_valid_detectors_and_default():
+    """TC01 (retinaface), TC02 (scrfd), TC05 (không truyền detector -> mặc định)."""
+    eng = FakeEngine()
+    app = create_app(Settings(detector_backend="retinaface"), eng, FaceStore(":memory:"))
+    with TestClient(app) as c:
+        # TC01: detector=retinaface
+        r1 = c.post("/v1/embeddings?detector=retinaface", files={"file": ("a.png", png(10), "image/png")})
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["detector"] == "retinaface" and d1["dim"] == 512 and len(d1["embedding"]) == 512
+
+        # TC02: detector=scrfd (và chuẩn hóa hoa/thường)
+        r2 = c.post("/v1/embeddings?detector=scrfd", files={"file": ("a.png", png(10), "image/png")})
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert d2["detector"] == "scrfd" and d2["dim"] == 512 and len(d2["embedding"]) == 512
+
+        r2_upper = c.post("/v1/embeddings?detector=SCRFD", files={"file": ("a.png", png(10), "image/png")})
+        assert r2_upper.status_code == 200 and r2_upper.json()["detector"] == "scrfd"
+
+        # TC05: không truyền detector -> giữ nguyên default behavior (detector_backend=None -> retinaface)
+        r5 = c.post("/v1/embeddings", files={"file": ("a.png", png(10), "image/png")})
+        assert r5.status_code == 200
+        assert r5.json()["detector"] == "retinaface"
+        assert eng.calls[-1]["detector_backend"] is None
+
+
+@pytest.mark.parametrize("bad_detector", ["qc_unknown_detector", "invalid", "", "   "])
+def test_bug_face_002_invalid_detector_rejected_before_inference(bad_detector):
+    """TC03 (qc_unknown_detector) & TC04 (invalid): trả HTTP 422, KHÔNG chạy engine, KHÔNG trả embedding."""
+    eng = FakeEngine()
+    app = create_app(Settings(detector_backend="retinaface"), eng, FaceStore(":memory:"))
+    with TestClient(app) as c:
+        r = c.post(
+            "/v1/embeddings",
+            params={"detector": bad_detector},
+            files={"file": ("a.png", png(10), "image/png")},
+        )
+        assert r.status_code == 422
+        body = r.json()
+        assert "embedding" not in body
+        assert "detector" not in body
+        assert "Unsupported detector" in body["detail"]
+        assert "retinaface, scrfd" in body["detail"]
+        # Xác nhận tuyệt đối không chạy detector mặc định hay tạo embedding
+        assert eng.calls == []
+
+
+def test_bug_face_002_valid_detector_no_face_preserves_behavior(client):
+    """TC06: detector hợp lệ nhưng không tìm thấy khuôn mặt -> giữ nguyên HTTP 422 NoFaceError."""
+    for det in ("retinaface", "scrfd"):
+        r = client.post(f"/v1/embeddings?detector={det}", files={"file": ("none.png", png(255), "image/png")})
+        assert r.status_code == 422
+        assert "Không phát hiện được khuôn mặt" in r.json()["detail"]
+
+
+def test_bug_face_002_fallback_behavior_preserved():
+    """TC07: giữ nguyên cơ chế fallback hợp lệ (cấu hình backup scrfd và engine fallback trả đúng detector thực tế)."""
+    class FallbackEngine:
+        """Giả lập engine nơi detector chính thất bại và fallback hợp lệ sang scrfd."""
+        def extract(self, img, keep_aligned=False, detector_backend=None, extract_192=False, model_name=None):
+            v = l2_normalize(np.ones(512, dtype=np.float32))
+            return FaceResult(
+                v, [0, 0, 1, 1], [[0, 0]] * 5, 0.95, 1, 0, 0.0,
+                detector_name="scrfd",
+                model_name=(model_name or "r50"),
+            )
+
+    app = create_app(Settings(detector_backend="retinaface"), FallbackEngine(), FaceStore(":memory:"))
+    with TestClient(app) as c:
+        # Request hợp lệ với detector=retinaface -> fallback nội bộ sang scrfd vẫn hoạt động và metadata phản ánh đúng scrfd
+        r_ok = c.post("/v1/embeddings?detector=retinaface", files={"file": ("a.png", png(10), "image/png")})
+        assert r_ok.status_code == 200
+        assert r_ok.json()["detector"] == "scrfd"
+
+        # Request với detector không hợp lệ vẫn bị chặn 422 (không rơi vào fallback)
+        r_bad = c.post("/v1/embeddings?detector=qc_unknown_detector", files={"file": ("a.png", png(10), "image/png")})
+        assert r_bad.status_code == 422
+        assert "Unsupported detector" in r_bad.json()["detail"]
+
 
 
 

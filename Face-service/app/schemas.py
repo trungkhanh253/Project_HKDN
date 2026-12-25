@@ -12,6 +12,7 @@ class FaceInfo(BaseModel):
     face_count: int
     rotation_applied: int
     roll_degrees: float
+    warnings: list[dict] = []
 
 
 class EmbeddingResponse(BaseModel):

@@ -18,8 +18,8 @@ def main():
     parser.add_argument("--models", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    cfg = Settings(mesh_path=str(args.models/"landmarker.task"), pad_path=str(args.models/"mn3.onnx"),
-                   mask_dir=str(args.models), required_checks=(*MESH, "spoof", "mask"),
+    cfg = Settings(mesh_path=str(args.models/"landmarker.task"),
+                   mask_dir=str(args.models), required_checks=(*MESH, "mask"),
                    extra_checks=tuple(LIMITS),
                    enable_position_check=True, enable_lighting_check=True)
     models = load_classifiers(cfg)

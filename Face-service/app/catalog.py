@@ -60,11 +60,9 @@ RISK = {
     "expression": ("EXTREME_EXPRESSION", "Biểu cảm quá mức"),
     "makeup": ("HEAVY_MAKEUP", "Trang điểm che đặc trưng mặt"),
     "paint": ("FACE_PAINT", "Có hình vẽ trên mặt"),
-    "spoof": ("SPOOF_DETECTED", "Có dấu hiệu giả mạo"),
     "composite": ("FACE_COMPOSITE_DETECTED", "Ảnh có dấu hiệu ghép khuôn mặt. Vui lòng chụp lại trực tiếp."),
     "manipulation": ("FACE_MANIPULATED", "Khuôn mặt có dấu hiệu chỉnh sửa. Vui lòng dùng ảnh chụp gốc."),
     "synthetic": ("SYNTHETIC_FACE", "Ảnh có dấu hiệu tạo bằng AI. Vui lòng chụp lại trực tiếp."),
-    "liveness": ("LIVENESS_FAILED", "Không đạt kiểm tra người thật"),
     "artificial": ("ARTIFICIAL_FACE", "Có dấu hiệu khuôn mặt nhân tạo"),
     "prosthetic": ("PROSTHETIC_DETECTED", "Có dấu hiệu hóa trang"),
     "portrait": ("PORTRAIT_REVIEW", "Chưa xác định được đây là ảnh chân dung người thật. Cần xác minh thêm."),
@@ -73,8 +71,7 @@ RISK = {
 UNSUPPORTED = """FOREHEAD_CROPPED CHIN_CROPPED FACE_PARTIALLY_CROPPED FACE_DISTORTED
 MOTION_BLUR PIXELATED_IMAGE GLASSES_GLARE FACE_GLARE ONE_EYE_OCCLUDED
 PARTIAL_OCCLUSION TONGUE_OUT NON_NEUTRAL_EXPRESSION BEAUTY_FILTER EXCESSIVE_SMOOTHING
-FACE_SWAP DEEPFAKE_DETECTED PRINT_ATTACK SCREEN_ATTACK REPLAY_ATTACK SCREENSHOT_DETECTED
-MASK_ATTACK MASK_3D_ATTACK""".split()
+FACE_SWAP DEEPFAKE_DETECTED""".split()
 OCCLUSION_MESSAGES = {
     "CLOTH_OCCLUSION": "Chăn, khăn hoặc vải có thể đang che mũi hoặc miệng. Hãy hạ vật che xuống dưới cằm.",
     "HAND_OCCLUSION": "Tay có thể đang che mặt. Hãy đưa tay ra khỏi khuôn mặt.",
@@ -96,7 +93,6 @@ DETAIL = {
     "POSE_PITCH_UP": "Mặt có thể ngửa quá mức", "POSE_PITCH_DOWN": "Mặt có thể cúi quá mức",
     "FACE_NEAR_EDGE": "Mặt quá sát mép",
     "EYE_DISTANCE_TOO_SMALL": "Khoảng cách mắt quá nhỏ",
-    "LIVENESS_REQUIRED": "Cần thực hiện thử thách nhiều khung hình",
     "INVALID_POSE": "Không xác định được tư thế",
     "NOT_FRONTAL": "Mặt chưa trực diện",
 }

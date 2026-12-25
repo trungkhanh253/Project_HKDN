@@ -81,13 +81,13 @@ def test_input(client_for,data,name,mime,checks,status,code):
 
 @pytest.mark.parametrize("profile", PROFILES)
 def test_cannot_downgrade(client_for,profile):
-    with client_for(profile_checks={"QUALITY_ONLY":["mask"],"STRICT":["spoof"]}) as c:
+    with client_for(profile_checks={"QUALITY_ONLY":["mask"],"STRICT":["closed"]}) as c:
         config = c.get(ROOT+"quality-config",params={"profile":profile}).json()
         assert not config["ready"]
         response = post(c,profile=profile)
         assert response.status_code == 503
         body = response.json()
-        assert body["states"]["mask"] == body["states"]["spoof"] == "ERROR"
+        assert body["states"]["mask"] == body["states"]["closed"] == "ERROR"
         assert config["profile"] == body["profile"] == "STRICT"
         assert body["summary"]["total"] == len(config["all_checks"])
         assert body["identity_verified"] is False and not body["passed"]
@@ -122,10 +122,10 @@ def test_timeout(monkeypatch):
 
 
 def test_concurrent_private(client_for):
-    with client_for(allow_debug=False,active_required=True) as c:
+    with client_for(allow_debug=False) as c:
         with ThreadPoolExecutor(4) as pool:
             results = list(pool.map(lambda _:post(c).json(),range(8)))
-        assert all(r["action"]=="LIVENESS_REQUIRED" and "face" not in r for r in results)
+        assert all(r["action"]=="ACCEPT" and "face" not in r for r in results)
 
 
 def test_measurement_regions():
@@ -137,7 +137,7 @@ def test_measurement_regions():
 
 
 def test_action_priority():
-    assert primary(["BLURRY","MODEL_ERROR","SPOOF_DETECTED"]) == "SPOOF_DETECTED"
+    assert primary(["BLURRY","MODEL_ERROR","FACE_MANIPULATED"]) == "FACE_MANIPULATED"
     assert primary(["BLURRY","MODEL_UNAVAILABLE"]) == "MODEL_UNAVAILABLE"
 
 
@@ -153,21 +153,13 @@ def test_warning_does_not_reject(client_for):
 
 def test_required_cannot_be_warning():
     with pytest.raises(ValueError):
-        Settings(required_checks=("spoof",), warning_checks=("spoof",))
-
-
-def test_active_challenge_uses_passive_screening(monkeypatch,client_for):
-    monkeypatch.setattr("app.main.load_classifiers",lambda _:{"spoof":SimpleNamespace(low=.2,high=.7)})
-    with client_for(active_required=True) as c:
-        r = c.post(ROOT+"liveness/start")
-        assert r.status_code == 200 and len(r.json()["frames"]) == 3
-        assert post(c).json()["action"] == "LIVENESS_REQUIRED"
+        Settings(required_checks=("mask",), warning_checks=("mask",))
 
 
 def test_model_unavailable_when_file_invalid(tmp_path,client_for):
     path=tmp_path/"bad.onnx"
     path.write_bytes(b"bad")
-    with client_for(pad_path=str(path),required_checks=("spoof",)) as c:
+    with client_for(mesh_path=str(path),required_checks=("closed",)) as c:
         assert not c.get(ROOT+"quality-config").json()["ready"]
         assert post(c).status_code==503
 
@@ -239,30 +231,30 @@ def test_mild_expression_is_advisory_only(monkeypatch,client_for,name):
             pass
         def __call__(self, face):
             return {name:.49}
-    models={name:Shared(Signals(),.35,.7),"spoof":Shared(lambda _:{"spoof":.1},.4,.85)}
+    models={name:Shared(Signals(),.35,.7),"mask":Shared(lambda _:{"mask":.1},.4,.85)}
     monkeypatch.setattr("app.main.load_classifiers",lambda _:models)
-    with client_for(quality_retake_first=True,fail_fast=True,required_checks=(name,"spoof")) as c:
+    with client_for(quality_retake_first=True,fail_fast=True,required_checks=(name,"mask")) as c:
         b=post(c).json()
-        assert b["passed"] and b["states"][name]=="WARNING" and b["states"]["spoof"]=="PASS"
+        assert b["passed"] and b["states"][name]=="WARNING" and b["states"]["mask"]=="PASS"
         assert not b["errors"] and len(b["warnings"])==1
-        models["spoof"].runner=lambda _: {"spoof":.55}
+        models["mask"].runner=lambda _: {"mask":.55}
         b=post(c).json()
-        assert not b["passed"] and b["code"]=="INCONCLUSIVE" and "camera" in b["message"]
-        models["spoof"].runner=lambda _: {"spoof":.98}
-        assert post(c).json()["code"]=="SPOOF_DETECTED"
+        assert not b["passed"] and b["code"]=="INCONCLUSIVE" and b["action"]=="REVIEW"
+        models["mask"].runner=lambda _: {"mask":.98}
+        assert post(c).json()["code"]=="MASK_DETECTED"
 
 
 @pytest.mark.parametrize("value,code",[(128,"BLURRY"),(5,"BAD_BRIGHTNESS"),(250,"BAD_BRIGHTNESS")])
-def test_quality_before_spoof(monkeypatch,client_for,value,code):
+def test_quality_before_mask(monkeypatch,client_for,value,code):
     calls=[]
     def run(_):
         calls.append(True)
-        return {"spoof":1}
-    monkeypatch.setattr("app.main.load_classifiers",lambda _:{"spoof":Shared(run,.4,.85)})
-    with client_for(quality_retake_first=True,required_checks=("spoof",)) as c:
+        return {"mask":1}
+    monkeypatch.setattr("app.main.load_classifiers",lambda _:{"mask":Shared(run,.4,.85)})
+    with client_for(quality_retake_first=True,required_checks=("mask",)) as c:
         b=post(c,encode(Image.fromarray(np.full_like(IMG,value)))).json()
         assert b["code"]==code and b["action"]=="RETAKE" and not calls
-        assert b["states"]["spoof"]=="SKIPPED"
+        assert b["states"]["mask"]=="SKIPPED"
 
 
 def test_roll_before_model(client_for,face_factory):
@@ -273,6 +265,73 @@ def test_roll_before_model(client_for,face_factory):
                     required_checks=("gaze",)) as c:
         b=post(c).json()
         assert b["code"]=="POSE_ROLL" and b["states"]["gaze"]=="SKIPPED"
+
+
+@pytest.mark.parametrize("direction", [-1, 1])
+@pytest.mark.parametrize("angle", [15, 25, 30, 35, 35.1, 38, 40, 40.1, 45])
+@pytest.mark.parametrize("retake_first", [False, True])
+def test_yaw_before_edit_screening(client_for, face_factory, monkeypatch, direction, angle, retake_first):
+    kps = face_factory().kps.astype(float)
+    kps[:2, 1] = kps[:2, 1].mean()
+    kps[2, 0] = kps[:2, 0].mean() + direction * np.tan(np.radians(angle)) * np.ptp(kps[:2, 0]) / 2
+    calls = []
+
+    def screen(image):
+        calls.append(True)
+        return {"synthetic": .99}
+
+    monkeypatch.setattr("app.main.load_classifiers", lambda _: {"synthetic": Shared(screen, .2, .8)})
+    with client_for(face_factory(kps=kps), quality_retake_first=retake_first,
+                    required_checks=("synthetic",)) as c:
+        body = post(c).json()
+        if 35 < angle <= 40:
+            assert body["states"]["yaw"] == "WARNING"
+            assert body["warnings"][0]["code"] == "POSE_YAW_WARNING"
+        else:
+            assert not body["warnings"]
+        if angle > 40:
+            assert body["code"] == "POSE_YAW" and body["action"] == "RETAKE"
+            assert not calls and body["states"]["synthetic"] == "SKIPPED"
+        else:
+            assert calls and body["code"] == "SYNTHETIC_FACE"
+
+
+def test_yaw_warning_allows_enrollment_and_matching(client_for, face_factory):
+    kps = face_factory().kps
+    kps[2, 0] += 13.7
+    files = {"file": ("a.png", encode(), "image/png")}
+    with client_for(face_factory(kps=kps), enforce_quality=True) as c:
+        for detailed in ("true", "false"):
+            result = c.post(ROOT+"validate", files=files, data={"detailed": detailed})
+            assert result.status_code == 200, result.text
+            assert result.json()["warnings"][0]["code"] == "POSE_YAW_WARNING"
+        rec = c.post("/v1/faces", files=files).json()
+        assert rec["face"]["warnings"][0]["code"] == "POSE_YAW_WARNING"
+        for path, key in [(f"/v1/faces/{rec['id']}/match", "face_b"), ("/v1/identify", "face")]:
+            body = c.post(path, files=files).json()
+            assert body["match"] == 1 and body[key]["warnings"][0]["code"] == "POSE_YAW_WARNING"
+
+
+@pytest.mark.parametrize("score", [.34, .35, .70, .99, None])
+def test_gaze_never_blocks_closed_eye_check(monkeypatch, client_for, score):
+    signals = {"closed": .05}
+    if score is not None:
+        signals["gaze"] = score
+    model = Shared(lambda _: signals, .35, .70)
+    monkeypatch.setattr("app.main.load_classifiers", lambda _: {"gaze": model, "closed": model})
+    with client_for(required_checks=("gaze", "closed"), fail_fast=True) as c:
+        body = post(c).json()
+        assert body["passed"] and body["states"]["closed"] == "PASS"
+        if score is None or score >= .35:
+            code = "GAZE_UNCERTAIN" if score is None else "GAZE_OFF_CAMERA"
+            assert body["states"]["gaze"] == "WARNING" and body["warnings"][0]["code"] == code
+            files = {"file": ("a.png", encode(), "image/png")}
+            assert c.post(ROOT+"validate", files=files).json()["warnings"][0]["code"] == code
+            assert c.post("/v1/faces", files=files).json()["face"]["warnings"][0]["code"] == code
+        else:
+            assert body["states"]["gaze"] == "PASS" and not body["warnings"]
+        signals["closed"] = .99
+        assert post(c).json()["code"] == "EYES_CLOSED"
 
 
 def test_detail_ignores_sharp_border():
@@ -350,20 +409,17 @@ def test_edit_screening(monkeypatch, client_for, key, code):
 @pytest.mark.parametrize("label", ["CLOTH_OCCLUSION", "HAND_OCCLUSION", "HAIR_OCCLUSION",
                                    "OBJECT_OCCLUSION", "HEADWEAR_OCCLUSION",
                                    "EYEWEAR_OCCLUSION", "MASK_DETECTED", "FACE_OCCLUDED"])
-def test_cover_before_spoof(monkeypatch, client_for, label):
+def test_cover_before_mask(monkeypatch, client_for, label):
     from app.validation.portrait import cover_scores
     scores = cover_scores({label: .32, "other": .21}, .23)
     models = {"occlusion": Shared(lambda _: scores, .509, .513),
-              "mask": Shared(lambda _: {"mask": .99}, .2, .8),
-              "spoof": Shared(lambda _: {"spoof": .99}, .2, .8)}
+              "mask": Shared(lambda _: {"mask": .99}, .2, .8)}
     monkeypatch.setattr("app.main.load_classifiers", lambda _: models)
     with client_for(required_checks=tuple(models), screen_occlusion=True) as c:
         response = post(c)
         body = response.json()
         assert response.status_code == 422 and body["code"] == label
-        assert "SPOOF_DETECTED" in body["reasons"] and body["action"] == "REJECT"
-        scores["occlusion"] = .49
-        assert post(c).json()["code"] == "FACE_OCCLUDED"
+        assert body["action"] == "RETAKE"
 
 
 def test_lower_face_barrier():
@@ -389,6 +445,36 @@ def test_position_limits(box, expected):
                    max_face_area_ratio=.65, max_face_center_offset=.20)
     checks = measure(np.zeros((1000, 1000, 3), np.uint8), box, IMG, cfg)
     assert [c["code"] for c in checks if not c["passed"]] == ([expected] if expected else [])
+
+
+@pytest.mark.parametrize("width,height,expected", [
+    (99, 80, "FACE_TOO_FAR"), (100, 80, "WARNING"), (159, 100, "WARNING"),
+    (160, 100, "PASS"), (320, 325, "PASS"), (321, 325, "FACE_TOO_CLOSE"),
+])
+def test_area_boundaries(client_for, face_factory, width, height, expected):
+    box = (200-width/2, 200-height/2, 200+width/2, 200+height/2)
+    face = face_factory(bbox=box, kps=face_factory().kps + 144)
+    with client_for(face, enable_position_check=True) as c:
+        body = post(c, encode(Image.fromarray(np.tile(IMG, (3,3,1))[:400,:400]))).json()
+        if expected.startswith("FACE_"):
+            assert body["code"] == expected and not body["passed"]
+        else:
+            assert body["passed"] and body["states"]["min_area"] == expected
+            assert body["summary"]["warnings"] == int(expected == "WARNING")
+
+
+def test_area_and_yaw_warnings(client_for, face_factory):
+    kps = face_factory().kps + 144
+    kps[2, 0] += 13.7
+    face = face_factory(bbox=(140,140,260,260), kps=kps)
+    files = {"file": ("a.png", encode(Image.fromarray(np.tile(IMG, (3,3,1))[:400,:400])), "image/png")}
+    with client_for(face, enable_position_check=True) as c:
+        for route in [ROOT+"validate", "/v1/faces"]:
+            response = c.post(route, files=files)
+            assert response.status_code in (200, 201), response.text
+            body = response.json()
+            warnings = body["face"]["warnings"] if route == "/v1/faces" else body["warnings"]
+            assert {w["code"] for w in warnings} == {"FACE_TOO_FAR_WARNING", "POSE_YAW_WARNING"}
 
 
 def test_split_seam():
@@ -430,7 +516,7 @@ def test_off_center_cover_priority(client_for, monkeypatch, score, primary_code)
     mask = SimpleNamespace(low=.3, high=.7, score=lambda _: score)
     monkeypatch.setattr("app.main.load_classifiers", lambda _: {"mask": mask})
     with client_for(enable_position_check=True, max_face_center_offset=.05,
-                    quality_retake_first=True, required_checks=("mask", "spoof")) as client:
+                    quality_retake_first=True, required_checks=("mask", "closed")) as client:
         for detailed in ("true", "false"):
             response = client.post(ROOT+"validate", files={"file": ("a.png", encode(), "image/png")},
                                    data={"detailed": detailed})
@@ -443,4 +529,4 @@ def test_off_center_cover_priority(client_for, monkeypatch, score, primary_code)
             assert body["metrics"]["max_face_center_offset"] == .05
             if detailed == "true":
                 assert body["errors"][0]["legacy_code"] == primary_code
-                assert body["states"]["spoof"] == "SKIPPED"
+                assert body["states"]["closed"] == "SKIPPED"

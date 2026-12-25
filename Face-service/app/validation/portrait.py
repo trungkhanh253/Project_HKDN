@@ -1,4 +1,4 @@
-"""Local zero-shot content screening. A semantic margin is not a liveness score."""
+"""Local zero-shot content screening."""
 import json
 from pathlib import Path
 

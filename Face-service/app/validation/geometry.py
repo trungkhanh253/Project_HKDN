@@ -15,6 +15,7 @@ MIN_FACE_PX: int = _cfg.min_face_px
 MIN_EYE_DIST_PX: float = _cfg.min_eye_dist_px
 MIN_DET_SCORE: float = _cfg.min_det_score
 MAX_ROLL_DEG: float = _cfg.max_roll_deg
+YAW_EPSILON = 1e-5
 MAX_YAW_DEG: float = _cfg.max_yaw_deg
 MIN_PITCH_RATIO: float = _cfg.min_pitch_ratio
 MAX_PITCH_RATIO: float = _cfg.max_pitch_ratio
@@ -149,7 +150,8 @@ def check_face_pose(kps: np.ndarray, cfg: Settings = _cfg) -> list[dict]:
     else:
         yaw_ratio = r_nose[0] / r_eye_span
         yaw_deg_val = math.degrees(math.atan(2.0 * yaw_ratio))
-        yaw_passed = abs(yaw_deg_val) <= cfg.max_yaw_deg
+        # Float32 landmark coordinates can put a boundary pose just over the limit.
+        yaw_passed = abs(yaw_deg_val) <= cfg.max_yaw_deg + YAW_EPSILON
 
     # ---- pitch ------------------------------------------------------
     mouth_mid_y = (r_ml[1] + r_mr[1]) / 2.0

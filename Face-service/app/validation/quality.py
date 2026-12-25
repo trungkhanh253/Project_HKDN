@@ -18,7 +18,8 @@ from ..engine.image import PixelLimitError, decode_image
 from .policy import measure, classify, no_face_code
 from ..catalog import INPUT, FACE, FLAGS
 from .measurements import preflight, input_checks, invalid_face, native_checks, crop, portrait_crop, detail_ratio
-from .decision import primary, mild_signal, cover_reason
+from .geometry import YAW_EPSILON
+from .decision import primary, mild_signal, cover_reason, gaze_advisory, suggestion
 from .registry import core_checks
 from .geometry import check_face_size, check_face_pose
 from ..engine.align import align_face
@@ -134,6 +135,10 @@ def validate_face_quality(data: bytes, detector, cfg=None, models=None, profile=
     return result
 
 
+def pose_warnings(result):
+    return [row for row in result.get("warnings", ()) if row["name"] in {"yaw", "min_area", "gaze"}]
+
+
 def assess_face(img: np.ndarray, face: DetectedFace, cfg: Settings, models: dict, profile: str,
                 aligned: np.ndarray | None = None) -> dict[str, Any]:
     issue = invalid_face(face, img)
@@ -207,6 +212,16 @@ def assess_face(img: np.ndarray, face: DetectedFace, cfg: Settings, models: dict
     if proceed():
         all_checks.extend(measure(img, bbox, aligned, cfg))
     warnings = []
+    area = next((c for c in all_checks if c["name"] == "min_area"), None)
+    if area and area["passed"] and area["value"] < cfg.face_area_warning_ratio:
+        warnings.append(dict(name="min_area", code="FACE_TOO_FAR_WARNING", severity="WARNING",
+                             value=area["value"], message="Khuôn mặt hơi xa camera.",
+                             suggestion="Vui lòng lại gần hơn để tăng độ chính xác."))
+    yaw = pose_vals["yaw_deg"]
+    if cfg.yaw_warning_deg + YAW_EPSILON < abs(yaw) <= cfg.max_yaw_deg + YAW_EPSILON:
+        warnings.append(dict(name="yaw", code="POSE_YAW_WARNING", severity="WARNING", value=yaw,
+                             message="Vui lòng nhìn thẳng hơn để tăng độ chính xác.",
+                             suggestion="Không cần chụp lại nếu các kiểm tra khác đều đạt."))
     if proceed():
         for row in native_checks(img, bbox, cfg):
             if row["name"] in cfg.warning_checks and not row["passed"]:
@@ -215,24 +230,29 @@ def assess_face(img: np.ndarray, face: DetectedFace, cfg: Settings, models: dict
             all_checks.append(row)
             if not proceed():
                 break
-    # Do not infer spoofing or expression on unsuitable inputs.
+    # Do not infer expression on unsuitable inputs.
     failures = {c["code"] for c in all_checks if not c["passed"]}
     usable = not failures
     # A fully visible off-center crop still supports mask and occlusion checks.
     cover_only = cfg.quality_retake_first and failures == {"FACE_OFF_CENTER"}
-    if proceed() and (usable or not cfg.quality_retake_first or cover_only):
+    # A failed yaw check requires a new frame even on matching routes.
+    if "POSE_YAW" not in failures and proceed() and (usable or not cfg.quality_retake_first or cover_only):
         context = portrait_crop(img, bbox) if ("portrait" in cfg.risks(profile) or cfg.screen_edits or cfg.screen_occlusion) else None
         classified = classify(aligned, cfg, models, profile, crop(img, bbox), context,
                               cover_only=cover_only)
         for row in classified:
-            if (row["code"] == "INCONCLUSIVE" and row["value"] is not None
+            if not row["passed"] and gaze_advisory(row["name"], row["code"]):
+                score = row["value"]
+                warnings.append(dict(name="gaze", severity="WARNING", value=score,
+                                     code="GAZE_UNCERTAIN" if score is None else "GAZE_OFF_CAMERA",
+                                     message="Chưa xác định được hướng nhìn." if score is None
+                                     else "Hướng mắt có thể lệch camera.",
+                                     suggestion=suggestion("GAZE_OFF_CAMERA")))
+            elif (row["code"] == "INCONCLUSIVE" and row["value"] is not None
                     and mild_signal(cfg, row["name"], models.get(row["name"]))):
                 warnings.append(row)
             else:
                 all_checks.append(row)
-    if proceed() and (usable or not cfg.quality_retake_first) and cfg.active_required and profile != "ACTIVE":
-        all_checks.append(dict(name="active", passed=False, value=None,
-                               code="LIVENESS_REQUIRED", rule="challenge"))
     if cfg.fail_fast:
         for index, check in enumerate(all_checks):
             if not check["passed"]:
