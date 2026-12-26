@@ -3696,7 +3696,7 @@ paths:
     post:
       tags:
       - Attendance
-      summary: Ghi nhận điểm danh sinh viên (có kiểm tra phân quyền và chống trùng uuid)
+      summary: Ghi nhận điểm danh sinh viên (có kiểm tra phân quyền và chống điểm danh trùng)
       security:
       - BearerAuth: []
       requestBody:
@@ -3731,7 +3731,7 @@ paths:
                   seq: 601
                 score: 0.8521
         '200':
-          description: Bản ghi đã tồn tại theo UUID.
+          description: Bản ghi đã tồn tại theo UUID hoặc theo sinh viên, môn học và ngày điểm danh.
           content:
             application/json:
               schema:
@@ -3739,7 +3739,7 @@ paths:
               example:
                 status: already_exists
                 created: false
-                message: Ghi nhận điểm danh bằng khuôn mặt thành công.
+                message: Bản ghi điểm danh đã tồn tại.
                 checkin:
                   checkin_id: 1
                   student_id: TV4_TEST_002
@@ -3802,9 +3802,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
-      description: API yêu cầu student_id và subject_id. Xác thực khuôn mặt hiện tại là 1:1. Có thể gửi image, photo
-        hoặc file. Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh. Không lưu điểm danh nếu xác thực thất bại. Chống
-        trùng theo UUID. JSON không thực hiện matching phía Server; bắt buộc truyền ngày và giờ điểm danh.
+      description: >-
+        API yêu cầu student_id và subject_id.
+        Xác thực khuôn mặt hiện tại là 1:1.
+        Có thể gửi image, photo hoặc file.
+        Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh.
+        Không lưu điểm danh nếu xác thực thất bại.
+        Chống trùng theo UUID và kiểm tra bản ghi chưa bị
+        xóa mềm theo sinh viên, môn học và ngày điểm danh.
+        Nếu đã tồn tại, trả về HTTP 200 cùng bản ghi cũ,
+        không tạo bản ghi mới và không ghi đè giờ điểm danh.
+        JSON không thực hiện matching phía Server;
+        bắt buộc truyền ngày và giờ điểm danh.
     get:
       tags:
       - Attendance
@@ -6039,7 +6048,7 @@ paths:
                   seq: 601
                 score: 0.8521
         '200':
-          description: Bản ghi đã tồn tại theo UUID.
+          description: Bản ghi đã tồn tại theo UUID hoặc theo sinh viên, môn học và ngày điểm danh.
           content:
             application/json:
               schema:
@@ -6047,7 +6056,7 @@ paths:
               example:
                 status: already_exists
                 created: false
-                message: Ghi nhận điểm danh bằng khuôn mặt thành công.
+                message: Bản ghi điểm danh đã tồn tại.
                 checkin:
                   checkin_id: 1
                   student_id: TV4_TEST_002
@@ -6112,9 +6121,16 @@ paths:
       x-status: implemented
       security:
       - BearerAuth: []
-      description: API yêu cầu student_id và subject_id. Xác thực khuôn mặt hiện tại là 1:1. Có thể gửi image, photo
-        hoặc file. Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh. Không lưu điểm danh nếu xác thực thất bại. Chống
-        trùng theo UUID.
+      description: >-
+        API yêu cầu student_id và subject_id.
+        Xác thực khuôn mặt hiện tại là 1:1.
+        Có thể gửi image, photo hoặc file.
+        Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh.
+        Không lưu điểm danh nếu xác thực thất bại.
+        Chống trùng theo UUID và kiểm tra bản ghi chưa bị
+        xóa mềm theo sinh viên, môn học và ngày điểm danh.
+        Nếu đã tồn tại, trả về HTTP 200 cùng bản ghi cũ,
+        không tạo bản ghi mới và không ghi đè giờ điểm danh.
       requestBody:
         required: true
         content:
