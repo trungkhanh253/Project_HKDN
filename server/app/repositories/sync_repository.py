@@ -297,7 +297,7 @@ class SyncRepository(BaseRepository):
                     "enrollments": (
                         "student_id", "subject_id"
                     ),
-                    "checkin_history": ("checkin_id",),
+                    "checkin_history": (),
                     "email_recipients": ("email_id",),
                 }
 
@@ -945,26 +945,68 @@ class SyncRepository(BaseRepository):
             ) == DEFAULT_FACE_MODEL
         )
 
-        if same_photo_saved and already_has_mbf:
+        reuse = same_photo_saved
+        if not is_new and already_has_mbf and not reuse:
+            path = getattr(obj, "photo_path", None)
+            stored_sha = getattr(obj, "photo_sha256", None)
+            if path and stored_sha:
+                # Compare server-computed hashes only. A pull may have re-encoded
+                # the original JPEG, so compare against that exact variant too.
+                incoming_sha = StudentPhotoService.compute_sha256(decoded_bytes)
+                reuse = incoming_sha == stored_sha
+                if not reuse:
+                    try:
+                        stored = StudentPhotoService.read_photo(path)
+                        if StudentPhotoService.compute_sha256(stored) == stored_sha:
+                            reuse = decoded_bytes == StudentPhotoService.normalize_avatar(stored)
+                    except (OSError, PhotoValidationError):
+                        reuse = False
+
+        if not is_new and reuse and already_has_mbf:
             try:
-                FaceServiceClient.validate_vector(
-                    obj.face_embedding_512,
+                vec_512 = obj.face_embedding_512
+                vec_192 = obj.face_embedding
+
+                if hasattr(vec_512, "tolist"):
+                    vec_512 = vec_512.tolist()
+
+                if hasattr(vec_192, "tolist"):
+                    vec_192 = vec_192.tolist()
+
+                valid_512 = FaceServiceClient.validate_vector(
+                    vec_512,
                     512,
                     label="embedding",
                 )
 
-                FaceServiceClient.validate_vector(
-                    obj.face_embedding,
+                valid_192 = FaceServiceClient.validate_vector(
+                    vec_192,
                     192,
                     label="embedding_192",
                 )
 
-                return
+                if valid_512 is not None and valid_192 is not None:
+                    log.info(
+                        "[SYNC_FACE] Reuse existing vectors: %s",
+                        student_id,
+                    )
+                    return
 
-            except FaceServiceError:
-                # Vector cũ không hợp lệ:
-                # thực hiện trích xuất lại.
-                pass
+            except FaceServiceError as exc:
+                log.warning(
+                    "[SYNC_FACE] Invalid stored vectors: %s - %s",
+                    student_id,
+                    exc,
+                )
+
+        log.info(
+            "[SYNC_FACE] Extract vectors: %s "
+            "is_new=%s reuse=%s already_has_mbf=%s",
+            student_id,
+            is_new,
+            reuse,
+            already_has_mbf,
+        )
 
         # 5. Gọi Face Service.
         try:
@@ -1036,9 +1078,10 @@ class SyncRepository(BaseRepository):
         # 8. Chỉ lưu ảnh sau khi mọi validation thành công.
         if not same_photo_saved:
             try:
+                # save_photo_from_bytes normalizes its input itself.
                 new_photo_path = (
                     StudentPhotoService.save_photo_from_bytes(
-                        normalized_bytes
+                        decoded_bytes
                     )
                 )
             except (OSError, PhotoValidationError) as exc:

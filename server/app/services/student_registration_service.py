@@ -1,7 +1,12 @@
 import logging
 import os
 import re
-
+import io
+from werkzeug.datastructures import FileStorage
+from app.services.face_crop_service import (
+    FaceCropService,
+    FaceCropError,
+)
 from sqlalchemy.exc import IntegrityError
 
 from app import db
@@ -39,7 +44,33 @@ class DuplicateFaceError(FaceAlreadyRegisteredError):
 
 
 class StudentRegistrationService:
+    @staticmethod
+    def auto_crop_photo(photo):
+        image_bytes, _ = StudentPhotoService.validate_photo(photo)
 
+        try:
+            cropped_bytes = FaceCropService.crop_face(image_bytes)
+
+            logging.info(
+                "[AUTO_CROP] Crop successful: %s -> %s bytes",
+                len(image_bytes),
+                len(cropped_bytes),
+            )
+
+            return FileStorage(
+                stream=io.BytesIO(cropped_bytes),
+                filename="student.jpg",
+                content_type="image/jpeg",
+            )
+
+        except FaceCropError as exc:
+            logging.warning(
+                "[AUTO_CROP] Using original image: %s",
+                str(exc),
+            )
+
+            photo.stream.seek(0)
+            return photo
     @staticmethod
     def face_duplicate_threshold() -> float:
         # Cosine similarity. Chỉnh lại theo model nhận diện đang dùng.
@@ -231,6 +262,9 @@ class StudentRegistrationService:
 
     @classmethod
     def register_student(cls, data, photo):
+        # if photo is not None and photo.filename:
+        #     photo = cls.auto_crop_photo(photo)
+
         prepared = cls.prepare_registration(data, photo)
 
         student_data = prepared["student_data"]
@@ -322,6 +356,8 @@ class StudentRegistrationService:
             )
 
         old_photo = student.photo_path
+
+        photo = cls.auto_crop_photo(photo)
 
         image_bytes, extension = (
             StudentPhotoService.validate_photo(photo)

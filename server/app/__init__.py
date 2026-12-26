@@ -250,6 +250,30 @@ def create_app():
             response.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization,X-Requested-With"
             response.headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,PATCH,OPTIONS"
         _log_students_response(response)
+
+        # Ghi log API điểm danh khuôn mặt
+        if request.path.rstrip("/").endswith("/attendance/face"):
+            try:
+                body = response.get_json(silent=True) or {}
+                error = body.get("error") or {}
+
+                app.logger.warning(
+                    "[ATTENDANCE_FACE] method=%s path=%s "
+                    "status=%s error_code=%s reason=%s",
+                    request.method,
+                    request.path,
+                    response.status_code,
+                    error.get("code"),
+                    error.get("message")
+                    if response.status_code < 500
+                    else "Internal service error",
+                )
+
+            except Exception:
+                app.logger.exception(
+                    "[ATTENDANCE_FACE] Cannot read response"
+                )
+
         return response
 
     db.init_app(app)

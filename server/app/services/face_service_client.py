@@ -262,6 +262,11 @@ class FaceServiceClient:
         label: str = "embedding",
     ) -> List[float]:
         """Validate kích thước vector (512 hoặc 192), kiểu số hữu hạn và khác vector 0."""
+        # pgvector returns ndarray for a persisted vector. Keep all checks below.
+        import numpy as np
+        if isinstance(vector, np.ndarray):
+            vector = vector.tolist()
+
         if not isinstance(vector, (list, tuple)):
             raise FaceServiceError(f"Face Service không trả về trường '{label}' dạng danh sách.")
 
