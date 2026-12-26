@@ -5,18 +5,47 @@ from app.repositories.base_repository import BaseRepository
 import sqlalchemy as sa
 
 class CheckinRepository(BaseRepository):
+    
     @staticmethod
-    def record_checkin(student_id: str, subject_id: str, checkin_time: str, checkin_date: str, uuid_str: str = None):
+    def record_checkin(
+        student_id: str,
+        subject_id: str,
+        checkin_time: str,
+        checkin_date: str,
+        uuid_str: str = None
+    ):
         """
-        Ghi nhận điểm danh có kiểm tra lũy đẳng (chống trùng uuid).
+        Ghi nhận điểm danh:
+        - Chống trùng UUID.
+        - Mỗi sinh viên chỉ có một lượt điểm danh
+          hợp lệ cho một môn học trong một ngày.
         """
         now = BaseRepository.get_current_time()
         final_uuid = uuid_str or BaseRepository.generate_uuid()
 
-        # Kiểm tra nếu uuid đã tồn tại
-        existing = CheckinHistory.query.filter_by(uuid=final_uuid).first()
+        def find_existing():
+            # Giữ nguyên cơ chế chống trùng UUID
+            existing = CheckinHistory.query.filter_by(
+                uuid=final_uuid
+            ).first()
+
+            if existing:
+                return existing
+
+            # Chống trùng theo sinh viên, môn học và ngày
+            return CheckinHistory.query.filter_by(
+                student_id=student_id,
+                subject_id=subject_id,
+                checkin_date=checkin_date,
+                deleted_at=None,
+            ).order_by(
+                CheckinHistory.checkin_id.asc()
+            ).first()
+
+        existing = find_existing()
+
         if existing:
-            return existing, False  # (bản ghi, is_created)
+            return existing, False
 
         checkin = CheckinHistory(
             student_id=student_id,
@@ -26,16 +55,23 @@ class CheckinRepository(BaseRepository):
             uuid=final_uuid,
             updated_at=now,
         )
+
         db.session.add(checkin)
+
         try:
             db.session.commit()
             return checkin, True
+
         except sa.exc.IntegrityError:
             db.session.rollback()
-            existing = CheckinHistory.query.filter_by(uuid=final_uuid).first()
+
+            existing = find_existing()
+
             if existing:
                 return existing, False
+
             raise
+
 
     @staticmethod
     def get_history(

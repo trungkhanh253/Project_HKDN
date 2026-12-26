@@ -1600,17 +1600,23 @@ def _handle_attendance_record(is_face_mode: bool = False):
         uuid_str=uuid_str,
     )
 
+    
     status_code = 201 if is_created else 200
+
+    if not is_created:
+        message = "Bản ghi điểm danh đã tồn tại."
+    elif is_face_checkin:
+        message = "Ghi nhận điểm danh bằng khuôn mặt thành công."
+    else:
+        message = "Ghi nhận điểm danh thành công."
+
     res_data = {
         "status": "created" if is_created else "already_exists",
         "created": is_created,
-        "message": (
-            "Ghi nhận điểm danh bằng khuôn mặt thành công."
-            if is_face_checkin
-            else ("Ghi nhận điểm danh thành công." if is_created else "Bản ghi điểm danh với uuid này đã tồn tại.")
-        ),
+        "message": message,
         "checkin": checkin.to_dict(),
     }
+
     if verify_outcome is not None:
         res_data["score"] = round(float(verify_outcome.score), 4)
         res_data["threshold"] = round(float(verify_outcome.threshold), 4)
