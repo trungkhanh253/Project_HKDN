@@ -40,7 +40,7 @@ log = logging.getLogger("face_matching_512")
 
 EMBEDDING_DIM_512 = 512
 SUPPORTED_MODELS_512 = ("mbf", "r50")
-DEFAULT_FACE_MODEL_512 = "mbf"
+DEFAULT_FACE_MODEL_512 = fsc.DEFAULT_FACE_MODEL
 
 DEFAULT_THRESHOLD_MBF = 0.40  # Giá trị tạm thời (chờ hiệu chuẩn benchmark độc lập từ Nhóm 3)
 DEFAULT_THRESHOLD_R50 = 0.40  # Đã kiểm chứng theo TASK_4_REPORT.md & TASK_5_REPORT.md của Nhóm 3

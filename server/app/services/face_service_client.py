@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 
 SUPPORTED_MODELS = ("mbf", "r50")
-DEFAULT_FACE_MODEL = "mbf"
+DEFAULT_FACE_MODEL = "r50"
 
 MODEL_ALIASES = {
     "mbf": "mbf",

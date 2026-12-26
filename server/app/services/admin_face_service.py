@@ -152,7 +152,7 @@ class AdminFaceService:
         embedding_512,
         threshold: float,
         exclude_admin_id: Optional[str] = None,
-        model: str = "mbf",
+        model: str = "r50",
     ) -> Optional[Admin]:
         validated = StudentRepository.validate_embedding(embedding_512, 512)
         if validated is None:
@@ -185,7 +185,7 @@ class AdminFaceService:
         embeddings = client.extract_embeddings(
             image_bytes,
             filename=f"admin{extension}",
-            model="mbf",
+            model="r50",
             include_192=True,
         )
 
@@ -202,8 +202,8 @@ class AdminFaceService:
         if embedding_192 is None or embedding_512 is None:
             raise AdminFaceError("Face Service không trả về đầy đủ hai vector 192D và 512D.")
 
-        if embedding_model != "mbf":
-            raise AdminFaceError("Face Service không trả về đúng model MBF.")
+        if embedding_model != "r50":
+            raise AdminFaceError("Face Service không trả về đúng model R50.")
 
         return embedding_192, embedding_512, embedding_model
 

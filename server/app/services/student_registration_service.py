@@ -180,7 +180,7 @@ class StudentRegistrationService:
         embeddings = client.extract_embeddings(
             image_bytes,
             filename=f"student{extension}",
-            model="mbf",
+            model="r50",
             include_192=True,
         )
 
@@ -201,9 +201,9 @@ class StudentRegistrationService:
                 "Face Service không trả về đầy đủ hai vector."
             )
 
-        if embedding_model != "mbf":
+        if embedding_model != "r50":
             raise StudentRegistrationError(
-                "Face Service không trả về đúng model MBF."
+                "Face Service không trả về đúng model R50."
             )
 
         return embedding_192, embedding_512, embedding_model
