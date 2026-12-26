@@ -2389,8 +2389,10 @@ paths:
       tags:
       - Authentication
       summary: Đăng nhập Admin / Giảng viên hoặc Student
-      description: Admin dùng định danh hiện có; Student dùng email đăng nhập trong student_accounts. Student nhận
-        token riêng với role STUDENT. Không gửi password hash thay mật khẩu.
+      description: 'Admin dùng định danh hiện có; Student dùng email đăng nhập trong student_accounts. Student và SUPER_ADMIN nhận
+        cặp `access_token` + `refresh_token` ngay sau khi đúng mật khẩu. Tài khoản Giảng viên (`role = ADMIN`) đã đăng ký khuôn mặt
+        sẽ chỉ nhận `face_verify_token` ngắn hạn (`requires_face_verification = true`, hiệu lực 300s, không có quyền gọi API nghiệp vụ)
+        để gửi tiếp lên `POST /api/v1/auth/face-verify` nhận token chính thức. Không gửi password hash thay mật khẩu.'
       requestBody:
         required: true
         content:
@@ -2424,16 +2426,17 @@ paths:
               password: admin123
       responses:
         '403':
-          description: FORBIDDEN
+          description: 'FORBIDDEN (`ACCOUNT_DISABLED`, `FACE_NOT_REGISTERED` khi bật bắt buộc giảng viên phải đăng ký khuôn mặt trước)'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '200':
-          description: Đăng nhập thành công
+          description: Đăng nhập thành công (hoặc chuyển sang bước 2 xác thực khuôn mặt đối với Giảng viên)
           content:
             application/json:
               example:
+                requires_face_verification: false
                 access_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
                 refresh_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
                 token_type: Bearer
@@ -2445,9 +2448,17 @@ paths:
                   full_name: Quản Trị Viên Hệ Thống (Super Admin)
                   role: SUPER_ADMIN
                   is_first_login: 0
+                  has_face_embedding: false
               schema:
                 type: object
                 properties:
+                  requires_face_verification:
+                    type: boolean
+                    description: '`true` nếu tài khoản Giảng viên cần xác thực khuôn mặt bước 2 tại `/api/v1/auth/face-verify` để lấy token chính thức.'
+                    example: false
+                  face_verify_token:
+                    type: string
+                    description: JWT tạm thời (hiệu lực 300s, chỉ dùng tại `POST /api/v1/auth/face-verify` khi `requires_face_verification = true`).
                   access_token:
                     type: string
                   refresh_token:
@@ -2458,13 +2469,13 @@ paths:
                   expires_in:
                     type: integer
                     example: 3600
+                  message:
+                    type: string
                   admin:
                     $ref: '#/components/schemas/LoginAdmin'
                   student:
                     $ref: '#/components/schemas/IntegratedStudentIdentity'
                 required:
-                - access_token
-                - refresh_token
                 - token_type
                 - expires_in
                 oneOf:
@@ -4827,8 +4838,10 @@ paths:
     post:
       tags:
       - Auth
-      summary: Xác thực khuôn mặt 1:1 cho Admin đang đăng nhập
-      description: Xác thực khuôn mặt 512 chiều cho chính tài khoản Admin đang giữ JWT Bearer token.
+      summary: Xác thực khuôn mặt 1:1 cho Giảng viên / Admin (cấp token chính thức ở bước 2 đăng nhập)
+      description: 'Xác thực khuôn mặt 512 chiều cho tài khoản Admin. Khi gửi bằng `face_verify_token` nhận từ bước 1 (`POST /api/v1/auth/login`),
+        nếu khuôn mặt khớp ngưỡng (`>= 0.40`), Server thu hồi `face_verify_token` (dùng 1 lần) và cấp cặp `access_token` + `refresh_token` chính thức.
+        Nếu thử sai quá 5 lần trên cùng một `face_verify_token`, phiên đăng nhập tạm sẽ bị hủy (`401 TOO_MANY_FACE_ATTEMPTS`).'
       x-status: implemented
       security:
       - BearerAuth: []
@@ -4847,7 +4860,7 @@ paths:
               - image
       responses:
         '200':
-          description: Xác thực khuôn mặt thành công.
+          description: Xác thực khuôn mặt thành công (kèm `access_token` và `refresh_token` nếu hoàn tất đăng nhập bước 2).
           content:
             application/json:
               schema:
@@ -4878,8 +4891,22 @@ paths:
                     example: mbf
                   message:
                     type: string
+                  access_token:
+                    type: string
+                    description: JWT Access Token chính thức (trả về khi gửi bằng `face_verify_token`).
+                  refresh_token:
+                    type: string
+                    description: JWT Refresh Token chính thức (trả về khi gửi bằng `face_verify_token`).
+                  token_type:
+                    type: string
+                    example: Bearer
+                  expires_in:
+                    type: integer
+                    example: 3600
+                  admin:
+                    $ref: '#/components/schemas/LoginAdmin'
         '401':
-          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED.'
+          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED, TOO_MANY_FACE_ATTEMPTS.'
           content:
             application/json:
               schema:

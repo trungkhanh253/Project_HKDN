@@ -1,4 +1,4 @@
-﻿import os
+import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -32,9 +32,11 @@ from app.models import (
 
 from app.auth import (
     ACCESS_TOKEN_EXPIRES,
+    FACE_VERIFY_TOKEN_EXPIRES,
     create_jwt_token,
     decode_jwt_token,
     extract_bearer_token,
+    is_require_admin_face_enrolled,
     verify_password,
     require_auth,
     hash_password,
@@ -419,6 +421,42 @@ def auth_login():
                 403,
             )
 
+        has_face = admin.face_embedding_512 is not None
+        admin_summary = {
+            "admin_id": admin.admin_id,
+            "uuid": admin.uuid,
+            "email": admin.email,
+            "full_name": admin.full_name,
+            "role": admin.role,
+            "is_first_login": admin.is_first_login,
+            "has_face_embedding": has_face,
+        }
+
+        if admin.role == "ADMIN":
+            if has_face:
+                face_verify_token = create_jwt_token(
+                    admin_id=admin.admin_id,
+                    email=admin.email,
+                    role=admin.role,
+                    token_type="face_verify",
+                    expires_in=FACE_VERIFY_TOKEN_EXPIRES,
+                )
+                return jsonify({
+                    "requires_face_verification": True,
+                    "face_verify_token": face_verify_token,
+                    "token_type": "Bearer",
+                    "expires_in": FACE_VERIFY_TOKEN_EXPIRES,
+                    "message": "Mật khẩu hợp lệ. Vui lòng xác thực khuôn mặt để nhận token đăng nhập.",
+                    "admin": admin_summary,
+                }), 200
+
+            if is_require_admin_face_enrolled():
+                return error_response(
+                    "FACE_NOT_REGISTERED",
+                    "Tài khoản giảng viên chưa được đăng ký dữ liệu khuôn mặt. Vui lòng liên hệ Quản trị viên để đăng ký khuôn mặt trước khi đăng nhập.",
+                    403,
+                )
+
         access_token = create_jwt_token(
             admin_id=admin.admin_id,
             email=admin.email,
@@ -434,18 +472,12 @@ def auth_login():
         )
 
         return jsonify({
+            "requires_face_verification": False,
             "access_token": access_token,
             "refresh_token": refresh_token,
             "token_type": "Bearer",
             "expires_in": ACCESS_TOKEN_EXPIRES,
-            "admin": {
-                "admin_id": admin.admin_id,
-                "uuid": admin.uuid,
-                "email": admin.email,
-                "full_name": admin.full_name,
-                "role": admin.role,
-                "is_first_login": admin.is_first_login,
-            },
+            "admin": admin_summary,
         }), 200
 
     # 3. Nếu không có Admin, tìm tài khoản Student (không phân biệt hoa/thường email).

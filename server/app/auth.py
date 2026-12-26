@@ -11,6 +11,21 @@ from redis.exceptions import RedisError
 
 ACCESS_TOKEN_EXPIRES = 3600          # 1 giờ
 REFRESH_TOKEN_EXPIRES = 7 * 86400    # 7 ngày
+FACE_VERIFY_TOKEN_EXPIRES = 300      # 5 phút cho bước xác thực khuôn mặt giảng viên
+MAX_FACE_VERIFY_ATTEMPTS = 5         # Tối đa 5 lần xác thực khuôn mặt sai trên mỗi token tạm
+
+
+def is_require_admin_face_enrolled() -> bool:
+    """Kiểm tra có bắt buộc giảng viên chưa đăng ký khuôn mặt phải có dữ liệu mặt mới được đăng nhập không."""
+    cfg_val = current_app.config.get("REQUIRE_ADMIN_FACE_ENROLLED")
+    if isinstance(cfg_val, bool):
+        return cfg_val
+    raw = str(
+        cfg_val
+        if cfg_val is not None
+        else os.getenv("REQUIRE_ADMIN_FACE_ENROLLED", "false")
+    ).strip().lower()
+    return raw in ("1", "true", "yes", "on")
 
 
 def _b64url_encode(data: bytes) -> str:
@@ -136,11 +151,12 @@ def create_jwt_token(
 ) -> str:
 
     if expires_in is None:
-        expires_in = (
-            ACCESS_TOKEN_EXPIRES
-            if token_type == "access"
-            else REFRESH_TOKEN_EXPIRES
-        )
+        if token_type == "access":
+            expires_in = ACCESS_TOKEN_EXPIRES
+        elif token_type == "face_verify":
+            expires_in = FACE_VERIFY_TOKEN_EXPIRES
+        else:
+            expires_in = REFRESH_TOKEN_EXPIRES
 
     now = int(time.time())
 
