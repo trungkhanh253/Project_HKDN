@@ -408,8 +408,8 @@ def test_attendance_summary_and_update_after_delete(api, v1, auth, test_context,
     assert r1.status_code == 201 and r2.status_code == 201
     checkin_id_2 = r2.json()["checkin"]["checkin_id"]
 
-    # Kiểm tra summary trước khi xóa
-    summary_params = {"date_from": "2026-12-01", "date_to": "2026-12-31"}
+    # Kiểm tra summary trước khi xóa (giới hạn đến 2026-12-10 để cố định 2 buổi Thứ 5 đã kết thúc)
+    summary_params = {"date_from": "2026-12-01", "date_to": "2026-12-10"}
     r_sum1 = api.get(f"{v1}/subjects/{subject_id}/attendance-summary", headers=auth, params=summary_params, timeout=10)
     assert r_sum1.status_code == 200, r_sum1.text
     s1 = r_sum1.json()
