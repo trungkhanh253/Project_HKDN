@@ -64,6 +64,15 @@ def _verify_admin_face_response(current_admin, target_admin):
 
     try:
         outcome = AdminFaceService.verify_admin_face(target_admin, image_file)
+    except FaceQualityError as exc:
+        return error_response(
+            "FACE_QUALITY_FAILED", str(exc), 422,
+            details={"reason": exc.reason_code or "QUALITY_REJECTED"},
+        )
+    except MultipleFacesDetectedError as exc:
+        return error_response("MULTIPLE_FACES", str(exc), 422)
+    except InvalidImageFormatError as exc:
+        return error_response("INVALID_IMAGE", str(exc), 422)
     except FaceNotDetectedError as exc:
         return error_response(
             "FACE_NOT_DETECTED",

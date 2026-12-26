@@ -25,7 +25,11 @@ info:
     ONLINE ATTENDANCE: 
     - POST /attendance/face nhận ảnh khuôn mặt. 
     - POST /attendance có ảnh cũng kích hoạt xác thực. 
-    - API hiện tại yêu cầu student_id và xác thực 1:1. 
+    - POST /attendance/face yêu cầu student_id và xác thực 1:1.
+    - POST /attendance/face/identify nhận subject_id và ảnh, tự nhận diện 1:N trong môn học.
+    - API nhận diện tự động trả lại bản ghi có sẵn nếu sinh viên đã điểm danh môn đó trong ngày (UTC+7).
+    - FACE_QUALITY_FAILED (422) kèm error.details.reason là mã lỗi chất lượng từ Face Service;
+    FACE_NOT_DETECTED chỉ khi không tìm thấy khuôn mặt.
     - Matching sử dụng vector 512, ngưỡng mặc định 0.40. 
     - Không ghi nhận điểm danh khi xác thực thất bại. 
     - Ngày giờ tự sinh khi điểm danh bằng ảnh theo UTC+7. 
@@ -114,6 +118,12 @@ components:
             details:
               type: object
               nullable: true
+              additionalProperties: true
+              properties:
+                reason:
+                  type: string
+                  description: Mã nguyên nhân chất lượng gốc từ Face Service khi code là FACE_QUALITY_FAILED.
+                  example: MASK_DETECTED
     AdminRecord:
       type: object
       required:
@@ -1147,6 +1157,59 @@ components:
         - photo
       - required:
         - file
+    IdentifyFaceAttendanceRequest:
+      type: object
+      required:
+      - subject_id
+      properties:
+        subject_id:
+          type: string
+          example: CN2222
+        image:
+          type: string
+          format: binary
+        photo:
+          type: string
+          format: binary
+        file:
+          type: string
+          format: binary
+      anyOf:
+      - required: [image]
+      - required: [photo]
+      - required: [file]
+    IdentifyFaceAttendanceResponse:
+      allOf:
+      - $ref: '#/components/schemas/AttendanceResponse'
+      - type: object
+        required: [already_checked_in, student_id, full_name, subject_id, checkin_time, checkin_date, score, threshold, model]
+        properties:
+          already_checked_in:
+            type: boolean
+            description: true nếu đã có bản ghi điểm danh của sinh viên/môn/ngày, không tạo mới.
+          student_id:
+            type: string
+            example: SV2026001
+          full_name:
+            type: string
+            nullable: true
+            example: Nguyễn Văn A
+          subject_id:
+            type: string
+            example: CN2222
+          checkin_time:
+            type: string
+            example: '08:30:15'
+          checkin_date:
+            type: string
+            description: Ngày lưu trong bản ghi điểm danh (YYYY-MM-DD; dữ liệu cũ có thể là DD/MM/YYYY).
+            example: '2026-12-30'
+          threshold:
+            type: number
+            example: 0.40
+          model:
+            type: string
+            enum: [mbf, r50]
     AttendanceResponse:
       type: object
       properties:
@@ -3713,8 +3776,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: 'Mã lỗi: FACE_NOT_DETECTED, FACE_VERIFICATION_FAILED, MISSING_IMAGE, STUDENT_NOT_ENROLLED,
-            VALIDATION_ERROR.'
+          description: 'Mã lỗi: FACE_NOT_DETECTED, FACE_QUALITY_FAILED (details.reason), MULTIPLE_FACES, INVALID_IMAGE, FACE_VERIFICATION_FAILED, MISSING_IMAGE, STUDENT_NOT_ENROLLED,
+            MISSING_VECTOR_512, MISSING_MODEL_512, VALIDATION_ERROR.'
           content:
             application/json:
               schema:
@@ -4734,7 +4797,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: 'Mã lỗi: MISSING_IMAGE, MISSING_VECTOR_512, MISSING_MODEL_512, FACE_VERIFICATION_FAILED, FACE_NOT_DETECTED.'
+          description: 'Mã lỗi: MISSING_IMAGE, MISSING_VECTOR_512, MISSING_MODEL_512, FACE_VERIFICATION_FAILED, FACE_NOT_DETECTED, FACE_QUALITY_FAILED (details.reason), MULTIPLE_FACES, INVALID_IMAGE.'
           content:
             application/json:
               schema:
@@ -4813,7 +4876,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CombinedErrorResponse'
         '422':
-          description: 'Mã lỗi: MISSING_IMAGE, MISSING_VECTOR_512, FACE_VERIFICATION_FAILED, FACE_NOT_DETECTED.'
+          description: 'Mã lỗi: MISSING_IMAGE, MISSING_VECTOR_512, FACE_VERIFICATION_FAILED, FACE_NOT_DETECTED, FACE_QUALITY_FAILED (details.reason), MULTIPLE_FACES, INVALID_IMAGE.'
           content:
             application/json:
               schema:
@@ -6021,8 +6084,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: 'Mã lỗi: FACE_NOT_DETECTED, FACE_VERIFICATION_FAILED, MISSING_IMAGE, STUDENT_NOT_ENROLLED,
-            VALIDATION_ERROR.'
+          description: 'Mã lỗi: FACE_NOT_DETECTED, FACE_QUALITY_FAILED (details.reason), MULTIPLE_FACES, INVALID_IMAGE, FACE_VERIFICATION_FAILED, MISSING_IMAGE, STUDENT_NOT_ENROLLED,
+            MISSING_VECTOR_512, MISSING_MODEL_512, VALIDATION_ERROR.'
           content:
             application/json:
               schema:
@@ -6058,6 +6121,119 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/FaceAttendanceRequest'
+  /attendance/face/identify:
+    post:
+      tags: [Attendance]
+      summary: Điểm danh tự động bằng khuôn mặt (1:N)
+      description: >
+        Giảng viên chỉ nhận diện sinh viên đang Enrolled trong môn được phụ trách; SUPER_ADMIN được truy cập mọi môn.
+        Không cần student_id, thời gian hoặc UUID từ client. Ngày giờ do server lấy theo UTC+7.
+        Chỉ so khớp vector 512 cùng model; từ chối nhận diện nhập nhằng.
+        Nếu đã có bản ghi chưa xóa của sinh viên trong môn và ngày hôm nay, trả bản ghi cũ (200).
+        Không ghi điểm danh khi nhận diện thất bại.
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IdentifyFaceAttendanceRequest'
+      responses:
+        '201':
+          description: Nhận diện thành công và tạo bản ghi mới (created=true, already_checked_in=false).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentifyFaceAttendanceResponse'
+              example:
+                status: created
+                created: true
+                already_checked_in: false
+                message: Điểm danh thành công.
+                student_id: SV2026001
+                full_name: Nguyễn Văn A
+                subject_id: CN2222
+                checkin_date: '2026-12-30'
+                checkin_time: '08:30:15'
+                score: 0.8521
+                threshold: 0.40
+                model: mbf
+                checkin:
+                  checkin_id: 1
+                  student_id: SV2026001
+                  subject_id: CN2222
+                  checkin_time: '08:30:15'
+                  checkin_date: '2026-12-30'
+                  uuid: 22222222-3333-4444-8555-666666666601
+                  updated_at: '2026-12-30T01:30:15Z'
+                  deleted_at: null
+                  seq: 601
+        '200':
+          description: Đã điểm danh trước đó (created=false, already_checked_in=true), giữ nguyên giờ và bản ghi cũ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentifyFaceAttendanceResponse'
+        '401':
+          description: MISSING_TOKEN, INVALID_TOKEN, ACCOUNT_DISABLED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: SUBJECT_NOT_FOUND, ADMIN_NOT_FOUND, STUDENT_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: >
+            VALIDATION_ERROR, MISSING_IMAGE, INVALID_IMAGE, MULTIPLE_FACES,
+            FACE_NOT_DETECTED, FACE_QUALITY_FAILED (error.details.reason),
+            FACE_MISMATCH, AMBIGUOUS_MATCH, NOT_ENROLLED, STUDENT_NOT_ENROLLED,
+            MISSING_VECTOR_512, MISSING_MODEL_512, MODEL_MISMATCH, INVALID_IMAGE_OR_VECTOR.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                quality:
+                  value:
+                    error:
+                      code: FACE_QUALITY_FAILED
+                      message: Phát hiện đeo khẩu trang. Vui lòng bỏ khẩu trang rồi chụp lại.
+                      details:
+                        reason: MASK_DETECTED
+                noFace:
+                  value:
+                    error:
+                      code: FACE_NOT_DETECTED
+                      message: Không phát hiện khuôn mặt trong ảnh.
+                mismatch:
+                  value:
+                    error:
+                      code: FACE_MISMATCH
+                      message: Không tìm thấy sinh viên nào trong lớp khớp với khuôn mặt vừa chụp.
+        '500':
+          description: VERIFICATION_ERROR.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: FACE_SERVICE_ERROR, AUTH_SERVICE_UNAVAILABLE.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
   /student/me:
     get:
       summary: Read own Student profile

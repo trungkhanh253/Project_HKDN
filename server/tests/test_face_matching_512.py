@@ -7,7 +7,7 @@ Kiểm tra toàn diện theo Checklist nghiệm thu Phase C (05/12 - 06/12/2026)
 3. Xác thực đúng người / sai người cho cả sinh viên model `mbf` mới lẫn sinh viên `r50` cũ.
 4. Xử lý chặt sinh viên thiếu vector 512 (`MISSING_VECTOR_512`) và sinh viên có vector 512 nhưng `face_embedding_512_model=None` (`MISSING_MODEL_512` - không tự đoán model).
 5. Gọi `FaceServiceClient.extract_embeddings(..., model=student_model, include_192=False)` đúng theo model của sinh viên và bắt đủ lỗi:
-   - Không có mặt / Nhiều mặt / Ảnh hỏng -> `FaceNotDetectedError` (HTTP 422)
+   - Không có mặt / nhiều mặt / ảnh hỏng / chất lượng -> các exception riêng (HTTP 422)
    - Timeout / Mất kết nối / Sai API key / Service trả sai model hoặc thiếu model -> `FaceServiceUnavailableError` (HTTP 503)
 6. Phân quyền giảng viên (`403 FORBIDDEN`), lọc bản ghi xóa mềm và bảo mật Zero-Biometric Logging (`caplog`).
 """
@@ -544,9 +544,9 @@ def test_face_matching_service_missing_vector_or_null_model_does_not_call_remote
     "client_exc,expected_exc",
     [
         (NoFaceDetectedError("Không thấy khuôn mặt"), FaceNotDetectedError),
-        (MultipleFacesDetectedError("Có 2 khuôn mặt trong ảnh"), FaceNotDetectedError),
-        (InvalidImageFormatError("Ảnh hỏng"), FaceNotDetectedError),
-        (FaceQualityError("Face Service: Phát hiện đeo khẩu trang.", reason_code="MASK_DETECTED"), FaceNotDetectedError),
+        (MultipleFacesDetectedError("Có 2 khuôn mặt trong ảnh"), MultipleFacesDetectedError),
+        (InvalidImageFormatError("Ảnh hỏng"), InvalidImageFormatError),
+        (FaceQualityError("Face Service: Phát hiện đeo khẩu trang.", reason_code="MASK_DETECTED"), FaceQualityError),
         (FaceServiceTimeoutError("Timeout 15s"), FaceServiceUnavailableError),
         (FaceServiceUnavailableError("Connection refused"), FaceServiceUnavailableError),
     ],

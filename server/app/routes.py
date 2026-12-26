@@ -1585,6 +1585,13 @@ def _handle_attendance_record(is_face_mode: bool = False):
         except FaceServiceUnavailableError as exc:
             # Lỗi service bên ngoài -> không lưu điểm danh
             return error_response("FACE_SERVICE_ERROR", str(exc), 503)
+        except FaceQualityError as exc:
+            return error_response("FACE_QUALITY_FAILED", str(exc), 422,
+                                  details={"reason": exc.reason_code or "QUALITY_REJECTED"})
+        except MultipleFacesDetectedError as exc:
+            return error_response("MULTIPLE_FACES", str(exc), 422)
+        except InvalidImageFormatError as exc:
+            return error_response("INVALID_IMAGE", str(exc), 422)
         except FaceNotDetectedError as exc:
             # Ảnh không có khuôn mặt -> không lưu điểm danh
             return error_response("FACE_NOT_DETECTED", str(exc), 422)
@@ -1628,6 +1635,75 @@ def record_attendance():
 @api_bp.route("/attendance/face", methods=["POST"])
 def record_attendance_face():
     return _handle_attendance_record(is_face_mode=True)
+
+
+@api_bp.route("/attendance/face/identify", methods=["POST"])
+def identify_attendance_face():
+    """Nhận diện 1:N và ghi nhận điểm danh, không yêu cầu mã sinh viên."""
+    admin, err = _get_authenticated_admin()
+    if err:
+        return err
+
+    subject_id = (request.form.get("subject_id") or "").strip()
+    image_file = request.files.get("image") or request.files.get("photo") or request.files.get("file")
+    if not subject_id:
+        return error_response("VALIDATION_ERROR", "Trường subject_id là bắt buộc.", 422)
+    if not image_file:
+        return error_response("MISSING_IMAGE", "Vui lòng đính kèm ảnh khuôn mặt (image).", 422)
+
+    subject = Subject.query.filter_by(subject_id=subject_id, deleted_at=None).first()
+    if not subject:
+        return error_response("SUBJECT_NOT_FOUND", "Không tìm thấy môn học.", 404)
+    if admin.role != "SUPER_ADMIN" and subject.instructor_id != admin.admin_id:
+        return error_response("FORBIDDEN", "Môn học không thuộc quyền phụ trách của giảng viên.", 403)
+
+    try:
+        match = FaceMatchingService.identify_face_from_image(subject_id, image_file, admin)
+        if not match.matched:
+            return error_response(match.status, match.message, match.http_status)
+        student = Student.query.filter_by(student_id=match.student_id, deleted_at=None).first()
+        if not student:
+            return error_response("STUDENT_NOT_FOUND", "Không tìm thấy sinh viên.", 404)
+
+        now = datetime.now(timezone(timedelta(hours=7)))
+        checkin, created = CheckinRepository.record_identified_checkin(
+            student_id=student.student_id, subject_id=subject_id,
+            checkin_time=now.strftime("%H:%M:%S"), checkin_date=now.strftime("%Y-%m-%d"),
+        )
+        if checkin is None:
+            return error_response("STUDENT_NOT_ENROLLED", "Sinh viên chưa ghi danh môn học.", 422)
+
+        return jsonify({
+            "status": "created" if created else "already_exists",
+            "created": created,
+            "already_checked_in": not created,
+            "message": "Điểm danh thành công." if created else "Sinh viên đã điểm danh môn này trong ngày.",
+            "student_id": student.student_id,
+            "full_name": student.full_name,
+            "subject_id": subject_id,
+            "checkin_time": checkin.checkin_time,
+            "checkin_date": checkin.checkin_date,
+            "checkin": checkin.to_dict(),
+            "score": round(float(match.similarity), 4),
+            "threshold": round(float(match.threshold), 4),
+            "model": match.model,
+        }), 201 if created else 200
+
+    except FaceQualityError as exc:
+        return error_response("FACE_QUALITY_FAILED", str(exc), 422,
+                              details={"reason": exc.reason_code or "QUALITY_REJECTED"})
+    except FaceNotDetectedError as exc:
+        return error_response("FACE_NOT_DETECTED", str(exc), 422)
+    except MultipleFacesDetectedError as exc:
+        return error_response("MULTIPLE_FACES", str(exc), 422)
+    except InvalidImageFormatError as exc:
+        return error_response("INVALID_IMAGE", str(exc), 422)
+    except FaceServiceUnavailableError as exc:
+        return error_response("FACE_SERVICE_ERROR", str(exc), 503)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Automatic face attendance failed")
+        return error_response("VERIFICATION_ERROR", "Không thể ghi nhận điểm danh tự động.", 500)
 
 
 @api_bp.route("/attendance", methods=["GET"])

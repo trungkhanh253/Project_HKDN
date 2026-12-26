@@ -38,6 +38,40 @@ class CheckinRepository(BaseRepository):
             raise
 
     @staticmethod
+    def record_identified_checkin(student_id: str, subject_id: str, checkin_time: str, checkin_date: str):
+        """Lũy đẳng theo sinh viên/môn/ngày cho API nhận diện tự động.
+
+        Khóa hàng ghi danh (PostgreSQL) để tuần tự hóa các request tự động
+        đồng thời cho cùng sinh viên và môn. Không thay đổi contract UUID cũ.
+        """
+        from datetime import date
+
+        enrollment = (Enrollment.query.filter_by(
+            student_id=student_id, subject_id=subject_id,
+            deleted_at=None, enrollment_status="Enrolled",
+        ).with_for_update().first())
+        if enrollment is None:
+            db.session.rollback()
+            return None, False
+
+        # Hỗ trợ cả dữ liệu cũ định dạng dd/mm/yyyy.
+        legacy_date = date.fromisoformat(checkin_date).strftime("%d/%m/%Y")
+        existing = (CheckinHistory.query.filter(
+            CheckinHistory.student_id == student_id,
+            CheckinHistory.subject_id == subject_id,
+            CheckinHistory.deleted_at.is_(None),
+            CheckinHistory.checkin_date.in_((checkin_date, legacy_date)),
+        ).order_by(CheckinHistory.checkin_time.asc(), CheckinHistory.checkin_id.asc()).first())
+        if existing is not None:
+            db.session.commit()  # Giải phóng khóa; giữ nguyên giờ điểm danh cũ.
+            return existing, False
+
+        return CheckinRepository.record_checkin(
+            student_id=student_id, subject_id=subject_id,
+            checkin_time=checkin_time, checkin_date=checkin_date,
+        )
+
+    @staticmethod
     def get_history(
         subject_id: str = None,
         checkin_date: str = None,

@@ -512,10 +512,12 @@ class FaceServiceClient:
         if status_code == 422:
             if (
                 error_code == "MULTIPLE_FACES"
-                or "nhiều hơn một khuôn mặt" in lower_msg
-                or "nhiều khuôn mặt" in lower_msg
-                or "multiple face" in lower_msg
-                or "more than one face" in lower_msg
+                or (not error_code and (
+                    "nhiều hơn một khuôn mặt" in lower_msg
+                    or "nhiều khuôn mặt" in lower_msg
+                    or "multiple face" in lower_msg
+                    or "more than one face" in lower_msg
+                ))
             ):
                 raise MultipleFacesDetectedError(f"Face Service: {error_msg}")
 
@@ -528,10 +530,12 @@ class FaceServiceClient:
 
             if (
                 error_code == "NO_FACE"
-                or "không phát hiện" in lower_msg
-                or "không tìm thấy khuôn mặt" in lower_msg
-                or "no face" in lower_msg
-                or "align" in lower_msg
+                or (not error_code and (
+                    "không phát hiện được khuôn mặt" in lower_msg
+                    or "không phát hiện khuôn mặt" in lower_msg
+                    or "không tìm thấy khuôn mặt" in lower_msg
+                    or "no face" in lower_msg
+                ))
             ):
                 raise NoFaceDetectedError(f"Face Service: {error_msg}")
 

@@ -393,7 +393,7 @@ class TestCluster2PhotoAndMatchingUnit:
             (ClientUnavailableError("Service down"), FaceServiceUnavailableError),
             (FaceServiceTimeoutError("Timeout 15s"), FaceServiceUnavailableError),
             (NoFaceDetectedError("No face"), FaceNotDetectedError),
-            (MultipleFacesDetectedError("2 faces"), FaceNotDetectedError),
+            (MultipleFacesDetectedError("2 faces"), MultipleFacesDetectedError),
             (FaceServiceModelMismatchError("Wrong model"), FaceServiceUnavailableError),
         ],
     )

@@ -28,6 +28,7 @@ from app.models import Enrollment, Student, Subject
 from app.services import face_service_client as fsc
 from app.services.face_service_client import (
     FaceServiceError,
+    FaceQualityError,
     FaceServiceTimeoutError,
     FaceServiceUnavailableError,
     InvalidImageFormatError,
@@ -101,7 +102,7 @@ class CrossModelComparisonError(ValueError):
 
 
 class FaceNotDetectedError(FaceServiceError):
-    """Không phát hiện được khuôn mặt hợp lệ hoặc ảnh đầu vào lỗi (HTTP 422)."""
+    """Không phát hiện được khuôn mặt trong ảnh (HTTP 422)."""
 
 
 @dataclass(frozen=True)
@@ -917,6 +918,22 @@ def verify_student_face_512(
     )
 
 
+def _enrolled_face_students(subject_id: str) -> List[Student]:
+    """Chỉ lấy sinh viên đang ghi danh và chưa bị xóa trong môn học."""
+    return (
+        db.session.query(Student)
+        .join(Enrollment, Enrollment.student_id == Student.student_id)
+        .filter(
+            Enrollment.subject_id == subject_id,
+            Enrollment.deleted_at.is_(None),
+            Enrollment.enrollment_status == "Enrolled",
+            Student.deleted_at.is_(None),
+        )
+        .order_by(Student.student_id.asc())
+        .all()
+    )
+
+
 def identify_student_face_512(
     query_embedding_512: Any,
     subject_id: str,
@@ -1014,18 +1031,7 @@ def identify_student_face_512(
             model=resolved_query_model,
         )
 
-    enrolled_students: List[Student] = (
-        db.session.query(Student)
-        .join(Enrollment, Enrollment.student_id == Student.student_id)
-        .filter(
-            Enrollment.subject_id == subject_id,
-            Enrollment.deleted_at.is_(None),
-            Enrollment.enrollment_status == "Enrolled",
-            Student.deleted_at.is_(None),
-        )
-        .order_by(Student.student_id.asc())
-        .all()
-    )
+    enrolled_students = _enrolled_face_students(subject_id)
 
     if not enrolled_students:
         return FaceMatchResult(
@@ -1305,16 +1311,16 @@ class FaceMatchingService:
                 except Exception:
                     pass
         else:
-            raise FaceNotDetectedError("Tệp ảnh tải lên không hợp lệ.")
+            raise InvalidImageFormatError("Tệp ảnh tải lên không hợp lệ.")
 
         if not image_bytes or len(image_bytes) < 16:
-            raise FaceNotDetectedError("Tệp ảnh rỗng hoặc kích thước quá nhỏ.")
+            raise InvalidImageFormatError("Tệp ảnh rỗng hoặc kích thước quá nhỏ.")
 
         is_jpeg = image_bytes[:3] == b"\xff\xd8\xff"
         is_png = image_bytes[:8] == b"\x89PNG\r\n\x1a\n"
         is_webp = image_bytes[:4] == b"RIFF" and image_bytes[8:12] == b"WEBP"
         if not (is_jpeg or is_png or is_webp):
-            raise FaceNotDetectedError("Định dạng tệp ảnh không hợp lệ (chỉ hỗ trợ JPEG, PNG, WebP).")
+            raise InvalidImageFormatError("Định dạng tệp ảnh không hợp lệ (chỉ hỗ trợ JPEG, PNG, WebP).")
 
         return image_bytes
 
@@ -1340,11 +1346,6 @@ class FaceMatchingService:
         invalid_model_cls = getattr(fsc, "InvalidModelError", None)
         model_mismatch_cls = getattr(fsc, "FaceServiceModelMismatchError", None)
 
-        face_quality_cls = getattr(fsc, "FaceQualityError", None)
-        client_422_list = [NoFaceDetectedError, MultipleFacesDetectedError, InvalidImageFormatError]
-        if isinstance(face_quality_cls, type) and issubclass(face_quality_cls, Exception):
-            client_422_list.append(face_quality_cls)
-        client_422_errors = tuple(client_422_list)
         service_503_list = [FaceServiceUnavailableError, FaceServiceTimeoutError]
         for extra_cls in (auth_err_cls, invalid_model_cls, model_mismatch_cls):
             if isinstance(extra_cls, type) and issubclass(extra_cls, Exception):
@@ -1371,8 +1372,11 @@ class FaceMatchingService:
                 resp = {"model": student_model, "dim": EMBEDDING_DIM_512, "embedding": raw_vec}
             else:
                 raise FaceServiceUnavailableError("FaceServiceClient không hỗ trợ extract_embeddings.")
-        except client_422_errors as exc:
+        except NoFaceDetectedError as exc:
             raise FaceNotDetectedError(str(exc)) from exc
+        except (FaceQualityError, MultipleFacesDetectedError, InvalidImageFormatError):
+            # Giữ nguyên loại lỗi và reason_code từ FaceServiceClient.
+            raise
         except client_503_errors as exc:
             if isinstance(exc, FaceServiceUnavailableError):
                 raise
@@ -1404,11 +1408,78 @@ class FaceMatchingService:
         try:
             query_vec = ensure_vector_512(resp)
         except InvalidFaceVectorError as exc:
-            if exc.reason_code in ("NO_FACE", "MULTIPLE_FACES"):
+            if exc.reason_code == "NO_FACE":
                 raise FaceNotDetectedError(str(exc)) from exc
+            if exc.reason_code == "MULTIPLE_FACES":
+                raise MultipleFacesDetectedError(str(exc)) from exc
             raise FaceServiceUnavailableError(f"Dữ liệu vector từ Face Service không hợp lệ: {exc}") from exc
 
         return query_vec
+
+    @classmethod
+    def identify_face_from_image(
+        cls, subject_id: str, image_data: Any, admin: Any,
+        face_service_client: Any = None,
+    ) -> FaceMatchResult:
+        """Nhận diện 1:N từ ảnh; tự chọn các model đã đăng ký trong lớp.
+
+        Không so sánh điểm giữa hai model. Nếu nhiều model cùng khớp hoặc
+        bất kỳ model nào có kết quả nhập nhằng, từ chối để tránh điểm danh nhầm.
+        """
+        _, err = _verify_subject_and_permission(subject_id, admin=admin)
+        if err is not None:
+            return err
+
+        image_bytes = cls._read_and_validate_image_bytes(image_data)
+        students = _enrolled_face_students(subject_id)
+        models = set()
+        missing_model = False
+        for student in students:
+            _, model, error = extract_student_stored_vector_and_model_512(student)
+            if error == STATUS_MISSING_MODEL_512:
+                missing_model = True
+            if error is None and model is not None:
+                models.add(model)
+
+        if not models:
+            if not students:
+                status, message = STATUS_NOT_ENROLLED, "Môn học chưa có sinh viên ghi danh."
+            elif missing_model:
+                status, message = STATUS_MISSING_MODEL_512, "Hồ sơ khuôn mặt trong lớp chưa xác định model."
+            else:
+                status, message = STATUS_MISSING_VECTOR_512, "Lớp chưa có dữ liệu khuôn mặt 512 chiều hợp lệ."
+            return FaceMatchResult(
+                status=status, matched=False, mode="1:N", subject_id=subject_id,
+                student_id=None, similarity=None, distance=None,
+                threshold=get_match_threshold_512(), http_status=422, message=message,
+            )
+
+        client = face_service_client if face_service_client is not None else cls._resolve_default_client()
+        results = []
+        for model in sorted(models):
+            query_vec = cls._extract_query_vector_for_model(client, image_bytes, model)
+            results.append(identify_student_face_512(
+                query_embedding_512=query_vec, subject_id=subject_id, admin=admin,
+                query_model=model,
+            ))
+
+        # Không bỏ qua lỗi bất ngờ của một model để chọn người ở model còn lại.
+        for result in results:
+            if result.status not in (STATUS_MATCHED, STATUS_FACE_MISMATCH, STATUS_AMBIGUOUS_MATCH):
+                return result
+
+        matches = [result for result in results if result.matched]
+        ambiguous = any(result.status == STATUS_AMBIGUOUS_MATCH for result in results)
+        if ambiguous or len(matches) > 1:
+            return FaceMatchResult(
+                status=STATUS_AMBIGUOUS_MATCH, matched=False, mode="1:N",
+                subject_id=subject_id, student_id=None, similarity=None, distance=None,
+                threshold=get_match_threshold_512(), http_status=422,
+                message="Không thể xác định duy nhất một sinh viên. Vui lòng chụp lại.",
+            )
+        if matches:
+            return matches[0]
+        return results[0]  # Không khớp ở bất kỳ model nào.
 
     @classmethod
     def verify_face_with_model(
@@ -1545,7 +1616,11 @@ class FaceMatchingService:
                     message=str(exc),
                 )
             except InvalidFaceVectorError as exc:
-                raise FaceNotDetectedError(str(exc)) from exc
+                if exc.reason_code == "NO_FACE":
+                    raise FaceNotDetectedError(str(exc)) from exc
+                if exc.reason_code == "MULTIPLE_FACES":
+                    raise MultipleFacesDetectedError(str(exc)) from exc
+                raise InvalidImageFormatError(str(exc)) from exc
 
             if query_model is not None and query_model != student_model:
                 return FaceVerifyOutcome(
