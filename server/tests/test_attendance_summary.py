@@ -197,3 +197,25 @@ def test_semester_end_limit():
         date(2026, 11, 24),
         date(2026, 12, 1),
     }
+
+
+# TEST 14: Bao gồm buổi học hôm nay chưa kết thúc khi include_ongoing=True
+def test_include_ongoing_session():
+    subject = make_subject()
+
+    now = datetime(
+        2026, 12, 8, 19, 0,
+        tzinfo=VN_TZ,
+    )
+
+    finished = _get_scheduled_session_dates(
+        subject, now=now
+    )
+    valid = _get_scheduled_session_dates(
+        subject, now=now, include_ongoing=True
+    )
+
+    assert date(2026, 12, 8) not in finished
+    assert date(2026, 12, 8) in valid
+    assert valid - finished == {date(2026, 12, 8)}
+

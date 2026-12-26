@@ -261,6 +261,7 @@ def _get_scheduled_session_dates(
     date_from=None,
     date_to=None,
     now=None,
+    include_ongoing=False,
 ):
     vn_timezone = timezone(timedelta(hours=7))
 
@@ -367,7 +368,7 @@ def _get_scheduled_session_dates(
             tzinfo=vn_timezone,
         )
 
-        if session_end <= now:
+        if include_ongoing or session_end <= now:
             session_dates.add(current_date)
 
         current_date += timedelta(days=7)
@@ -395,12 +396,21 @@ def attendance_summary(subject_id):
         return api_error(403, "FORBIDDEN", "Bạn không có quyền xem thống kê của môn này.")
 
     
-    # 1. Xác định các buổi học đã kết thúc.
+    # 1. Xác định các buổi học đã kết thúc và các buổi hợp lệ (kể cả buổi hôm nay chưa kết thúc).
+    now = datetime.now(timezone(timedelta(hours=7)))
     try:
-        session_dates = _get_scheduled_session_dates(
+        finished_dates = _get_scheduled_session_dates(
             subject,
             date_from=d_from,
             date_to=d_to,
+            now=now,
+        )
+        valid_session_dates = _get_scheduled_session_dates(
+            subject,
+            date_from=d_from,
+            date_to=d_to,
+            now=now,
+            include_ongoing=True,
         )
     except ValueError as exc:
         return api_error(
@@ -409,7 +419,7 @@ def attendance_summary(subject_id):
             str(exc),
         )
 
-    total_sessions = len(session_dates)
+    total_sessions = len(finished_dates)
 
     # 2. Lấy danh sách sinh viên đang ghi danh.
     students = (
@@ -456,7 +466,7 @@ def attendance_summary(subject_id):
         except ValueError:
             continue
 
-        if attendance_date not in session_dates:
+        if attendance_date not in valid_session_dates:
             continue
 
         present_dates.setdefault(
@@ -467,18 +477,18 @@ def attendance_summary(subject_id):
     items = []
 
     for student_id, full_name in students:
-        present_count = len(
-            present_dates.get(student_id, set())
+        student_present_dates = present_dates.get(
+            student_id, set()
         )
+        present_count = len(student_present_dates)
 
-        absent_count = max(
-            total_sessions - present_count,
-            0,
-        )
+        # Chỉ tính vắng trên các buổi học đã kết thúc.
+        absent_count = len(finished_dates - student_present_dates)
 
+        denom = present_count + absent_count
         attendance_rate = (
-            round(present_count / total_sessions, 4)
-            if total_sessions
+            round(present_count / denom, 4)
+            if denom
             else 0.0
         )
 
