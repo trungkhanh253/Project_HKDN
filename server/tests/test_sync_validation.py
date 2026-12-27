@@ -39,9 +39,11 @@ def test_nullable_embedding():
     True,
     [],
     {},
+    "$checkin$1$600000$salt$hashvalue12345",
+    "pbkdf2_sha256$260000$salt$hashvalue",
 ])
 def test_checkin_password_rejects_invalid_input(value):
-    student = SimpleNamespace(student_id="TEST001")
+    student = SimpleNamespace(student_id="TEST001", deleted_at=None)
 
     with pytest.raises(ValueError, match="checkin_password"):
         SyncRepository._apply_fields(
@@ -56,28 +58,45 @@ def test_checkin_password_rejects_invalid_input(value):
             is_new=False,
         )
 
+@pytest.mark.parametrize("value", [
+    "123456",
+    "password123",
+])
+def test_checkin_password_hashes_plaintext(value):
+    student = SimpleNamespace(student_id="TEST001", deleted_at=None)
 
-def test_checkin_password_auto_hashes_plaintext_and_preserves_hash():
-    student_raw = SimpleNamespace(student_id="TEST002")
     SyncRepository._apply_fields(
         "students",
-        student_raw,
-        {"student_id": "TEST002", "checkin_password": "password123"},
+        student,
+        {
+            "student_id": "TEST001",
+            "checkin_password": value,
+        },
         incoming_updated_at=None,
         incoming_deleted_at=None,
         is_new=False,
     )
-    assert student_raw.checkin_password != "password123"
-    assert student_raw.checkin_password.startswith("pbkdf2_sha256$")
 
-    pre_hashed = "$checkin$1$600000$salt$hashvalue12345"
-    student_hashed = SimpleNamespace(student_id="TEST003")
+    assert student.checkin_password != value
+    assert student.checkin_password.startswith("$checkin$1$600000$")
+
+@pytest.mark.parametrize("value", [
+    '$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec',
+    None,
+])
+def test_checkin_password_preserves_existing_value(value):
+    student = SimpleNamespace(student_id="TEST001", deleted_at=None)
+
     SyncRepository._apply_fields(
         "students",
-        student_hashed,
-        {"student_id": "TEST003", "checkin_password": pre_hashed},
+        student,
+        {
+            "student_id": "TEST001",
+            "checkin_password": value,
+        },
         incoming_updated_at=None,
         incoming_deleted_at=None,
         is_new=False,
     )
-    assert student_hashed.checkin_password == pre_hashed
+
+    assert student.checkin_password == value

@@ -1,7 +1,12 @@
 import logging
 import os
 import re
-
+import io
+from werkzeug.datastructures import FileStorage
+from app.services.face_crop_service import (
+    FaceCropService,
+    FaceCropError,
+)
 from sqlalchemy.exc import IntegrityError
 
 from app import db
@@ -39,7 +44,33 @@ class DuplicateFaceError(FaceAlreadyRegisteredError):
 
 
 class StudentRegistrationService:
+    @staticmethod
+    def auto_crop_photo(photo):
+        image_bytes, _ = StudentPhotoService.validate_photo(photo)
 
+        try:
+            cropped_bytes = FaceCropService.crop_face(image_bytes)
+
+            logging.info(
+                "[AUTO_CROP] Crop successful: %s -> %s bytes",
+                len(image_bytes),
+                len(cropped_bytes),
+            )
+
+            return FileStorage(
+                stream=io.BytesIO(cropped_bytes),
+                filename="student.jpg",
+                content_type="image/jpeg",
+            )
+
+        except FaceCropError as exc:
+            logging.warning(
+                "[AUTO_CROP] Using original image: %s",
+                str(exc),
+            )
+
+            photo.stream.seek(0)
+            return photo
     @staticmethod
     def face_duplicate_threshold() -> float:
         # Cosine similarity. Chỉnh lại theo model nhận diện đang dùng.
@@ -64,7 +95,7 @@ class StudentRegistrationService:
 
             result[field] = value.strip()
 
-        for field in ("email", "phone", "subject_id"):
+        for field in ("email", "phone", "class_name", "subject_id"):
             value = data.get(field)
 
             if value is not None:
@@ -149,7 +180,7 @@ class StudentRegistrationService:
         embeddings = client.extract_embeddings(
             image_bytes,
             filename=f"student{extension}",
-            model="mbf",
+            model="r50",
             include_192=True,
         )
 
@@ -170,9 +201,9 @@ class StudentRegistrationService:
                 "Face Service không trả về đầy đủ hai vector."
             )
 
-        if embedding_model != "mbf":
+        if embedding_model != "r50":
             raise StudentRegistrationError(
-                "Face Service không trả về đúng model MBF."
+                "Face Service không trả về đúng model R50."
             )
 
         return embedding_192, embedding_512, embedding_model
@@ -231,6 +262,9 @@ class StudentRegistrationService:
 
     @classmethod
     def register_student(cls, data, photo):
+        # if photo is not None and photo.filename:
+        #     photo = cls.auto_crop_photo(photo)
+
         prepared = cls.prepare_registration(data, photo)
 
         student_data = prepared["student_data"]
@@ -308,7 +342,12 @@ class StudentRegistrationService:
     # ---------- Đổi ảnh ----------
 
     @classmethod
-    def update_student_photo(cls, student_id, photo):
+    def update_student_photo(
+        cls,
+        student_id,
+        photo,
+        student_data=None,
+    ):
         student = StudentRepository.get_by_id(student_id)
 
         if not student:
@@ -317,6 +356,8 @@ class StudentRegistrationService:
             )
 
         old_photo = student.photo_path
+
+        photo = cls.auto_crop_photo(photo)
 
         image_bytes, extension = (
             StudentPhotoService.validate_photo(photo)
@@ -348,13 +389,27 @@ class StudentRegistrationService:
         try:
             new_photo = StudentPhotoService.save_photo(photo)
 
+            allowed_fields = (
+                "full_name",
+                "email",
+                "phone",
+                "class_name",
+            )
+
             update_data = {
+                field: student_data[field]
+                for field in allowed_fields
+                if student_data is not None
+                and field in student_data
+            }
+
+            update_data.update({
                 "photo_path": new_photo,
                 "photo_sha256": digest,
                 "face_embedding": embedding_192,
                 "face_embedding_512": embedding_512,
                 "face_embedding_512_model": embedding_model,
-            }
+            })
 
             updated = StudentRepository.update_student(
                 student_id,

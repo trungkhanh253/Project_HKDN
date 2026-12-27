@@ -361,8 +361,7 @@ def test_update_sha256_integrity_error(
 @pytest.mark.parametrize(
     "password_hash",
     [
-        "$checkin$test",
-        "pbkdf2_sha256$test",
+        '$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec',
     ],
 )
 def test_validate_checkin_password(password_hash):
@@ -380,7 +379,8 @@ def test_validate_checkin_password(password_hash):
 @pytest.mark.parametrize(
     "password_hash",
     [
-        "123456",
+        "$checkin$test",
+        "pbkdf2_sha256$test",
         "",
         123456,
         "pbkdf2:test",
@@ -424,7 +424,7 @@ def test_null_checkin_password():
 
 
 def test_register_saves_checkin_password(photo, setup_mocks):
-    password_hash = "$checkin$test"
+    password_hash = '$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec'
 
     StudentRegistrationService.register_student(
         {
@@ -442,7 +442,7 @@ def test_register_saves_checkin_password(photo, setup_mocks):
     setup_mocks.create.assert_called_once()
 
 
-def test_register_rejects_plaintext_password(
+def test_register_rejects_malformed_hash(
     photo, setup_mocks, tmp_path
 ):
     with pytest.raises(StudentRegistrationError):
@@ -450,7 +450,7 @@ def test_register_rejects_plaintext_password(
             {
                 "student_id": "SV001",
                 "full_name": "Sinh vien A",
-                "checkin_password": "123456",
+                "checkin_password": "$checkin$test",
             },
             photo,
         )
@@ -459,3 +459,14 @@ def test_register_rejects_plaintext_password(
     setup_mocks.extract.assert_not_called()
 
     assert list(tmp_path.iterdir()) == []
+
+def test_validate_plaintext_checkin_password_is_hashed():
+    from app.services.checkin_password_service import is_checkin_password_hash
+
+    result = StudentRegistrationService.validate_student_data({
+        "student_id": "SV001", "full_name": "Sinh vien A",
+        "checkin_password": "123456",
+    })
+    assert result["checkin_password"] != "123456"
+    assert result["checkin_password"].startswith("$checkin$1$600000$")
+    assert is_checkin_password_hash(result["checkin_password"])

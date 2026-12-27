@@ -1,0 +1,843 @@
+{
+  "info": {
+    "name": "Project_HKDN - Cum 2 (Thanh Thuy - Students & Face Attendance, STT 9-14)",
+    "description": "Bo Postman Collection kiem thu 6 API Cum 2 (STT 9-14): GET/POST/PUT/DELETE /students, GET /students/{student_id}, POST /attendance/face.\n\nHuong dan nhanh:\n1. Import file nay vao Postman.\n2. Bat Docker (docker.exe compose up -d).\n3. Chay thu muc '00. Setup' truoc (neu dung Collection Runner nho bat 'Keep variable values' de giu token & subject_id cho cac thu muc sau).\n4. O cac request multipart co ghi '(Chon file anh)', click tab Body -> form-data -> chon file anh mau tren may -> bam Ctrl+S roi moi Send/Run.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:5000" },
+    { "key": "api_prefix", "value": "/api/v1" },
+    { "key": "super_email", "value": "admin@hkdn.edu.vn" },
+    { "key": "super_password", "value": "admin123" },
+    { "key": "gv_email", "value": "lecturer@hkdn.edu.vn" },
+    { "key": "gv_password", "value": "lecturer123" },
+    { "key": "super_token", "value": "" },
+    { "key": "gv_token", "value": "" },
+    { "key": "gv_admin_id", "value": "" },
+    { "key": "subject_id", "value": "" },
+    { "key": "student_id", "value": "" },
+    { "key": "student_photo_id", "value": "" },
+    { "key": "student_unenrolled_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "00. Setup (Dang nhap & Tao du lieu test)",
+      "item": [
+        {
+          "name": "00.1 Login Super Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 Login Super Admin', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.access_token).to.be.a('string');",
+                  "    pm.collectionVariables.set('super_token', json.access_token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{super_email}}\",\n  \"password\": \"{{super_password}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/auth/login"
+          }
+        },
+        {
+          "name": "00.2 Login Giang vien (ADMIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 Login Lecturer', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.collectionVariables.set('gv_token', json.access_token);",
+                  "    const adminObj = json.admin || json.user || {};",
+                  "    if (adminObj.admin_id) {",
+                  "        pm.collectionVariables.set('gv_admin_id', adminObj.admin_id);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{gv_email}}\",\n  \"password\": \"{{gv_password}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/auth/login"
+          }
+        },
+        {
+          "name": "00.3 Tao mon hoc test cho Giang vien",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const rnd = Math.floor(100000 + Math.random() * 900000);",
+                  "pm.collectionVariables.set('subject_id', 'MH_PM_CL2_' + rnd);",
+                  "pm.collectionVariables.set('student_id', 'SV_PM_CL2_' + rnd);",
+                  "pm.collectionVariables.set('student_photo_id', 'SV_PM_IMG_' + rnd);",
+                  "pm.collectionVariables.set('student_unenrolled_id', 'SV_PM_UN_' + rnd);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tao mon hoc thanh cong (201)', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject_id\": \"{{subject_id}}\",\n  \"subject_name\": \"Mon Test Cum 2 Thanh Thuy\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/subjects"
+          }
+        }
+      ]
+    },
+    {
+      "name": "01. API 9 - GET /students",
+      "item": [
+        {
+          "name": "01.1 GET /students khong token -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Khong token phai tra 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}{{api_prefix}}/students"
+          }
+        },
+        {
+          "name": "01.2 GET /students phan trang & tim kiem hop le -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 & khong lo truong nhay cam', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.items).to.be.an('array');",
+                  "    json.items.forEach(function (s) {",
+                  "        pm.expect(s).to.not.have.property('checkin_password');",
+                  "        pm.expect(s).to.not.have.property('face_embedding');",
+                  "        pm.expect(s).to.not.have.property('face_embedding_512');",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{super_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/students?limit=10&offset=0"
+          }
+        },
+        {
+          "name": "01.3 GET /students phan trang bien limit=0 -> 400/422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('limit=0 phai bi tu choi 400/422', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([400, 422]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{super_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/students?limit=0"
+          }
+        },
+        {
+          "name": "01.4 GET /students thu SQL Injection tren q -> 200 an toan",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('SQLi payload khong gay loi 500', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{super_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/students?q=' OR '1'='1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. API 10 & 11 - POST /students & GET /students/{id}",
+      "item": [
+        {
+          "name": "02.1 POST /students tao sinh vien hop le (JSON) -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tao SV thanh cong 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.expect(pm.response.json().student.student_id).to.eql(pm.collectionVariables.get('student_id'));",
+                  "});",
+                  "pm.test('[BUG-CL2-01] Khong lo truong nhay cam trong POST /students', function () {",
+                  "    const s = pm.response.json().student;",
+                  "    pm.expect(s).to.not.have.property('checkin_password');",
+                  "    pm.expect(s).to.not.have.property('face_embedding');",
+                  "    pm.expect(s).to.not.have.property('face_embedding_512');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{super_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"full_name\": \"Nguyen Thi Thanh Thuy\",\n  \"email\": \"thuy.test@hkdn.edu.vn\",\n  \"phone\": \"0912345678\",\n  \"subject_id\": \"{{subject_id}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/students"
+          }
+        },
+        {
+          "name": "02.2 POST /students trung ma sinh vien -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trung ma SV tra 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{super_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"full_name\": \"Nguyen Trung Ma\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/students"
+          }
+        },
+        {
+          "name": "02.3 POST /students thieu truong bat buoc / sai email & SDT -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Du lieu sai tra 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{super_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"SV_BAD_001\",\n  \"full_name\": \"Ten @#$ 123\",\n  \"phone\": \"0988abc123\",\n  \"email\": \"sai@\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/students"
+          }
+        },
+        {
+          "name": "02.4 POST /students dang ky kem anh hop le (Chon file anh nguoi A) -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Dang ky SV co anh thanh cong 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{super_token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "student_id", "value": "{{student_photo_id}}", "type": "text" },
+                { "key": "full_name", "value": "Tran Van Co Anh", "type": "text" },
+                { "key": "subject_id", "value": "{{subject_id}}", "type": "text" },
+                { "key": "photo", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}{{api_prefix}}/students"
+          }
+        },
+        {
+          "name": "02.5 POST /students trung file anh hoac trung khuon mat (Chon lai anh nguoi A) -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trung anh / trung khuon mat tra 409 FACE_ALREADY_REGISTERED', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('FACE_ALREADY_REGISTERED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{super_token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "student_id", "value": "{{student_photo_id}}_DUP", "type": "text" },
+                { "key": "full_name", "value": "Le Van Trung Mat", "type": "text" },
+                { "key": "subject_id", "value": "{{subject_id}}", "type": "text" },
+                { "key": "photo", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}{{api_prefix}}/students"
+          }
+        },
+        {
+          "name": "02.6 POST /students anh loi / khong mat / nhieu mat (Chon file anh loi) -> 400/422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Anh loi / khong mat / nhieu mat bi chan 400/422', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([400, 422]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{super_token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "student_id", "value": "{{student_photo_id}}_BAD", "type": "text" },
+                { "key": "full_name", "value": "Pham Anh Loi", "type": "text" },
+                { "key": "subject_id", "value": "{{subject_id}}", "type": "text" },
+                { "key": "photo", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}{{api_prefix}}/students"
+          }
+        },
+        {
+          "name": "02.7 GET /students/{id} khong token (STU-17) -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Khong token phai tra 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}{{api_prefix}}/students/{{student_id}}"
+          }
+        },
+        {
+          "name": "02.8 GET /students/{id} co token -> 200 & an truong nhay cam",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 va khong lo truong nhay cam', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const s = pm.response.json().student;",
+                  "    pm.expect(s.student_id).to.eql(pm.collectionVariables.get('student_id'));",
+                  "    pm.expect(s).to.not.have.property('checkin_password');",
+                  "    pm.expect(s).to.not.have.property('face_embedding');",
+                  "    pm.expect(s).to.not.have.property('face_embedding_512');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/students/{{student_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. API 12 & 13 - PUT & DELETE /students/{id}",
+      "item": [
+        {
+          "name": "03.1 PUT /students/{id} sua thong tin hop le (JSON) -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cap nhat thanh cong 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().student.phone).to.eql('0909111222');",
+                  "});",
+                  "pm.test('[BUG-CL2-01] Khong lo truong nhay cam trong PUT /students/{id}', function () {",
+                  "    const s = pm.response.json().student;",
+                  "    pm.expect(s).to.not.have.property('checkin_password');",
+                  "    pm.expect(s).to.not.have.property('face_embedding');",
+                  "    pm.expect(s).to.not.have.property('face_embedding_512');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Nguyen Thi Thanh Thuy Moi\",\n  \"phone\": \"0909111222\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/students/{{student_id}}"
+          }
+        },
+        {
+          "name": "03.2 PUT /students/{id} chan ghi de face_embedding_512 qua JSON -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chan ghi de vector 512 qua JSON (400)', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{super_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"face_embedding_512\": [0.1, 0.2]\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/students/{{student_id}}"
+          }
+        },
+        {
+          "name": "03.3 [BUG-CL2-02] PUT /students/{id} thu gui face_embedding_512_model qua JSON -> mong doi 400/422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('[BUG-CL2-02] Phai chan face_embedding_512_model qua JSON (400/422)', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([400, 422]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{super_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"face_embedding_512_model\": \"r50\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/students/{{student_id}}"
+          }
+        },
+        {
+          "name": "03.4 PUT /students/{id} cap nhat anh moi (Chon file anh nguoi B) -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cap nhat anh thanh cong 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Authorization", "value": "Bearer {{super_token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "photo", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}{{api_prefix}}/students/{{student_photo_id}}"
+          }
+        },
+        {
+          "name": "03.5 Tao SV chua ghi danh (de test attendance + delete)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tao SV chua ghi danh thanh cong 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{super_token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_unenrolled_id}}\",\n  \"full_name\": \"Le Van Chua Ghi Danh\"\n}"
+            },
+            "url": "{{base_url}}{{api_prefix}}/students"
+          }
+        },
+        {
+          "name": "03.6 DELETE /students/{id} xoa mem sinh vien -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Xoa mem thanh cong 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{super_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/students/{{student_unenrolled_id}}"
+          }
+        },
+        {
+          "name": "03.7 DELETE /students/{id} lan 2 sau khi da xoa mem -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Xoa lan 2 phai tra 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{super_token}}" }],
+            "url": "{{base_url}}{{api_prefix}}/students/{{student_unenrolled_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. API 14 - POST /attendance/face",
+      "item": [
+        {
+          "name": "04.1 POST /attendance/face thieu file anh -> 422 MISSING_IMAGE",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Thieu anh tra 422 MISSING_IMAGE', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('MISSING_IMAGE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "student_id", "value": "{{student_id}}", "type": "text" },
+                { "key": "subject_id", "value": "{{subject_id}}", "type": "text" }
+              ]
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance/face"
+          }
+        },
+        {
+          "name": "04.2 POST /attendance/face SV chua dang ky vector 512 (Chon 1 file anh) -> 422 MISSING_VECTOR_512",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('SV chua dang ky khuon mat tra 422 MISSING_VECTOR_512', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('MISSING_VECTOR_512');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "student_id", "value": "{{student_id}}", "type": "text" },
+                { "key": "subject_id", "value": "{{subject_id}}", "type": "text" },
+                { "key": "image", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance/face"
+          }
+        },
+        {
+          "name": "04.3 POST /attendance/face gia tri bien duoi nguong 0.3999 (Chon 1 file anh) -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Score 0.3999 < 0.40 phai FAIL 422 FACE_VERIFICATION_FAILED', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('FACE_VERIFICATION_FAILED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" },
+              { "key": "X-Mock-Face-Matching", "value": "score:0.3999" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "student_id", "value": "{{student_id}}", "type": "text" },
+                { "key": "subject_id", "value": "{{subject_id}}", "type": "text" },
+                { "key": "image", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance/face"
+          }
+        },
+        {
+          "name": "04.4 POST /attendance/face gia tri dung nguong 0.4000 (Chon 1 file anh) -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Score 0.4000 == 0.40 phai PASS 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.expect(pm.response.json().created).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" },
+              { "key": "X-Mock-Face-Matching", "value": "score:0.4000" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "student_id", "value": "{{student_id}}", "type": "text" },
+                { "key": "subject_id", "value": "{{subject_id}}", "type": "text" },
+                { "key": "image", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance/face"
+          }
+        },
+        {
+          "name": "04.5 POST /attendance/face Face Service loi (Chon 1 file anh) -> 503",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Face Service loi phai tra 503 FACE_SERVICE_ERROR', function () {",
+                  "    pm.response.to.have.status(503);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('FACE_SERVICE_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{gv_token}}" },
+              { "key": "X-Mock-Face-Matching", "value": "service_error" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "student_id", "value": "{{student_id}}", "type": "text" },
+                { "key": "subject_id", "value": "{{subject_id}}", "type": "text" },
+                { "key": "image", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance/face"
+          }
+        },
+        {
+          "name": "04.6 POST /attendance/face diem danh that bang anh nguoi B (bo mock header) -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Diem danh bang anh that khop khuon mat -> 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.expect(pm.response.json().model).to.eql('mbf');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{gv_token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "student_id", "value": "{{student_photo_id}}", "type": "text" },
+                { "key": "subject_id", "value": "{{subject_id}}", "type": "text" },
+                { "key": "image", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}{{api_prefix}}/attendance/face"
+          }
+        }
+      ]
+    }
+  ]
+}

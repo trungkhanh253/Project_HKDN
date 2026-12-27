@@ -1,0 +1,1915 @@
+{
+  "info": {
+    "name": "Nhóm 1 - Văn Trọng: 13 API Mới Tích Hợp (Mục 3 + Mục 4 + Mục 5)",
+    "_postman_id": "46f52fb8-1300-48e1-833b-8af6fa0fad24",
+    "description": "Bộ kiểm thử Postman tự động 100% cho 13 API mới tích hợp của Bùi Văn Trọng:\n- Mục 3 (4 API): Revision Capabilities, Student Revision GET/PUT, Local Attendance Imports\n- Mục 4 (5 API): Remote Attendance Exceptions (Sinh viên nộp đơn + Giảng viên xem minh chứng & duyệt)\n- Mục 5 (4 API): Context Policy (Chính sách vị trí GPS & Wi-Fi cấp Môn học và cấp Buổi học)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:5000/api/v1"
+    },
+    {
+      "key": "token_super",
+      "value": ""
+    },
+    {
+      "key": "token_gv",
+      "value": ""
+    },
+    {
+      "key": "token_other_gv",
+      "value": ""
+    },
+    {
+      "key": "token_student",
+      "value": ""
+    },
+    {
+      "key": "gv_email",
+      "value": "lecturer@hkdn.edu.vn"
+    },
+    {
+      "key": "other_gv_email",
+      "value": ""
+    },
+    {
+      "key": "run_tag",
+      "value": ""
+    },
+    {
+      "key": "subject_id",
+      "value": ""
+    },
+    {
+      "key": "student_local_id",
+      "value": ""
+    },
+    {
+      "key": "student_exc_id",
+      "value": ""
+    },
+    {
+      "key": "student_exc_email",
+      "value": ""
+    },
+    {
+      "key": "session_id",
+      "value": ""
+    },
+    {
+      "key": "session_starts_at",
+      "value": ""
+    },
+    {
+      "key": "session_ends_at",
+      "value": ""
+    },
+    {
+      "key": "captured_now",
+      "value": ""
+    },
+    {
+      "key": "student_seq",
+      "value": "0"
+    },
+    {
+      "key": "merge_event_id",
+      "value": ""
+    },
+    {
+      "key": "local_import_event_id",
+      "value": ""
+    },
+    {
+      "key": "local_source_event_id",
+      "value": ""
+    },
+    {
+      "key": "exc_request_id",
+      "value": ""
+    },
+    {
+      "key": "decision_event_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Bước chuẩn bị - Khởi tạo 4 Vai trò, Môn học, Sinh viên & Mở Buổi học",
+      "item": [
+        {
+          "name": "0.1 Đăng nhập Admin tổng (SUPER_ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập tài khoản quản trị tối cao của trường để cấp tài khoản test.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@hkdn.edu.vn\",\n  \"password\": \"admin123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const tag = String(Date.now()).slice(-6);",
+                  "pm.collectionVariables.set('run_tag', tag);",
+                  "pm.collectionVariables.set('subject_id', 'MH_TRONG_' + tag);",
+                  "pm.collectionVariables.set('student_local_id', 'SV_LOC_' + tag);",
+                  "pm.collectionVariables.set('student_exc_id', 'SV_EXC_' + tag);",
+                  "pm.collectionVariables.set('student_exc_email', 'sv.exc.' + tag + '@student.hkdn.edu.vn');",
+                  "pm.collectionVariables.set('other_gv_email', 'gv.khac.' + tag + '@hkdn.edu.vn');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Đăng nhập SUPER_ADMIN thành công (200)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.collectionVariables.set('token_super', resJson.access_token);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.2 Đăng nhập Giảng viên phụ trách môn (ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập tài khoản Giảng viên A trực tiếp đứng lớp môn học kiểm thử.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"lecturer@hkdn.edu.vn\",\n  \"password\": \"lecturer123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Đăng nhập Giảng viên A thành công (200)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.collectionVariables.set('token_gv', resJson.access_token);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.3 Tạo Giảng viên B (môn khác) để kiểm thử chặn vượt quyền 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/register",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Dùng quyền SUPER_ADMIN tạo thêm Giảng viên B không dạy môn này.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{other_gv_email}}\",\n  \"password\": \"LecturerB@123\",\n  \"confirm_password\": \"LecturerB@123\",\n  \"full_name\": \"Giảng Viên Môn Khác B\",\n  \"admin_code\": \"GVB_{{run_tag}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tạo tài khoản Giảng viên B thành công (201)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.4 Đăng nhập Giảng viên B lấy token_other_gv",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Lấy token của Giảng viên B để test chặn truy cập trái phép (403 Forbidden).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{other_gv_email}}\",\n  \"password\": \"LecturerB@123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Đăng nhập Giảng viên B thành công (200)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.collectionVariables.set('token_other_gv', resJson.access_token);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.5 Giảng viên A tạo Môn học mới có thời hạn học kỳ hợp lệ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects"
+              ]
+            },
+            "description": "Tạo môn học do Giảng viên A phụ trách bao trùm ngày hiện tại để mở được buổi học.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject_id\": \"{{subject_id}}\",\n  \"subject_name\": \"Kiểm thử 13 API Mới Tích Hợp\",\n  \"semester_start_date\": \"2026-01-01\",\n  \"semester_end_date\": \"2027-12-31\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tạo môn học kiểm thử thành công (201)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.6 Thêm Sinh viên 1 vào lớp (phục vụ Mục 3 Revision & Local Import)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/students",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Ghi danh Sinh viên 1 vào môn học của Giảng viên A.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_local_id}}\",\n  \"full_name\": \"Nguyễn Văn Sinh\",\n  \"email\": \"sv1.{{run_tag}}@student.hkdn.edu.vn\",\n  \"phone\": \"0912345678\",\n  \"subject_id\": \"{{subject_id}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Thêm Sinh viên 1 vào lớp thành công (201)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.7 Thêm Sinh viên 2 vào lớp (phục vụ Mục 4 Nộp đơn xin phép từ xa)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/students",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Ghi danh Sinh viên 2 vào môn học để cấp tài khoản đăng nhập nộp đơn minh chứng.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_exc_id}}\",\n  \"full_name\": \"Trần Thị Minh Chứng\",\n  \"email\": \"{{student_exc_email}}\",\n  \"phone\": \"0987654321\",\n  \"subject_id\": \"{{subject_id}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Thêm Sinh viên 2 vào lớp thành công (201)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.8 Admin tổng cấp tài khoản đăng nhập App cho Sinh viên 2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/students/{{student_exc_id}}/account",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "students",
+                "{{student_exc_id}}",
+                "account"
+              ]
+            },
+            "description": "Cấp tài khoản đăng nhập từ xa cho Sinh viên 2.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{student_exc_email}}\",\n  \"password\": \"Student@123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cấp tài khoản Sinh viên 2 thành công (201)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.9 Sinh viên 2 đăng nhập lấy token_student",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Sinh viên 2 đăng nhập lấy JWT vai trò STUDENT để nộp và tra cứu đơn xin phép.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{student_exc_email}}\",\n  \"password\": \"Student@123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Sinh viên 2 đăng nhập thành công (200)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.collectionVariables.set('token_student', resJson.access_token);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.10 Giảng viên A tạo Buổi học mới nằm trong khung giờ điểm danh",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/sessions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "sessions"
+              ]
+            },
+            "description": "Tạo buổi học mới (trạng thái nháp DRAFT) bắt đầu cách đây 2 phút để nằm trong cửa sổ ON_TIME.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{session_id}}\",\n  \"title\": \"Buổi học kiểm thử tích hợp 13 API mới\",\n  \"starts_at\": \"{{session_starts_at}}\",\n  \"ends_at\": \"{{session_ends_at}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "const now = Date.now();",
+                  "const starts = new Date(now - 2 * 60 * 1000).toISOString();",
+                  "const ends = new Date(now + 55 * 60 * 1000).toISOString();",
+                  "pm.collectionVariables.set('session_id', uuid.v4());",
+                  "pm.collectionVariables.set('session_starts_at', starts);",
+                  "pm.collectionVariables.set('session_ends_at', ends);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tạo buổi học thành công ở trạng thái DRAFT (201)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.11 Giảng viên A mở Buổi học sang OPEN để chốt danh sách lớp (Roster)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/state",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "sessions",
+                "{{session_id}}",
+                "state"
+              ]
+            },
+            "description": "Chuyển buổi học từ DRAFT (version 0) sang OPEN (version 1) để chốt danh sách sinh viên có mặt.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"state\": \"OPEN\",\n  \"expected_version\": 0\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mở buổi học sang trạng thái OPEN version=1 thành công (200)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.session.state).to.eql('OPEN');",
+                  "    pm.expect(resJson.session.version).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Mục 3 - Quản lý Phiên bản Sinh viên & Nhập Điểm danh Ngoại tuyến (4 API)",
+      "item": [
+        {
+          "name": "1.1 [API 1] Kiểm tra năng lực đồng bộ phiên bản (GET /sync/revision-capabilities)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/revision-capabilities",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "revision-capabilities"
+              ]
+            },
+            "description": "Kiểm tra máy chủ đã sẵn sàng đủ 4 bảng cộng tác đa thiết bị hay chưa."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('API 1 trả về 200 OK và hợp đồng IRIAEGIS_SYNC_REVISION_V1 đã bật', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.contract).to.eql('IRIAEGIS_SYNC_REVISION_V1');",
+                  "    pm.expect(resJson.enabled).to.eql(true);",
+                  "    pm.expect(resJson.tables).to.include('students');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.2 [API 2] Chặn Giảng viên B xem lén phiên bản hồ sơ SV lớp khác (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_other_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/students/{{student_local_id}}/revision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "students",
+                "{{student_local_id}}",
+                "revision"
+              ]
+            },
+            "description": "Giảng viên không phụ trách môn học cố tình xem thông tin phiên bản SV sẽ bị chặn 403."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn đúng 403 FORBIDDEN khi giảng viên khác xem lén', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.3 [API 2] Giảng viên A xem phiên bản hồ sơ SV hiện tại (GET .../revision)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/students/{{student_local_id}}/revision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "students",
+                "{{student_local_id}}",
+                "revision"
+              ]
+            },
+            "description": "Lấy số thứ tự phiên bản (seq) và 3 trường thông tin cho phép gộp (full_name, email, phone)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả về 200 OK kèm mốc seq và đúng 3 trường thông tin cá nhân', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.student_id).to.eql(pm.collectionVariables.get('student_local_id'));",
+                  "    pm.expect(resJson.fields).to.have.all.keys('email', 'full_name', 'phone');",
+                  "    pm.collectionVariables.set('student_seq', resJson.seq);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.4 [API 3 - Kiểm chứng Bản vá 1] Chặn nhập SĐT toàn dấu gạch '---' & Tên chứa số (422)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/students/{{student_local_id}}/revision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "students",
+                "{{student_local_id}}",
+                "revision"
+              ]
+            },
+            "description": "Kiểm chứng bản vá lỗi: Trước khi sửa, nhập SĐT '---' hoặc tên có số vẫn lưu 200 OK; sau khi vá phải chặn 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{bad_event_id}}\",\n  \"expected_seq\": {{student_seq}},\n  \"fields\": {\n    \"full_name\": \"Nguyen Van 123\",\n    \"phone\": \"---\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "pm.variables.set('bad_event_id', uuid.v4());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn đúng 422 VALIDATION_ERROR khi Họ tên chứa số hoặc SĐT rác', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.5 [API 3] Gộp hồ sơ SV hợp lệ & nâng mốc phiên bản seq (PUT .../revision -> 200)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/students/{{student_local_id}}/revision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "students",
+                "{{student_local_id}}",
+                "revision"
+              ]
+            },
+            "description": "Giảng viên A gộp thông tin mới với đúng expected_seq hiện tại -> cập nhật thành công và tăng seq.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{merge_event_id}}\",\n  \"expected_seq\": {{student_seq}},\n  \"fields\": {\n    \"full_name\": \"Nguyễn Văn Sinh Đã Cập Nhật\",\n    \"phone\": \"0905888999\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "pm.collectionVariables.set('merge_event_id', uuid.v4());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Gộp hồ sơ SV thành công (200) và tăng số phiên bản seq mới', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    const oldSeq = Number(pm.collectionVariables.get('student_seq'));",
+                  "    pm.expect(resJson.seq).to.be.above(oldSeq);",
+                  "    pm.expect(resJson.fields.full_name).to.eql('Nguyễn Văn Sinh Đã Cập Nhật');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.6 [API 3] Gửi lặp lại cùng mã sự kiện khi rớt mạng (Idempotent Retry -> 200)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/students/{{student_local_id}}/revision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "students",
+                "{{student_local_id}}",
+                "revision"
+              ]
+            },
+            "description": "Khi mạng chập chờn điện thoại tự gửi lại đúng gói tin vừa rồi, Server trả lại biên nhận 200 OK mà không xử lý trùng.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{merge_event_id}}\",\n  \"expected_seq\": {{student_seq}},\n  \"fields\": {\n    \"full_name\": \"Nguyễn Văn Sinh Đã Cập Nhật\",\n    \"phone\": \"0905888999\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả lại đúng kết quả cũ 200 OK từ bảng biên nhận chống trùng', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.7 [API 3] Chặn thiết bị thứ 2 cầm phiên bản seq cũ ghi đè nhầm (409 VERSION_CONFLICT)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/students/{{student_local_id}}/revision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "students",
+                "{{student_local_id}}",
+                "revision"
+              ]
+            },
+            "description": "Máy thứ 2 chưa tải bản mới mà vẫn gửi expected_seq cũ -> bị chặn 409 kèm bản current mới nhất để đối chiếu.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{stale_event_id}}\",\n  \"expected_seq\": {{student_seq}},\n  \"fields\": {\n    \"full_name\": \"Máy Cũ Ghi Đè Nhầm\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "pm.variables.set('stale_event_id', uuid.v4());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn 409 VERSION_CONFLICT và đính kèm bản current mới nhất', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.error.code).to.eql('VERSION_CONFLICT');",
+                  "    pm.expect(resJson.current.fields.full_name).to.eql('Nguyễn Văn Sinh Đã Cập Nhật');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.8 [API 4] Đồng bộ kết quả điểm danh khuôn mặt ngoại tuyến lên buổi OPEN (POST .../local-imports)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/local-imports",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "sessions",
+                "{{session_id}}",
+                "local-imports"
+              ]
+            },
+            "description": "Đẩy kết quả điểm danh khuôn mặt chụp dưới lớp khi mất mạng lên buổi học đang mở (201 Created).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{local_import_event_id}}\",\n  \"expected_session_version\": 1,\n  \"records\": [\n    {\n      \"source_event_id\": \"{{local_source_event_id}}\",\n      \"student_id\": \"{{student_local_id}}\",\n      \"source_actor\": \"{{gv_email}}\",\n      \"source_kind\": \"GROUP_FACE\",\n      \"captured_at\": \"{{captured_now}}\"\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "pm.collectionVariables.set('local_import_event_id', uuid.v4());",
+                  "pm.collectionVariables.set('local_source_event_id', uuid.v4());",
+                  "pm.collectionVariables.set('captured_now', new Date().toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Nhập kết quả điểm danh ngoại tuyến thành công (201 Created)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.source_event_ids).to.include(pm.collectionVariables.get('local_source_event_id'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.9 [API 4] Chặn ghi đè kết quả điểm danh đã có của Sinh viên 1 (409 RESULT_CONFLICT)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/local-imports",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "sessions",
+                "{{session_id}}",
+                "local-imports"
+              ]
+            },
+            "description": "Không cho phép lô import ngoại tuyến mới tự ý ghi đè lên kết quả điểm danh đã ghi nhận trước đó.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{dup_batch_id}}\",\n  \"expected_session_version\": 1,\n  \"records\": [\n    {\n      \"source_event_id\": \"{{dup_source_id}}\",\n      \"student_id\": \"{{student_local_id}}\",\n      \"source_actor\": \"{{gv_email}}\",\n      \"source_kind\": \"KIOSK_FACE\",\n      \"captured_at\": \"{{dup_captured}}\"\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "pm.variables.set('dup_batch_id', uuid.v4());",
+                  "pm.variables.set('dup_source_id', uuid.v4());",
+                  "pm.variables.set('dup_captured', new Date().toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn ghi đè trái phép với mã 409 RESULT_CONFLICT', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.error.code).to.eql('RESULT_CONFLICT');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Mục 4 - Đơn Xin Phép Điểm Danh & Cập Nhật Khuôn Mặt Từ Xa (5 API)",
+      "item": [
+        {
+          "name": "2.1 [API 5 & 7] Kiểm tra cô lập quyền: Giảng viên không gọi được API cá nhân của SV (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/student/me/exceptions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student",
+                "me",
+                "exceptions"
+              ]
+            },
+            "description": "Token của Giảng viên gọi vào đường dẫn dành riêng cho Sinh viên phải bị từ chối 403."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn 403 khi Giảng viên gọi endpoint cá nhân của Sinh viên', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.2 [API 7] Kiểm tra cô lập quyền: Sinh viên không xem được danh sách đơn toàn lớp (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_student}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/exceptions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "exceptions"
+              ]
+            },
+            "description": "Token của Sinh viên gọi vào đường dẫn quản lý đơn cả lớp của Giảng viên phải bị chặn 401/403."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn 401/403 khi Sinh viên cố xem danh sách đơn của cả lớp', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([401, 403]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.3 [API 6] Chặn Sinh viên tải tệp giả mạo không phải ảnh thật (POST /student/me/exceptions -> 422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_student}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/student/me/exceptions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student",
+                "me",
+                "exceptions"
+              ]
+            },
+            "description": "Đính kèm tệp văn bản giả mạo ảnh (>100 bytes) -> Server kiểm tra giải mã ảnh thật và chặn 422.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "request_id",
+                  "value": "{{fake_img_req_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "subject_id",
+                  "value": "{{subject_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "session_id",
+                  "value": "{{session_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "kind",
+                  "value": "ATTENDANCE",
+                  "type": "text"
+                },
+                {
+                  "key": "reason",
+                  "value": "Em thử gửi tệp giả mạo không phải hình ảnh thật lên máy chủ.",
+                  "type": "text"
+                },
+                {
+                  "key": "photo",
+                  "type": "file",
+                  "src": "docs/postman/samples/tep_gia_mao_khong_phai_anh.txt"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "pm.variables.set('fake_img_req_id', uuid.v4());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn tệp giả mạo ảnh với mã 422 VALIDATION_ERROR', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.4 [API 6] Sinh viên 2 nộp đơn xin điểm danh kèm ảnh minh chứng hợp lệ (201 Created)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_student}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/student/me/exceptions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student",
+                "me",
+                "exceptions"
+              ]
+            },
+            "description": "Sinh viên gửi đơn ATTENDANCE kèm ảnh chụp minh chứng JPEG hợp lệ cho buổi học đang mở.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "request_id",
+                  "value": "{{exc_request_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "subject_id",
+                  "value": "{{subject_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "session_id",
+                  "value": "{{session_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "kind",
+                  "value": "ATTENDANCE",
+                  "type": "text"
+                },
+                {
+                  "key": "reason",
+                  "value": "Điện thoại em bị hỏng camera trước nên em xin nộp ảnh minh chứng có mặt tại lớp.",
+                  "type": "text"
+                },
+                {
+                  "key": "photo",
+                  "type": "file",
+                  "src": "docs/postman/samples/minh_chung_hop_le.jpg"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "pm.collectionVariables.set('exc_request_id', uuid.v4());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Nộp đơn thành công (201 Created) ở trạng thái PENDING', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.request_id).to.eql(pm.collectionVariables.get('exc_request_id'));",
+                  "    pm.expect(resJson.status).to.eql('PENDING');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.5 [API 5] Sinh viên 2 xem danh sách đơn xin phép của chính mình (GET /student/me/exceptions)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_student}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/student/me/exceptions?offset=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student",
+                "me",
+                "exceptions"
+              ],
+              "query": [
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Sinh viên kiểm tra trạng thái đơn vừa gửi trên ứng dụng cá nhân."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả về 200 OK và hiển thị đúng đơn PENDING của sinh viên', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.items.length).to.be.above(0);",
+                  "    pm.expect(resJson.items[0].request_id).to.eql(pm.collectionVariables.get('exc_request_id'));",
+                  "    pm.expect(resJson.items[0].status).to.eql('PENDING');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.6 [API 7] Giảng viên A xem danh sách đơn chờ duyệt của môn học (GET /subjects/{id}/exceptions)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/exceptions?offset=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "exceptions"
+              ],
+              "query": [
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Giảng viên phụ trách môn xem toàn bộ đơn xin phép gửi về lớp mình."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Giảng viên thấy đơn chờ duyệt của Sinh viên 2 (200 OK)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.items[0].request_id).to.eql(pm.collectionVariables.get('exc_request_id'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.7 [API 8] Giảng viên A tải ảnh minh chứng JPEG & đối chiếu toàn vẹn SHA-256 (GET .../evidence)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/exceptions/{{exc_request_id}}/evidence",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "exceptions",
+                "{{exc_request_id}}",
+                "evidence"
+              ]
+            },
+            "description": "Tải ảnh minh chứng đã được Server chuẩn hóa sang JPEG sạch kèm header bảo mật chống lưu đệm."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tải ảnh minh chứng thành công (200 image/jpeg + no-store + nosniff)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('image/jpeg');",
+                  "    pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "    pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.8 [API 9] Giảng viên A phê duyệt đơn -> tự động ghi điểm danh MANUAL (POST .../decision -> 201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/exceptions/{{exc_request_id}}/decision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "exceptions",
+                "{{exc_request_id}}",
+                "decision"
+              ]
+            },
+            "description": "Phê duyệt đơn ATTENDANCE với trạng thái EXCUSED (vắng/lỗi có phép) -> tự động ghi vào bảng điểm danh buổi học.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{decision_event_id}}\",\n  \"decision\": \"APPROVED\",\n  \"note\": \"Đã kiểm tra ảnh minh chứng hợp lệ tại lớp học.\",\n  \"status\": \"ON_TIME\",\n  \"expected_result_version\": 0,\n  \"expected_session_version\": 1\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "pm.collectionVariables.set('decision_event_id', uuid.v4());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Phê duyệt đơn thành công (201 Created) sang trạng thái APPROVED', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.status).to.eql('APPROVED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.9 [API 9] Chặn ra quyết định lần 2 lên đơn đã chốt (409 DECISION_CONFLICT)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/exceptions/{{exc_request_id}}/decision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "exceptions",
+                "{{exc_request_id}}",
+                "decision"
+              ]
+            },
+            "description": "Mỗi đơn xin phép chỉ được ra quyết định duy nhất 1 lần; gửi mã sự kiện mới cố sửa lại sẽ bị chặn 409.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{second_decision_event_id}}\",\n  \"decision\": \"REJECTED\",\n  \"note\": \"Cố tình đổi quyết định sau khi đã phê duyệt.\",\n  \"status\": null,\n  \"expected_result_version\": 1,\n  \"expected_session_version\": 1\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "pm.variables.set('second_decision_event_id', uuid.v4());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn duyệt lại đơn đã chốt với mã 409 DECISION_CONFLICT', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.error.code).to.eql('DECISION_CONFLICT');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Mục 5 - Chính Sách Ngữ Cảnh Điểm Danh GPS & Wi-Fi (4 API)",
+      "item": [
+        {
+          "name": "3.1 [API 10] Xem chính sách ngữ cảnh cấp Môn học lúc ban đầu (GET /subjects/{id}/context-policy)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/context-policy",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "context-policy"
+              ]
+            },
+            "description": "Khi môn học mới tạo chưa cài đặt GPS/Wi-Fi, Server trả về configured=false và version=0."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chưa cấu hình trả về configured=false, version=0 (200 OK)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.configured).to.eql(false);",
+                  "    pm.expect(resJson.version).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 [API 11] Cài đặt hàng rào tọa độ GPS cho Môn học (PUT /subjects/{id}/context-policy)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/context-policy",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "context-policy"
+              ]
+            },
+            "description": "Thiết lập phạm vi điểm danh GPS bán kính 120m quanh giảng đường với expected_version=0.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": 0,\n  \"policy\": {\n    \"contract\": \"IRIAEGIS_CONTEXT_V1\",\n    \"mode\": \"GPS\",\n    \"lat\": 16.0738,\n    \"lon\": 108.1499,\n    \"radius_m\": 120,\n    \"bssids\": [],\n    \"min_rssi\": null\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cài đặt GPS cấp môn học thành công, nâng lên version=1 (200 OK)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.configured).to.eql(true);",
+                  "    pm.expect(resJson.version).to.eql(1);",
+                  "    pm.expect(resJson.policy.mode).to.eql('GPS');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.3 [API 11] Chặn lưu đè chính sách khi gửi expected_version cũ (409 POLICY_CONFLICT)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/context-policy",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "context-policy"
+              ]
+            },
+            "description": "Nếu màn hình chưa tải lại version mới (vẫn gửi expected_version=0), Server chặn 409 để chống ghi đè.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": 0,\n  \"policy\": {\n    \"contract\": \"IRIAEGIS_CONTEXT_V1\",\n    \"mode\": \"OFF\",\n    \"lat\": null,\n    \"lon\": null,\n    \"radius_m\": null,\n    \"bssids\": [],\n    \"min_rssi\": null\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn xung đột phiên bản chính sách với mã 409 POLICY_CONFLICT', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.error.code).to.eql('POLICY_CONFLICT');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.4 [API 11 - Kiểm chứng Bản vá 2] Chặn vĩ độ vô lý lat=999 ở chế độ OFF (422)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/context-policy",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "context-policy"
+              ]
+            },
+            "description": "Kiểm chứng bản vá lỗi 2: Dù đang ở chế độ OFF hoặc WIFI, gửi tọa độ ngoài biên (-90..90) hay bán kính âm đều bị chặn 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": 1,\n  \"policy\": {\n    \"contract\": \"IRIAEGIS_CONTEXT_V1\",\n    \"mode\": \"OFF\",\n    \"lat\": 999,\n    \"lon\": 108.1499,\n    \"radius_m\": -50,\n    \"bssids\": [],\n    \"min_rssi\": null\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn đúng 422 VALIDATION_ERROR khi tọa độ GPS hoặc bán kính vượt ngưỡng vật lý', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.5 [API 12] Xem chính sách ngữ cảnh riêng của Buổi học trước khi cấu hình (GET .../sessions/{id}/context-policy)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/context-policy",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "sessions",
+                "{{session_id}}",
+                "context-policy"
+              ]
+            },
+            "description": "Dù môn học đã cài GPS (version 1), buổi học chưa cài đè riêng vẫn trả configured=false để báo hiệu kế thừa từ môn học."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chính sách riêng của buổi học độc lập với môn học (configured=false, version=0)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.configured).to.eql(false);",
+                  "    pm.expect(resJson.version).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.6 [API 13] Ghi đè chính sách Wi-Fi riêng cho Buổi học thực hành (PUT .../sessions/{id}/context-policy)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/context-policy",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "sessions",
+                "{{session_id}}",
+                "context-policy"
+              ]
+            },
+            "description": "Buổi học hôm nay chuyển sang phòng máy -> cài riêng chế độ WIFI và kiểm tra tự động chuẩn hóa MAC về chữ thường.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": 0,\n  \"policy\": {\n    \"contract\": \"IRIAEGIS_CONTEXT_V1\",\n    \"mode\": \"WIFI\",\n    \"lat\": null,\n    \"lon\": null,\n    \"radius_m\": null,\n    \"bssids\": [\n      \"AA:BB:CC:11:22:33\"\n    ],\n    \"min_rssi\": -70\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Ghi đè chính sách WIFI riêng cho buổi học thành công (200 OK, chuẩn hóa BSSID)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.expect(resJson.configured).to.eql(true);",
+                  "    pm.expect(resJson.version).to.eql(1);",
+                  "    pm.expect(resJson.policy.mode).to.eql('WIFI');",
+                  "    pm.expect(resJson.policy.bssids[0]).to.eql('aa:bb:cc:11:22:33');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.7 [API 13] Chặn địa chỉ MAC Wi-Fi giả lập Android 02:00:00:00:00:00 (422)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/subjects/{{subject_id}}/sessions/{{session_id}}/context-policy",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subjects",
+                "{{subject_id}}",
+                "sessions",
+                "{{session_id}}",
+                "context-policy"
+              ]
+            },
+            "description": "Chặn giảng viên lưu nhầm địa chỉ MAC ẩn danh mặc định của Android (02:00:00:00:00:00) gây khóa nhầm cả lớp.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": 1,\n  \"policy\": {\n    \"contract\": \"IRIAEGIS_CONTEXT_V1\",\n    \"mode\": \"WIFI\",\n    \"lat\": null,\n    \"lon\": null,\n    \"radius_m\": null,\n    \"bssids\": [\n      \"02:00:00:00:00:00\"\n    ],\n    \"min_rssi\": -70\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Chặn địa chỉ BSSID giả lập 02:00:00:00:00:00 với mã 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

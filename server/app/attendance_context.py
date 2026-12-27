@@ -53,9 +53,14 @@ def policy(value):
         raise ValueError("Invalid geofence")
     if value["mode"] in {"WIFI", "BOTH", "ANY"} and not points:
         raise ValueError("Missing classroom BSSIDs")
-    for key in ("lat", "lon", "radius_m"):
-        if value[key] is not None and not number(value[key]):
-            raise ValueError("Invalid coordinate field")
+    if value["lat"] is not None and (not number(value["lat"]) or not -90 <= value["lat"] <= 90):
+        raise ValueError("Invalid coordinate field")
+    if value["lon"] is not None and (not number(value["lon"]) or not -180 <= value["lon"] <= 180):
+        raise ValueError("Invalid coordinate field")
+    if value["radius_m"] is not None and (
+        not number(value["radius_m"]) or not 10 <= value["radius_m"] <= 2000
+    ):
+        raise ValueError("Invalid coordinate field")
     return {**value, "bssids": [b.lower() for b in points]}
 
 

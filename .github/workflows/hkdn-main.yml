@@ -1,0 +1,38 @@
+name: HKDN main checks
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hkdn-main-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check required files and Python syntax
+        run: |
+          set -eu
+          test -s server/app/__init__.py
+          test -s server/worker.py
+          test -s Face-service/app/main.py
+          test -s docs/openapi.yml
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+          for base, minor in (("server", 9), ("Face-service", 11)):
+              for path in Path(base).rglob("*.py"):
+                  ast.parse(path.read_bytes(), filename=str(path), feature_version=(3, minor))
+          PY
+      - name: Mark this revision eligible for deployment
+        run: echo "EC2 checks successful main revisions every two minutes. This check does not report deployment status." >> "$GITHUB_STEP_SUMMARY"

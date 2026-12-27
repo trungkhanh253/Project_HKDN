@@ -297,7 +297,7 @@ class SyncRepository(BaseRepository):
                     "enrollments": (
                         "student_id", "subject_id"
                     ),
-                    "checkin_history": ("checkin_id",),
+                    "checkin_history": (),
                     "email_recipients": ("email_id",),
                 }
 
@@ -697,6 +697,8 @@ class SyncRepository(BaseRepository):
                 "created_at",
                 "semester_start_date",
                 "semester_end_date",
+                "credits",
+                "description",
             ):
                 if field in item:
                     setattr(obj, field, item[field])
@@ -713,39 +715,14 @@ class SyncRepository(BaseRepository):
                 "full_name",
                 "email",
                 "phone",
+                "class_name",
             ):
                 if field in item:
                     setattr(obj, field, item[field])
 
-                       # Bắt buộc đăng ký khuôn mặt khi tạo sinh viên mới.
-            # Không sử dụng photo_path và vector từ Android.
-            if (
-                is_new
-                and obj.deleted_at is None
-                and not raw_photo_data
-            ):
-                raise ValueError(
-                    "Đăng ký sinh viên bắt buộc phải có ảnh "
-                    "khuôn mặt để Server tạo vector 512D."
-                )
-
-            # if "checkin_password" in item:
-            #     password_hash = item["checkin_password"]
-
-            #     if password_hash is not None:
-            #         if (
-            #             not isinstance(password_hash, str)
-            #             or not password_hash.startswith(
-            #                 ("pbkdf2_sha256$", "$checkin$")
-            #             )
-            #         ):
-            #             raise ValueError(
-            #                 "checkin_password phải là hash hợp lệ."
-            #             )
-
-            #     obj.checkin_password = password_hash
-            # BUG-SYNC-01: Tự động hash mật khẩu điểm danh thô sang pbkdf2_sha256$,
-            # giữ nguyên hash hợp lệ ($checkin$, pbkdf2_sha256$), từ chối rỗng/sai kiểu dữ liệu.
+            # BUG-SYNC-01: Hash mật khẩu điểm danh thô sang $checkin$.
+            # Giữ nguyên hash Android hợp lệ, từ chối hash cũ
+            # và dữ liệu không hợp lệ.
             if "checkin_password" in item:
                 obj.checkin_password = _format_checkin_password_on_push(item["checkin_password"])
 
@@ -753,24 +730,8 @@ class SyncRepository(BaseRepository):
             # Tuyệt đối KHÔNG tin face_embedding_512, face_embedding_512_model hay photo_sha256 từ client.
             # Chỉ xử lý qua luồng ảnh offline + chống trùng chung + FaceServiceClient (MBF).
             if raw_photo_data:
-                SyncRepository._process_student_offline_photo(obj, raw_photo_data)
+                SyncRepository._process_student_offline_photo(obj, raw_photo_data, is_new=is_new)
 
-            # Bắt buộc sinh viên mới hoặc sinh viên
-            # được khôi phục phải có dữ liệu khuôn mặt.
-            if (
-                obj.deleted_at is None
-                and (is_new or previous_deleted_at is not None)
-            ):
-                if (
-                    obj.face_embedding_512 is None
-                    or obj.face_embedding_512_model != "mbf"
-                    or not obj.photo_path
-                    or not obj.photo_sha256
-                ):
-                    raise ValueError(
-                        "Đăng ký sinh viên thất bại: "
-                        "Dữ liệu khuôn mặt không đầy đủ."
-                    )
 
         elif table_name == "enrollments":
             student_id = item.get("student_id") or getattr(obj, "student_id", None)
@@ -911,7 +872,7 @@ class SyncRepository(BaseRepository):
 
     
     @staticmethod
-    def _process_student_offline_photo(obj, raw_photo_data: str):
+    def _process_student_offline_photo(obj, raw_photo_data: str, is_new: bool = False):
         """
         Xử lý ảnh sinh viên khi Sync Push.
 
@@ -984,26 +945,68 @@ class SyncRepository(BaseRepository):
             ) == DEFAULT_FACE_MODEL
         )
 
-        if same_photo_saved and already_has_mbf:
+        reuse = same_photo_saved
+        if not is_new and already_has_mbf and not reuse:
+            path = getattr(obj, "photo_path", None)
+            stored_sha = getattr(obj, "photo_sha256", None)
+            if path and stored_sha:
+                # Compare server-computed hashes only. A pull may have re-encoded
+                # the original JPEG, so compare against that exact variant too.
+                incoming_sha = StudentPhotoService.compute_sha256(decoded_bytes)
+                reuse = incoming_sha == stored_sha
+                if not reuse:
+                    try:
+                        stored = StudentPhotoService.read_photo(path)
+                        if StudentPhotoService.compute_sha256(stored) == stored_sha:
+                            reuse = decoded_bytes == StudentPhotoService.normalize_avatar(stored)
+                    except (OSError, PhotoValidationError):
+                        reuse = False
+
+        if not is_new and reuse and already_has_mbf:
             try:
-                FaceServiceClient.validate_vector(
-                    obj.face_embedding_512,
+                vec_512 = obj.face_embedding_512
+                vec_192 = obj.face_embedding
+
+                if hasattr(vec_512, "tolist"):
+                    vec_512 = vec_512.tolist()
+
+                if hasattr(vec_192, "tolist"):
+                    vec_192 = vec_192.tolist()
+
+                valid_512 = FaceServiceClient.validate_vector(
+                    vec_512,
                     512,
                     label="embedding",
                 )
 
-                FaceServiceClient.validate_vector(
-                    obj.face_embedding,
+                valid_192 = FaceServiceClient.validate_vector(
+                    vec_192,
                     192,
                     label="embedding_192",
                 )
 
-                return
+                if valid_512 is not None and valid_192 is not None:
+                    log.info(
+                        "[SYNC_FACE] Reuse existing vectors: %s",
+                        student_id,
+                    )
+                    return
 
-            except FaceServiceError:
-                # Vector cũ không hợp lệ:
-                # thực hiện trích xuất lại.
-                pass
+            except FaceServiceError as exc:
+                log.warning(
+                    "[SYNC_FACE] Invalid stored vectors: %s - %s",
+                    student_id,
+                    exc,
+                )
+
+        log.info(
+            "[SYNC_FACE] Extract vectors: %s "
+            "is_new=%s reuse=%s already_has_mbf=%s",
+            student_id,
+            is_new,
+            reuse,
+            already_has_mbf,
+        )
 
         # 5. Gọi Face Service.
         try:
@@ -1075,9 +1078,10 @@ class SyncRepository(BaseRepository):
         # 8. Chỉ lưu ảnh sau khi mọi validation thành công.
         if not same_photo_saved:
             try:
+                # save_photo_from_bytes normalizes its input itself.
                 new_photo_path = (
                     StudentPhotoService.save_photo_from_bytes(
-                        normalized_bytes
+                        decoded_bytes
                     )
                 )
             except (OSError, PhotoValidationError) as exc:
@@ -1111,10 +1115,8 @@ class SyncRepository(BaseRepository):
             if not is_checkin_password_hash(pwd):
                 data.pop("checkin_password", None)
 
-            # Task 16, 17 & 18: Không trả face_embedding_512 & face_embedding_512_model về cho Android
-            # (giữ nguyên contract pull cũ cho đến khi TV7 chốt contract Android MBF mới)
-            data.pop("face_embedding_512", None)
-            data.pop("face_embedding_512_model", None)
+            # Cho phép đồng bộ vector 512 và model về Android
+            # phục vụ nhận diện khuôn mặt ở chế độ Standalone.
 
             # Đồng bộ avatar về cho Android: photo_base64 và photo_sha256
             photo_path = getattr(row, "photo_path", None)

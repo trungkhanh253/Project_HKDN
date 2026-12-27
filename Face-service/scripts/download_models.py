@@ -24,7 +24,9 @@ from typing import Dict, Optional
 
 # URLs mặc định
 DEFAULT_BUFFALO_URL = "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip"
+DEFAULT_BUFFALO_S_URL = "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_s.zip"
 DEFAULT_RETINAFACE_URL = "https://github.com/NHuyyi/Face-service/releases/download/models-v1.0/retinaface.onnx"
+MBF_MODEL_NAME = "w600k_mbf.onnx"
 
 # Mã băm SHA-256 chuẩn của các mô hình
 MODEL_HASHES: Dict[str, str] = {
@@ -214,23 +216,77 @@ def download_retinaface_model(
     download_file(url, target_path, expected_sha=expected_sha, timeout=timeout)
 
 
+def download_mbf_model(
+    out_dir: str,
+    buffalo_s_url: str = DEFAULT_BUFFALO_S_URL,
+    force: bool = False,
+    timeout: int = 180,
+) -> None:
+    """Tải và giải nén w600k_mbf.onnx (MobileFaceNet 512D) từ gói buffalo_s khi triển khai mới."""
+    target_path = os.path.join(out_dir, MBF_MODEL_NAME)
+    expected_sha = os.getenv("MBF_MODEL_SHA256", "").strip().lower()
+
+    if not force and os.path.exists(target_path) and os.path.getsize(target_path) > 0:
+        if not expected_sha or verify_model_file(target_path, expected_sha):
+            print(f"  [Bỏ qua] {MBF_MODEL_NAME} đã tồn tại và hợp lệ.")
+            return
+
+    print(f"\nCần tải model InsightFace buffalo_s ({MBF_MODEL_NAME}):")
+    os.makedirs(out_dir, exist_ok=True)
+    temp_zip = os.path.join(out_dir, "buffalo_s.zip.tmp")
+    temp_extract = f"{target_path}.tmp"
+    url = buffalo_s_url.strip() if buffalo_s_url else DEFAULT_BUFFALO_S_URL
+
+    try:
+        download_file(url, temp_zip, expected_sha=None, timeout=timeout)
+        with zipfile.ZipFile(temp_zip, "r") as z:
+            name_map = {os.path.basename(n): n for n in z.namelist()}
+            if MBF_MODEL_NAME not in name_map:
+                raise KeyError(f"Không tìm thấy {MBF_MODEL_NAME} trong gói zip {url}")
+            with z.open(name_map[MBF_MODEL_NAME]) as src, open(temp_extract, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+
+        if expected_sha:
+            actual_sha = compute_sha256(temp_extract)
+            if actual_sha != expected_sha:
+                raise ValueError(
+                    f"Mã băm SHA-256 không khớp cho {MBF_MODEL_NAME}:\n"
+                    f"  Nhận:   {actual_sha}\n"
+                    f"  Kỳ vọng: {expected_sha}"
+                )
+
+        os.replace(temp_extract, target_path)
+        print(f"  [OK] Đã lưu {MBF_MODEL_NAME}: {target_path}")
+    finally:
+        for tmp in (temp_zip, temp_extract):
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+
+
 def download_all(
     out_dir: str = "models",
     retinaface_url: str = DEFAULT_RETINAFACE_URL,
     buffalo_url: str = DEFAULT_BUFFALO_URL,
     force: bool = False,
     timeout: int = 180,
+    include_mbf: bool = False,
+    buffalo_s_url: str = DEFAULT_BUFFALO_S_URL,
 ) -> None:
-    """Tải và xác minh tất cả 3 model cần thiết cho dự án."""
+    """Tải và xác minh tất cả model ONNX cần thiết cho dự án."""
     os.makedirs(out_dir, exist_ok=True)
     print("=== KIỂM TRA & TẢI MÔ HÌNH KHUÔN MẶT (ONNX) ===")
     download_buffalo_models(out_dir, buffalo_url=buffalo_url, force=force, timeout=timeout)
     download_retinaface_model(out_dir, retinaface_url=retinaface_url, force=force, timeout=timeout)
-    print("\n[HOÀN TẤT] Toàn bộ 3 mô hình đã sẵn sàng trong thư mục:", os.path.abspath(out_dir))
+    if include_mbf:
+        download_mbf_model(out_dir, buffalo_s_url=buffalo_s_url, force=force, timeout=timeout)
+    print("\n[HOÀN TẤT] Toàn bộ mô hình đã sẵn sàng trong thư mục:", os.path.abspath(out_dir))
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Tải và kiểm tra tính toàn vẹn các model ONNX (ArcFace, SCRFD, RetinaFace).")
+    ap = argparse.ArgumentParser(description="Tải và kiểm tra tính toàn vẹn các model ONNX (ArcFace, MBF, SCRFD, RetinaFace).")
     ap.add_argument("--out", default="models", help="Thư mục lưu model (mặc định: models)")
     ap.add_argument(
         "--retinaface-url",
@@ -243,6 +299,16 @@ def main() -> None:
         help=f"URL gói buffalo_l.zip (mặc định: {DEFAULT_BUFFALO_URL})",
     )
     ap.add_argument(
+        "--buffalo-s-url",
+        default="",
+        help=f"URL gói buffalo_s.zip chứa w600k_mbf.onnx (mặc định: {DEFAULT_BUFFALO_S_URL})",
+    )
+    ap.add_argument(
+        "--include-mbf",
+        action="store_true",
+        help="Tải kèm w600k_mbf.onnx (MobileFaceNet 512D) cho Backend Server",
+    )
+    ap.add_argument(
         "--force",
         action="store_true",
         help="Tải lại toàn bộ mô hình kể cả khi file đã tồn tại",
@@ -251,9 +317,17 @@ def main() -> None:
 
     r_url = a.retinaface_url.strip() or DEFAULT_RETINAFACE_URL
     b_url = a.buffalo_url.strip() or DEFAULT_BUFFALO_URL
+    bs_url = a.buffalo_s_url.strip() or DEFAULT_BUFFALO_S_URL
 
     try:
-        download_all(out_dir=a.out, retinaface_url=r_url, buffalo_url=b_url, force=a.force)
+        download_all(
+            out_dir=a.out,
+            retinaface_url=r_url,
+            buffalo_url=b_url,
+            force=a.force,
+            include_mbf=a.include_mbf,
+            buffalo_s_url=bs_url,
+        )
     except Exception as e:
         print(f"\n[LỖI] Quá trình tải model thất bại: {e}", file=sys.stderr)
         sys.exit(1)

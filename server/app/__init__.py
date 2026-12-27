@@ -1,4 +1,8 @@
+import fnmatch
+import logging
 import os
+import re
+import sys
 from pathlib import Path
 import yaml
 from flask import Flask, Response, jsonify, request
@@ -9,6 +13,7 @@ except ImportError:
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 db = SQLAlchemy()
 migrate = Migrate()
@@ -18,12 +23,36 @@ def _load_openapi_text() -> str:
     candidates = [
         Path("/docs/openapi.yml"),
         Path(__file__).resolve().parent.parent.parent / "docs" / "openapi.yml",
-        Path(__file__).resolve().parent / "openapi.yml",
     ]
     for path in candidates:
         if path.is_file():
             return path.read_text(encoding="utf-8")
     raise FileNotFoundError("Không tìm thấy tệp đặc tả openapi.yml.")
+
+
+def _is_origin_allowed(req_origin: str, cors_origins: list[str]) -> bool:
+    if not req_origin:
+        return False
+    if "*" in cors_origins:
+        return True
+    for pattern in cors_origins:
+        if req_origin == pattern:
+            return True
+        if "*" in pattern and fnmatch.fnmatch(req_origin, pattern):
+            return True
+    return False
+
+
+def _to_flask_cors_origins(cors_origins: list[str]):
+    if "*" in cors_origins:
+        return "*"
+    converted = []
+    for pattern in cors_origins:
+        if "*" in pattern:
+            converted.append(re.compile("^" + fnmatch.translate(pattern)))
+        else:
+            converted.append(pattern)
+    return converted
 
 
 SWAGGER_UI_HTML = """<!DOCTYPE html>
@@ -55,8 +84,98 @@ SWAGGER_UI_HTML = """<!DOCTYPE html>
 """
 
 
+def _is_students_path(path: str) -> bool:
+    normalized = (path or "").rstrip("/") or "/"
+    if normalized.startswith("/api/v1"):
+        normalized = normalized[len("/api/v1") :] or "/"
+    return normalized == "/students" or normalized.startswith("/students/")
+
+
+def _get_students_request_logger() -> logging.Logger:
+    logger = logging.getLogger("app.students_request")
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(
+            logging.Formatter("[%(asctime)s] %(levelname)s %(name)s: %(message)s")
+        )
+        logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    return logger
+
+
+def _log_students_response(response):
+    if not _is_students_path(request.path):
+        return
+
+    logger = _get_students_request_logger()
+    error_code = None
+    reason = None
+    extra_parts = []
+
+    try:
+        if not response.direct_passthrough and response.is_json:
+            res_json = response.get_json(silent=True)
+            if isinstance(res_json, dict):
+                err_obj = res_json.get("error")
+                if isinstance(err_obj, dict):
+                    error_code = err_obj.get("code")
+                    reason = err_obj.get("message")
+                    if err_obj.get("details") is not None:
+                        extra_parts.append(f"details={err_obj.get('details')}")
+                else:
+                    reason = res_json.get("message")
+                    student_obj = res_json.get("student")
+                    if isinstance(student_obj, dict):
+                        extra_parts.append(f"has_192={bool(student_obj.get('face_embedding'))}")
+                        extra_parts.append(f"has_512={bool(student_obj.get('face_embedding_512'))}")
+                        extra_parts.append(f"has_photo={bool(student_obj.get('photo_path'))}")
+    except Exception:
+        logger.debug("Failed to inspect /students response JSON", exc_info=True)
+
+    try:
+        if response.status_code != 401 and request.method in ("POST", "PUT", "PATCH"):
+            if request.mimetype == "multipart/form-data":
+                form_keys = sorted(request.form.keys())
+                file_keys = sorted(request.files.keys())
+                student_id = request.form.get("student_id")
+                if student_id:
+                    extra_parts.append(f"student_id={student_id}")
+                extra_parts.append(f"form_keys={form_keys}")
+                extra_parts.append(f"file_keys={file_keys}")
+                # Chan doan: chi log DO DAI mat khau; tien to 6 ky tu chi khi
+                # chuoi du dai nhu hash (>= 20), tuyet doi khong log mat khau tho.
+                pw = request.form.get("checkin_password")
+                if pw is not None:
+                    extra_parts.append(f"checkin_password_len={len(pw)}")
+                    if len(pw) >= 20:
+                        extra_parts.append(f"checkin_password_prefix={pw[:6]!r}")
+            elif request.is_json:
+                req_json = request.get_json(silent=True)
+                if isinstance(req_json, dict):
+                    student_id = req_json.get("student_id")
+                    if student_id:
+                        extra_parts.append(f"student_id={student_id}")
+                    extra_parts.append(f"json_keys={sorted(req_json.keys())}")
+    except Exception:
+        logger.debug("Failed to inspect /students request metadata", exc_info=True)
+
+    extra_str = f" {' '.join(extra_parts)}" if extra_parts else ""
+    log_fn = logger.warning if response.status_code >= 400 else logger.info
+    log_fn(
+        "[STUDENTS] method=%s path=%s mimetype=%s status=%s error_code=%s reason=%r%s",
+        request.method,
+        request.path,
+        request.mimetype,
+        response.status_code,
+        error_code,
+        reason,
+        extra_str,
+    )
+
+
 def create_app():
     app = Flask(__name__)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     database_url = os.getenv(
         "DATABASE_URL",
@@ -68,6 +187,21 @@ def create_app():
 
     app.config["SQLALCHEMY_DATABASE_URI"] = database_url
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    if not database_url.startswith("sqlite"):
+        app.config.setdefault(
+            "SQLALCHEMY_ENGINE_OPTIONS",
+            {
+                "pool_pre_ping": True,
+                "pool_recycle": 300,
+            },
+        )
+
+    try:
+        max_mb = max(1, int(os.getenv("MAX_CONTENT_LENGTH_MB", "16")))
+    except ValueError:
+        max_mb = 16
+    app.config["MAX_CONTENT_LENGTH"] = max_mb * 1024 * 1024
+
     secret_key = os.getenv("SECRET_KEY", "").strip()
 
     if not secret_key or secret_key == "hkdn-default-secret-key-2026":
@@ -75,8 +209,7 @@ def create_app():
 
     app.config["SECRET_KEY"] = secret_key
 
-    # CORS - Cho phép nhóm Web truy cập Flask API
-    # CORS - Cấu hình an toàn qua thư viện Flask-CORS
+    # CORS - Cấu hình an toàn qua Flask-CORS (hỗ trợ cả wildcard tên miền Cloudflare)
     raw_cors = os.getenv("CORS_ORIGINS", "")
     if raw_cors:
         cors_origins = [origin.strip() for origin in raw_cors.split(",") if origin.strip()]
@@ -89,21 +222,21 @@ def create_app():
             app,
             resources={
                 r"/*": {
-                    "origins": cors_origins,
+                    "origins": _to_flask_cors_origins(cors_origins),
                 }
             },
             methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=["Content-Type", "Authorization"],
+            allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
             supports_credentials=False,
         )
-        
+
 
     @app.before_request
     def handle_options_preflight():
         if request.method == "OPTIONS":
             resp = Response("", status=200)
             req_origin = request.headers.get("Origin")
-            if req_origin and ("*" in cors_origins or req_origin in cors_origins):
+            if _is_origin_allowed(req_origin, cors_origins):
                 resp.headers["Access-Control-Allow-Origin"] = req_origin
                 resp.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization,X-Requested-With"
                 resp.headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,PATCH,OPTIONS"
@@ -112,10 +245,35 @@ def create_app():
     @app.after_request
     def add_cors_headers(response):
         req_origin = request.headers.get("Origin")
-        if req_origin and ("*" in cors_origins or req_origin in cors_origins):
+        if _is_origin_allowed(req_origin, cors_origins):
             response.headers["Access-Control-Allow-Origin"] = req_origin
             response.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization,X-Requested-With"
             response.headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,PATCH,OPTIONS"
+        _log_students_response(response)
+
+        # Ghi log API điểm danh khuôn mặt
+        if request.path.rstrip("/").endswith("/attendance/face"):
+            try:
+                body = response.get_json(silent=True) or {}
+                error = body.get("error") or {}
+
+                app.logger.warning(
+                    "[ATTENDANCE_FACE] method=%s path=%s "
+                    "status=%s error_code=%s reason=%s",
+                    request.method,
+                    request.path,
+                    response.status_code,
+                    error.get("code"),
+                    error.get("message")
+                    if response.status_code < 500
+                    else "Internal service error",
+                )
+
+            except Exception:
+                app.logger.exception(
+                    "[ATTENDANCE_FACE] Cannot read response"
+                )
+
         return response
 
     db.init_app(app)
@@ -143,6 +301,14 @@ def create_app():
 
     from app.collaboration_routes import collaboration_bp
     app.register_blueprint(collaboration_bp, url_prefix="/api/v1",)
+
+    from app.admin_face_routes import admin_face_bp
+    app.register_blueprint(admin_face_bp, url_prefix="/api/v1")
+    app.register_blueprint(admin_face_bp, name="admin_face_root", url_prefix="")
+
+    from app.backup_routes import backup_bp
+    app.register_blueprint(backup_bp, url_prefix="/api/v1")
+    app.register_blueprint(backup_bp, name="system_backup_root", url_prefix="")
 
     @app.route("/openapi.yml", methods=["GET"])
     @app.route("/api/v1/openapi.yml", methods=["GET"])
@@ -219,6 +385,20 @@ def create_app():
             405,
         )
 
+    @app.errorhandler(413)
+    def handle_413(err):
+        return (
+            jsonify(
+                {
+                    "error": {
+                        "code": "PAYLOAD_TOO_LARGE",
+                        "message": "Kích thước dữ liệu tải lên vượt quá giới hạn cho phép.",
+                    }
+                }
+            ),
+            413,
+        )
+
     @app.errorhandler(500)
     def handle_500(err):
         return (
@@ -288,7 +468,8 @@ def create_app():
             "service": "attendance-server"
         }, 200        
         
-         
+    from app.qr_routes import qr_bp
+    app.register_blueprint(qr_bp, url_prefix="/api/v1")     
 
     return app
 

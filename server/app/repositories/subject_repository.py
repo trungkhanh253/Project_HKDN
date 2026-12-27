@@ -13,6 +13,7 @@ MAX_SEMESTER_FUTURE_YEARS = 5
 
 ALLOWED_ENROLLMENT_STATUSES = {
     "enrolled": "Enrolled",
+    "not enrolled": "Not Enrolled",
     "active": "ACTIVE",
     "pending": "Pending",
     "completed": "Completed",
@@ -175,6 +176,7 @@ class SubjectRepository(BaseRepository):
                     Subject.subject_id.ilike(kw),
                     Subject.subject_name.ilike(kw),
                     Subject.time_slot.ilike(kw),
+                    Subject.description.ilike(kw),
                 )
             )
 
@@ -213,6 +215,8 @@ class SubjectRepository(BaseRepository):
             created_at=subject_data.get('created_at'),
             semester_start_date=norm_start,
             semester_end_date=norm_end,
+            credits=subject_data.get('credits'),
+            description=subject_data.get('description'),
             uuid=subject_data.get('uuid', BaseRepository.generate_uuid()),
             updated_at=BaseRepository.get_current_time()
         )
@@ -251,6 +255,10 @@ class SubjectRepository(BaseRepository):
         for field in allowed_fields:
             if field in update_data and update_data[field] is not None:
                 setattr(subject, field, update_data[field])
+        if "credits" in update_data:
+            subject.credits = update_data["credits"]
+        if "description" in update_data:
+            subject.description = update_data["description"]
         subject.updated_at = BaseRepository.get_current_time()
         db.session.commit()
         return subject
@@ -286,6 +294,7 @@ class SubjectRepository(BaseRepository):
                     Student.full_name.ilike(kw),
                     Student.email.ilike(kw),
                     Student.phone.ilike(kw),
+                    Student.class_name.ilike(kw),
                 )
             )
         total = query.count()
@@ -297,6 +306,35 @@ class SubjectRepository(BaseRepository):
             s_dict["enrollment_uuid"] = enrollment.uuid
             items.append(s_dict)
         return items, total
+
+    
+    @staticmethod
+    def student_counts(subject_ids):
+        """Count current enrollments for a batch of subjects."""
+        if not subject_ids:
+            return {}
+
+        rows = (
+            db.session.query(
+                Enrollment.subject_id,
+                sa.func.count(Enrollment.student_id)
+            )
+            .join(
+                Student,
+                Student.student_id == Enrollment.student_id
+            )
+            .filter(
+                Enrollment.subject_id.in_(subject_ids),
+                Enrollment.deleted_at.is_(None),
+                Enrollment.enrollment_status == "Enrolled",
+                Student.deleted_at.is_(None),
+            )
+            .group_by(Enrollment.subject_id)
+            .all()
+        )
+
+        return dict(rows)
+
 
     @staticmethod
     def enroll_student(subject_id: str, student_id: str, enrollment_status: str = "Enrolled"):

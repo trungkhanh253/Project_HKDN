@@ -2,26 +2,34 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from contextlib import asynccontextmanager
 from typing import Any, List, Optional
+from .catalog import UNSUPPORTED, MESSAGES
+from .validation.registry import core_checks, registry
+from .validation.decision import enrich, explain
+from .validation.quality import failure
 
 import numpy as np
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Security, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.security import APIKeyHeader
 
 import base64
 import cv2 as _cv2
 
 from .config import Settings
-from .db import FaceStore, normalize_model_name
-from .engine import FaceEngine, FaceResult, MultipleFacesError, NoFaceError
+from .db import DuplicateFaceError, FaceStore, normalize_model_name
+from .engine import FaceEngine, FaceResult, MultipleFacesError, NoFaceError, normalize_detector_name
 from .engine.align import AlignmentError
-from .engine.image import decode_image
+from .engine.image import decode_image, PixelLimitError
+from .validation.policy import load_classifiers
+from .validation.quality import assess_face, pose_warnings
 from .matching import EMBEDDING_DIM, batch_cosine_similarity, cosine_similarity, is_match
-from .schemas import (EmbeddingResponse, EnrollResponse, FaceInfo, FaceSummary, IdentifyCandidate,
+from .schemas import (QualityConfigResponse, ValidationResponse, EmbeddingResponse, EnrollResponse, FaceInfo, FaceSummary, IdentifyCandidate,
                       IdentifyResponse, MatchResponse)
-from .validation.quality import quality_config, validate_face_quality
+from .validation.quality import validate_face_quality
 
 log = logging.getLogger("face-service")
 
@@ -39,7 +47,7 @@ _MESSAGES: dict[str, str] = {
     "FACE_TOO_SMALL":   "Khuôn mặt quá nhỏ hoặc quá xa camera.",
     "LOW_DET_SCORE":    "Độ tin cậy phát hiện khuôn mặt quá thấp.",
     "POSE_ROLL":        "Ảnh bị nghiêng quá nhiều. Vui lòng giữ đầu thẳng.",
-    "POSE_YAW":         "Khuôn mặt quay ngang quá nhiều. Vui lòng nhìn thẳng vào camera.",
+    "POSE_YAW":         "Vui lòng nhìn thẳng hơn vào camera.",
     "POSE_PITCH":       "Khuôn mặt ngửa hoặc cúi quá nhiều. Vui lòng nhìn thẳng vào camera.",
     "BLURRY":           "Ảnh bị mờ. Vui lòng chụp lại trong điều kiện ánh sáng tốt hơn.",
     "BAD_BRIGHTNESS":   "Ảnh quá tối hoặc quá sáng. Vui lòng điều chỉnh ánh sáng.",
@@ -135,12 +143,23 @@ def _threshold_for_model(c: Settings, model_key: str, override: Optional[float])
 
 def _info(r: FaceResult) -> FaceInfo:
     return FaceInfo(bbox=r.bbox, landmarks=r.landmarks, det_score=r.det_score, face_count=r.face_count,
-                    rotation_applied=r.rotation_applied, roll_degrees=r.roll_degrees)
+                    rotation_applied=r.rotation_applied, roll_degrees=r.roll_degrees,
+                    warnings=list(getattr(r, "pose_warnings", ())))
 
 
 def create_app(settings: Optional[Settings] = None, engine=None, store: Optional[FaceStore] = None) -> FastAPI:
     """`engine`/`store` có thể được truyền vào để test mà không cần model ONNX."""
     cfg = settings or Settings()
+    classifiers = load_classifiers(cfg)
+    # Both public quality routes use the same server policy. Matching keeps its own rules.
+    quality_policy = replace(
+        cfg, required_checks=tuple(dict.fromkeys((*cfg.risks("QUALITY_ONLY"), *cfg.risks("STRICT")))),
+        profile_checks={},
+        max_roll_deg=cfg.max_roll_deg if cfg.quality_max_roll is None else cfg.quality_max_roll,
+    )
+    quality_rows = registry(quality_policy, classifiers, "STRICT")
+    for row in quality_rows:
+        row.pop("profiles", None)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -150,7 +169,7 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
         log.info("Service sẵn sàng (detector=%s)", cfg.detector_backend)
         yield
 
-    app = FastAPI(title="Face Recognition Service", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="Face Recognition Service", version="1.0.0", lifespan=lifespan, docs_url=None)
 
     # ---- dependencies -------------------------------------------------------------
     api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -170,29 +189,54 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
         return request.app.state.settings
 
     async def read_image(file: UploadFile, cfg: Settings) -> np.ndarray:
-        data = await file.read()
+        data = await file.read(cfg.max_upload_mb * 1024 * 1024 + 1)
         if not data:
             raise HTTPException(400, "File ảnh rỗng")
         if len(data) > cfg.max_upload_mb * 1024 * 1024:
             raise HTTPException(413, f"Ảnh vượt quá {cfg.max_upload_mb} MB")
         try:
-            return decode_image(data)
+            return decode_image(data, cfg.max_pixels)
+        except PixelLimitError as e:
+            raise HTTPException(413, "IMAGE_TOO_LARGE") from e
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
 
     def run_extract(eng, img: np.ndarray, detector: Optional[str] = None, extract_192: bool = False,
-                    model: Optional[str] = None) -> FaceResult:
+                    model: Optional[str] = None, profile: str = "VERIFICATION") -> FaceResult:
+        advisories = ()
+
+        def validate(upright, face, aligned):
+            nonlocal advisories
+            policy = replace(cfg, quality_retake_first=False, min_detail_ratio=0)
+            result = assess_face(upright, face, policy, classifiers,
+                                 profile, aligned)
+            advisories = tuple(pose_warnings(result))
+            if not result["passed"]:
+                raise HTTPException(_HTTP_STATUS.get(result["code"], 422), result["code"])
+
+        enforce = (cfg.enforce_quality or cfg.enable_position_check
+                   or cfg.enable_lighting_check or cfg.required_checks or cfg.profile_checks.get(profile))
         model_key = (model or "r50").strip().lower()
         if model_key not in ("r50", "mbf"):
             raise HTTPException(422, f"Model 512D không được hỗ trợ: '{model}'. Chỉ hỗ trợ 'r50' hoặc 'mbf'.")
+        detector_key: Optional[str] = None
+        if detector is not None:
+            try:
+                detector_key = normalize_detector_name(detector)
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from e
         try:
             try:
-                res = eng.extract(img, detector_backend=detector, extract_192=extract_192, model_name=model_key)
+                kwargs = {"validate": validate} if enforce else {}
+                res = eng.extract(img, detector_backend=detector_key, extract_192=extract_192,
+                                  model_name=model_key, **kwargs)
             except TypeError:
+                if enforce:
+                    raise HTTPException(503, "VALIDATION_UNAVAILABLE")
                 if model_key != "r50":
                     raise HTTPException(422, f"Engine hiện tại chưa hỗ trợ lựa chọn model '{model_key}'.")
                 try:
-                    res = eng.extract(img, detector_backend=detector, extract_192=extract_192)
+                    res = eng.extract(img, detector_backend=detector_key, extract_192=extract_192)
                 except TypeError:
                     res = eng.extract(img)
         except (NoFaceError, AlignmentError, MultipleFacesError, ValueError, FileNotFoundError) as e:
@@ -202,6 +246,8 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
             raise HTTPException(422, f"Ảnh có nhiều hơn một khuôn mặt (phát hiện {res.face_count} khuôn mặt). Vui lòng chỉ chụp đúng một người.")
         if getattr(res, "face_count", 1) == 0:
             raise HTTPException(422, "Không phát hiện được khuôn mặt hợp lệ trong ảnh")
+        if advisories:
+            res.pose_warnings = advisories
         return res
 
     # ---- endpoints ----------------------------------------------------------------
@@ -220,7 +266,13 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
         c: Settings = Depends(get_cfg),
     ):
         """ -> xuất vector 512 (ArcFace R50 hoặc MBF) và 192 (MobileFaceNet) cho RetinaFace / SCRFD."""
-        r = run_extract(eng, await read_image(file, c), detector=detector, extract_192=include_192, model=model)
+        detector_key: Optional[str] = None
+        if detector is not None:
+            try:
+                detector_key = normalize_detector_name(detector)
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from e
+        r = run_extract(eng, await read_image(file, c), detector=detector_key, extract_192=include_192, model=model)
         v192 = r.embedding_192.tolist() if getattr(r, "embedding_192", None) is not None else None
         return EmbeddingResponse(
             dim=EMBEDDING_DIM,
@@ -228,7 +280,7 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
             face=_info(r),
             dim_192=192 if v192 is not None else None,
             embedding_192=v192,
-            detector=getattr(r, "detector_name", c.detector_backend),
+            detector=getattr(r, "detector_name", detector_key or c.detector_backend),
             model=getattr(r, "model_name", (model or "r50").strip().lower()),
         )
 
@@ -239,10 +291,13 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
                      eng=Depends(get_engine),
                      db: FaceStore = Depends(get_store), c: Settings = Depends(get_cfg)):
         """Bước 1: nhận ảnh người thứ nhất, sinh vector 512-d và lưu vào DB theo model."""
-        r = run_extract(eng, await read_image(file, c), model=model)
+        r = run_extract(eng, await read_image(file, c), model=model, profile="ENROLLMENT")
         model_key = getattr(r, "model_name", normalize_model_name(model))
         try:
-            rec = db.add(r.embedding, label, r.det_score, model=model_key)
+            threshold = _threshold_for_model(c, model_key, None) if c.duplicate_check else None
+            rec = db.add(r.embedding, label, r.det_score, model=model_key, duplicate_threshold=threshold)
+        except DuplicateFaceError as exc:
+            raise HTTPException(409, "DUPLICATE_FACE") from exc
         except ValueError as e:
             raise HTTPException(422, str(e))
         return EnrollResponse(id=rec.id, label=label, dim=EMBEDDING_DIM,
@@ -268,7 +323,6 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
 
     @app.post("/v1/faces/{face_id}/match", response_model=MatchResponse, dependencies=[Depends(check_key)])
     async def match_with_stored(face_id: str, file: UploadFile = File(...),
-                                threshold: Optional[float] = Form(None, description="Ngưỡng (mặc định theo model)"),
                                 model: Optional[str] = Form(None, description="r50 (mặc định) hoặc mbf"),
                                 eng=Depends(get_engine), db: FaceStore = Depends(get_store),
                                 c: Settings = Depends(get_cfg)):
@@ -293,7 +347,7 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
                 422,
                 f"Model không khớp: bản ghi '{face_id}' thuộc model '{ref.model}', nhận '{actual_model}'.",
             )
-        thr = _threshold_for_model(c, ref.model, threshold)
+        thr = _threshold_for_model(c, ref.model, None)
         sim = cosine_similarity(ref.embedding, r.embedding)
         ok = is_match(sim, thr)
         return MatchResponse(result=_result_text(ok), match=int(ok), similarity=sim, distance=1 - sim,
@@ -301,7 +355,6 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
 
     @app.post("/v1/compare", response_model=MatchResponse, dependencies=[Depends(check_key)])
     async def compare(file_a: UploadFile = File(...), file_b: UploadFile = File(...),
-                      threshold: Optional[float] = Form(None, description="Ngưỡng so khớp (mặc định theo model)"),
                       model: Optional[str] = Form(None, description="r50 (mặc định) hoặc mbf"),
                       eng=Depends(get_engine), c: Settings = Depends(get_cfg)):
         """So khớp trực tiếp 2 ảnh cùng model, không lưu DB."""
@@ -315,7 +368,7 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
         mb = getattr(rb, "model_name", model_key)
         if ma != mb:
             raise HTTPException(422, f"Model không khớp giữa 2 ảnh: '{ma}' vs '{mb}'.")
-        thr = _threshold_for_model(c, ma, threshold)
+        thr = _threshold_for_model(c, ma, None)
         sim = cosine_similarity(ra.embedding, rb.embedding)
         ok = is_match(sim, thr)
         return MatchResponse(result=_result_text(ok), match=int(ok), similarity=sim, distance=1 - sim,
@@ -323,7 +376,6 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
 
     @app.post("/v1/identify", response_model=IdentifyResponse, dependencies=[Depends(check_key)])
     async def identify(file: UploadFile = File(...), top_k: int = Form(5),
-                       threshold: Optional[float] = Form(None, description="Ngưỡng so khớp (mặc định theo model)"),
                        model: Optional[str] = Form(None, description="r50 (mặc định) hoặc mbf"),
                        eng=Depends(get_engine), db: FaceStore = Depends(get_store), c: Settings = Depends(get_cfg)):
         """1:N – tìm các vector giống nhất trong DB cùng model (1 phép nhân ma trận NumPy)."""
@@ -331,12 +383,16 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
             model_key = normalize_model_name(model)
         except ValueError as e:
             raise HTTPException(422, str(e))
-        r = run_extract(eng, await read_image(file, c), model=model_key)
+        r = run_extract(eng, await read_image(file, c), model=model_key, profile="IDENTIFICATION")
         actual_model = getattr(r, "model_name", model_key)
-        thr = _threshold_for_model(c, actual_model, threshold)
+        thr = _threshold_for_model(c, actual_model, None)
         meta, mat = db.gallery(model=actual_model)
         sims = batch_cosine_similarity(r.embedding, mat)
-        order = np.argsort(-sims)[:max(1, min(top_k, 50))]
+        ranking = np.argsort(-sims)
+        if (c.similarity_margin and len(ranking) > 1 and sims[ranking[0]] >= thr
+                and sims[ranking[0]] - sims[ranking[1]] < c.similarity_margin):
+            raise HTTPException(409, "AMBIGUOUS_MATCH")
+        order = ranking[:max(1, min(top_k, 50))]
         cands = [IdentifyCandidate(id=meta[i][0], label=meta[i][1], similarity=float(sims[i]),
                                    match=int(is_match(float(sims[i]), thr))) for i in order]
         ok = bool(cands and cands[0].match)
@@ -354,12 +410,12 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
         "OK":             "Ảnh đạt yêu cầu chất lượng khuôn mặt.",
         "INVALID_IMAGE":  "Không đọc được ảnh. Vui lòng gửi file JPEG hoặc PNG hợp lệ.",
         "IMAGE_TOO_LARGE":"Ảnh vượt quá dung lượng cho phép.",
-        "NO_FACE":        "Không phát hiện khuôn mặt trong ảnh.",
+        "NO_FACE":        "Không phát hiện khuôn mặt người. Vui lòng chụp đúng một người.",
         "MULTIPLE_FACES": "Ảnh có nhiều hơn một khuôn mặt. Vui lòng chụp đúng một người.",
         "FACE_TOO_SMALL": "Khuôn mặt quá nhỏ hoặc quá xa camera.",
         "LOW_DET_SCORE":  "Độ tin cậy phát hiện khuôn mặt quá thấp.",
         "POSE_ROLL":      "Ảnh bị nghiêng quá nhiều. Vui lòng giữ đầu thẳng.",
-        "POSE_YAW":       "Khuôn mặt quay ngang quá nhiều. Vui lòng nhìn thẳng vào camera.",
+        "POSE_YAW":       "Vui lòng nhìn thẳng hơn vào camera.",
         "POSE_PITCH":     "Khuôn mặt ngửa hoặc cúi quá nhiều. Vui lòng nhìn thẳng vào camera.",
         "BLURRY":         "Ảnh bị mờ. Vui lòng chụp lại trong điều kiện ánh sáng tốt hơn.",
         "BAD_BRIGHTNESS": "Ảnh quá tối hoặc quá sáng. Vui lòng điều chỉnh ánh sáng.",
@@ -367,7 +423,20 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
 
     _EARLY_FAIL_CODES = {"INVALID_IMAGE", "IMAGE_TOO_LARGE", "NO_FACE", "MULTIPLE_FACES"}
 
+    _MESSAGES.update({
+        "FACE_CROPPED": "Đưa toàn bộ khuôn mặt vào khung hình.",
+        "FACE_OFF_CENTER": "Đưa mặt vào giữa khung hình.",
+        "FACE_TOO_CLOSE": "Hãy lùi xa camera.",
+        "UNEVEN_LIGHTING": "Điều chỉnh ánh sáng hai bên mặt.",
+        "HEAVY_MAKEUP": "Lớp trang điểm có thể che đặc điểm khuôn mặt. Vui lòng chụp lại với khuôn mặt tự nhiên.",
+        "MODEL_UNAVAILABLE": "Chưa có mô hình bắt buộc.",
+        "MODEL_ERROR": "Không thể chạy mô hình.",
+        "INCONCLUSIVE": "Cần xác minh bổ sung.",
+    })
+    _MESSAGES = {**MESSAGES, **_MESSAGES}
     _HTTP_STATUS: dict[str, int] = {
+        "MISSING_FILE": 422, "UNSUPPORTED_FORMAT": 415, "INVALID_FILE_TYPE": 415,
+        "MODEL_UNAVAILABLE": 503, "MODEL_ERROR": 503,
         "INVALID_IMAGE":   400,
         "IMAGE_TOO_LARGE": 413,
     }
@@ -404,7 +473,7 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
         """Dict phẳng {metric_key: value làm tròn 2dp}.
         Trả None khi fail sớm (checks rỗng hoặc chỉ có 1 entry fail sớm).
         """
-        if not checks or checks[0]["code"] in _EARLY_FAIL_CODES:
+        if not checks or checks[0]["code"] in _EARLY_FAIL_CODES or checks[-1]["name"] == "detection":
             return None
         m: dict = {v: None for v in _METRIC_KEY.values()}
         for c in checks:
@@ -416,6 +485,7 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
     def _build_response(result: dict, debug: bool, return_aligned: bool) -> dict:
         checks: list[dict] = result.get("checks", [])
         reasons = _dedup([c["code"] for c in checks if not c["passed"]])
+        reasons.sort(key=lambda code: code != result["code"])
 
         payload: dict = {
             "success": result["passed"],
@@ -424,6 +494,14 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
             "reasons": reasons,
             "metrics": _build_metrics(checks),
         }
+        if "FACE_OFF_CENTER" in reasons and payload["metrics"] is not None:
+            region = result["region_metrics"]
+            payload["metrics"].update(
+                center_offset_x=region["center_offset_x"],
+                center_offset_y=region["center_offset_y"],
+                offset=next(c["value"] for c in checks if c["name"] == "offset"),
+                max_face_center_offset=quality_policy.max_face_center_offset,
+            )
 
         # aligned_jpeg_b64 — chỉ khi return_aligned và có ảnh numpy
         if return_aligned and result.get("aligned") is not None:
@@ -446,86 +524,114 @@ def create_app(settings: Optional[Settings] = None, engine=None, store: Optional
 
         return payload
 
-    @app.get("/api/v1/faces/quality-config", dependencies=[Depends(check_key)])
-    def quality_config(request: Request):
-        c: Settings = request.app.state.settings
+    @app.get("/api/v1/faces/quality-config", summary="Xem tiêu chuẩn kiểm tra khuôn mặt",
+             response_model=QualityConfigResponse, dependencies=[Depends(check_key)])
+    def quality_config():
+        """checks giữ 8 phép đo cũ. all_checks liệt kê điều kiện, đơn vị và trạng thái model."""
+        c, rows = quality_policy, quality_rows
         return {
-            "checks": [
-                {"name": "face_min_side", "metric": "face_size",  "code": "FACE_TOO_SMALL",
-                 "rule": f">= {c.min_face_px} px",             "min": c.min_face_px,
-                 "description": "Cạnh nhỏ nhất của bbox khuôn mặt (pixel)"},
-                {"name": "eye_distance",  "metric": "eye_dist",   "code": "FACE_TOO_SMALL",
-                 "rule": f">= {c.min_eye_dist_px} px",         "min": c.min_eye_dist_px,
-                 "description": "Khoảng cách Euclid giữa tâm 2 mắt (pixel)"},
-                {"name": "det_score",     "metric": "det_score",  "code": "LOW_DET_SCORE",
-                 "rule": f">= {c.min_det_score}",              "min": c.min_det_score,
-                 "description": "Độ tin cậy detector khuôn mặt (0–1)"},
-                {"name": "roll",          "metric": "roll",       "code": "POSE_ROLL",
-                 "rule": f"|roll| <= {c.max_roll_deg}°",        "max": c.max_roll_deg,
-                 "description": "Góc nghiêng đầu trái/phải (độ), ước tính từ đường nối 2 mắt"},
-                {"name": "yaw",           "metric": "yaw",        "code": "POSE_YAW",
-                 "rule": f"|yaw| <= {c.max_yaw_deg}°",          "max": c.max_yaw_deg,
-                 "description": "Góc quay mặt sang ngang (độ), ước tính từ vị trí mũi so với 2 mắt"},
-                {"name": "pitch",         "metric": "pitch",      "code": "POSE_PITCH",
-                 "rule": f"{c.min_pitch_ratio} <= pitch <= {c.max_pitch_ratio}",
-                 "min": c.min_pitch_ratio, "max": c.max_pitch_ratio,
-                 "description": ("Tỉ lệ vị trí mũi so với miệng (sau khi bù roll). "
-                                 "Nhìn thẳng: mũi nằm giữa đường nối hai mắt và miệng.")},
-                {"name": "blur",          "metric": "blur",       "code": "BLURRY",
-                 "rule": f">= {c.min_blur_var:g} (Laplacian var)", "min": c.min_blur_var,
-                 "description": "Phương sai Laplacian trên ảnh aligned 112×112 — đo độ sắc nét"},
-                {"name": "brightness",    "metric": "brightness", "code": "BAD_BRIGHTNESS",
-                 "rule": f"{c.min_brightness:g} <= brightness <= {c.max_brightness:g}",
-                 "min": c.min_brightness, "max": c.max_brightness,
-                 "description": "Cường độ sáng trung bình (grayscale 0–255) trên ảnh aligned 112×112"},
-            ]
+            "validation": validation_config(),
+            "max_upload_mb": c.max_upload_mb,
+            "allow_debug": c.allow_debug,
+            "classifier_thresholds": {
+                key: {"low": model.low, "high": model.high}
+                for key, model in classifiers.items()
+            },
+            "checks": core_checks(c),
+            "all_checks": rows,
+            "profile": "STRICT", "version": "2.0",
+            "unsupported_codes": UNSUPPORTED,
+            "unsupported": {key:"NOT_SUPPORTED" for key in UNSUPPORTED},
+            "ready": all(x["supported"] for x in rows if x["required"]),
+
         }
 
-    @app.post("/api/v1/faces/validate", dependencies=[Depends(check_key)])
+    @app.get("/api/v1/faces/validation-config", include_in_schema=False, dependencies=[Depends(check_key)])
+    def validation_config():
+        return dict(enforce_quality=cfg.enforce_quality, max_pixels=cfg.max_pixels,
+                    yaw_warning_deg=cfg.yaw_warning_deg, max_yaw_deg=cfg.max_yaw_deg,
+                    position=cfg.enable_position_check, lighting=cfg.enable_lighting_check,
+                    face_area_warning_ratio=cfg.face_area_warning_ratio,
+                    area=[cfg.min_face_area_ratio, cfg.max_face_area_ratio],
+                    edge=cfg.min_edge_margin, offset=cfg.max_face_center_offset,
+                    lighting_delta=cfg.max_lighting_difference,
+                    required=quality_policy.required_checks, profiles={},
+                    retake_first=quality_policy.quality_retake_first,
+                    loaded=sorted(classifiers), fail_fast=cfg.fail_fast)
+
+    @app.post("/api/v2/faces/validate", include_in_schema=False, dependencies=[Depends(check_key)])
+    @app.post("/api/v1/faces/validate", summary="Kiểm tra chất lượng ảnh khuôn mặt",
+              response_model=ValidationResponse,
+              responses={200: {"description":"Ảnh đạt chất lượng"},
+                  401: {"description":"API key không hợp lệ"},
+                  **{n: {"description": description, "content":{"application/json":{
+                  "examples": {code: {"value": {"success": False, "code": code, "action": a,
+                  "message": _MESSAGES[code], "reasons":[code], "metrics":None}}
+                  for code, a in examples}}}} for n, description, examples in [
+                  (400,"Ảnh lỗi",[("INVALID_IMAGE","RETAKE")]),
+                  (413,"Vượt giới hạn",[("IMAGE_TOO_LARGE","RETAKE")]),
+                  (415,"Định dạng không hợp lệ",[("UNSUPPORTED_FORMAT","RETAKE")]),
+                  (422,"Ảnh không đạt chất lượng",[("MULTIPLE_FACES","RETAKE"),
+                                       ("BAD_BRIGHTNESS","RETAKE"),
+                                       ("BLURRY","RETAKE"),("FACE_MANIPULATED","REJECT"),
+                                       ("INCONCLUSIVE","REVIEW")]),
+                  (503,"Thiếu mô hình",[("MODEL_UNAVAILABLE","RETRY")])]}},
+              dependencies=[Depends(check_key)])
     def validate_face(
         request: Request,
-        file: UploadFile = File(...),
+        file: Optional[UploadFile] = File(None, description="Một ảnh JPEG, PNG, BMP hoặc WebP tĩnh."),
+        detailed: bool = Form(False, description="Thêm action, states và chỉ số nâng cao."),
         return_aligned: bool = Form(False),
         debug: bool = Form(False),
         debug_q: bool = Query(False, alias="debug", include_in_schema=False),
     ):
-        _debug = debug or debug_q
-        cfg_obj: Settings = request.app.state.settings
-        detector = request.app.state.engine.detector
+        """Gửi một ảnh qua file. Máy chủ tự áp dụng một bộ tiêu chuẩn chung.
+        Chọn detailed để xem states, errors và hướng dẫn chụp lại. debug và return_aligned
+        cần máy chủ cho phép. ACCEPT chỉ xác nhận chất lượng theo cấu hình, chưa xác minh danh tính."""
+        legacy_v2 = request.scope["route"].path == "/api/v2/faces/validate"
+        diagnostics = cfg.allow_debug and not legacy_v2
+        limit = cfg.max_upload_mb * 1024 * 1024
+        if file is None:
+            result = failure("file")
+        else:
+            result = validate_face_quality(file.file.read(limit + 1), request.app.state.engine.detector,
+                                           quality_policy, classifiers, "STRICT", file.filename, file.content_type)
+        payload = _build_response(result, diagnostics and (debug or debug_q),
+                                  diagnostics and return_aligned)
+        payload["message"] = explain(result, quality_policy, _MESSAGES)
+        if detailed or legacy_v2:
+            enrich(payload, result, quality_rows, "STRICT", quality_policy, _MESSAGES)
+        elif advisories := pose_warnings(result):
+            payload["warnings"] = advisories
+        if file is None:
+            payload["detail"] = [{"loc":["body","file"], "msg":"Field required", "type":"missing"}]
+        if detailed or legacy_v2:
+            ValidationResponse.model_validate(payload)
+        status = _HTTP_STATUS.get(result["code"], 200 if result["passed"] else 422)
+        return JSONResponse(status_code=status, content=payload)
 
-        # --- Đọc bytes (sync context — dùng file.file trực tiếp) ---
-        raw: bytes = file.file.read()
+    @app.get("/docs", include_in_schema=False)
+    def swagger_docs(request: Request):
+        root = request.scope.get("root_path", "").rstrip("/")
+        page = get_swagger_ui_html(openapi_url=f"{root}/docs/openapi.json",
+                                   title=f"{app.title} - Swagger UI")
+        # Hide only the static response catalog. Keep Swagger's live response table.
+        style = """<style>
+        #operations-default-validate_face_api_v1_faces_validate_post .responses-inner > table.responses-table,
+        #operations-default-validate_face_api_v1_faces_validate_post .responses-inner > div > h4:last-child {
+            display: none;
+        }
+        </style>"""
+        return HTMLResponse(page.body.decode().replace("</head>", style + "</head>"))
 
-        if not raw:
-            result: dict = {
-                "passed": False, "code": "INVALID_IMAGE",
-                "checks": [{"name": "invalid_image", "passed": False, "value": None,
-                             "rule": "File không được rỗng", "code": "INVALID_IMAGE"}],
-                "face": None, "aligned": None,
-            }
-            return JSONResponse(status_code=400,
-                                content=_build_response(result, _debug, return_aligned))
-
-        if len(raw) > cfg_obj.max_upload_mb * 1024 * 1024:
-            result = {
-                "passed": False, "code": "IMAGE_TOO_LARGE",
-                "checks": [{"name": "image_too_large", "passed": False, "value": None,
-                             "rule": f"<= {cfg_obj.max_upload_mb} MB", "code": "IMAGE_TOO_LARGE"}],
-                "face": None, "aligned": None,
-            }
-            return JSONResponse(status_code=413,
-                                content=_build_response(result, _debug, return_aligned))
-
-        # --- Pipeline kiểm tra chất lượng ---
-        result = validate_face_quality(raw, detector)
-        code: str = result["code"]
-        passed: bool = result["passed"]
-        http_status = _HTTP_STATUS.get(code, 200 if passed else 422)
-
-        return JSONResponse(
-            status_code=http_status,
-            content=_build_response(result, _debug, return_aligned),
-        )
+    @app.get("/docs/openapi.json", include_in_schema=False)
+    def swagger_schema():
+        # Filter only the UI copy. SDKs still receive every response from /openapi.json.
+        from copy import deepcopy
+        schema = deepcopy(app.openapi())
+        operation = schema["paths"]["/api/v1/faces/quality-config"]["get"]
+        operation["responses"] = {"200": operation["responses"]["200"]}
+        return schema
 
     return app
 

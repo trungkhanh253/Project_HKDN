@@ -11,7 +11,12 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-from .matching import EMBEDDING_DIM
+from .matching import EMBEDDING_DIM, cosine_similarity
+
+
+class DuplicateFaceError(ValueError):
+    pass
+
 
 SUPPORTED_MODELS = ("r50", "mbf")
 DEFAULT_MODEL = "r50"
@@ -103,6 +108,7 @@ class FaceStore:
         label: Optional[str] = None,
         det_score: float = 0.0,
         model: Optional[str] = DEFAULT_MODEL,
+        duplicate_threshold: Optional[float] = None,
     ) -> FaceRecord:
         self.purge_expired()
         model_key = normalize_model_name(model)
@@ -110,7 +116,12 @@ class FaceStore:
         now = time.time()
         blob = self._pack(embedding)
         vec = np.asarray(embedding, dtype=np.float32).ravel().copy()
-        with self._lock:
+        with self._lock, self._conn:
+            if duplicate_threshold is not None:
+                self._conn.execute("BEGIN IMMEDIATE")
+                rows = self._conn.execute("SELECT embedding FROM faces WHERE model=?", (model_key,))
+                if any(cosine_similarity(vec, self._unpack(row[0])) >= duplicate_threshold for row in rows):
+                    raise DuplicateFaceError("DUPLICATE_FACE")
             self._conn.execute(
                 "INSERT INTO faces(id,label,embedding,det_score,created_at,model) VALUES (?,?,?,?,?,?)",
                 (rec_id, label, blob, det_score, now, model_key),

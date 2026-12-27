@@ -177,7 +177,7 @@ def _account_password_data(create):
 
         data = {
             **data,
-            "email": email.strip(),
+            "email": email.strip().lower(),
         }
 
     return data, None
@@ -250,15 +250,17 @@ def require_student(view):
 
 
 def _page(query, project):
-    limit = max(
-        1,
-        min(request.args.get("limit", 50, type=int), 100),
-    )
-
-    offset = max(
-        0,
-        request.args.get("offset", 0, type=int),
-    )
+    try:
+        limit = int(request.args.get("limit", "50"))
+        offset = int(request.args.get("offset", "0"))
+        if offset < 0 or not 1 <= limit <= 100:
+            raise ValueError()
+    except ValueError:
+        return error_response(
+            "VALIDATION_ERROR",
+            "Tham số phân trang limit (1–100) hoặc offset (>= 0) không hợp lệ.",
+            422,
+        )
 
     total = query.count()
 
@@ -289,6 +291,7 @@ def student_profile():
             "full_name": student.full_name,
             "email": student.email,
             "phone": student.phone,
+            "class_name": student.class_name,
             "login_email": account.email,
             "iris_status": "UNAVAILABLE",
         }
@@ -335,7 +338,7 @@ def provision_student_account(student_id):
 
     existing_admin = Admin.query.filter(
         sa.or_(
-            Admin.email == data["email"],
+            sa.func.lower(Admin.email) == data["email"],
             Admin.admin_id == data["email"],
             Admin.admin_code == data["email"],
         )
@@ -343,7 +346,7 @@ def provision_student_account(student_id):
 
     existing_student_account = (
         StudentAccount.query
-        .filter_by(email=data["email"])
+        .filter(sa.func.lower(StudentAccount.email) == data["email"])
         .first()
     )
 
@@ -600,6 +603,8 @@ def student_courses():
             "subject_status": subject.subject_status,
             "semester_start_date": subject.semester_start_date,
             "semester_end_date": subject.semester_end_date,
+            "credits": subject.credits,
+            "description": subject.description,
         },
     )
 

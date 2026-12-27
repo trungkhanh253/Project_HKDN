@@ -1,0 +1,1202 @@
+{
+  "info": {
+    "name": "Nhóm 1 - Phần 6 Văn Trọng (API 35 -> 41)",
+    "_postman_id": "46f52fb8-3541-48e1-833b-8af6fa0fad24",
+    "description": "Bộ kiểm thử Postman cho 7 API (STT 35 -> 41) sắp xếp theo 3 câu chuyện nghiệp vụ dễ hiểu để demo và trả lời vấn đáp giảng viên.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:5000/api/v1"
+    },
+    {
+      "key": "token_super",
+      "value": ""
+    },
+    {
+      "key": "token_gv",
+      "value": ""
+    },
+    {
+      "key": "base_seq",
+      "value": "0"
+    },
+    {
+      "key": "next_seq",
+      "value": "0"
+    },
+    {
+      "key": "job_id",
+      "value": ""
+    },
+    {
+      "key": "csv_seq_before",
+      "value": "0"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Bước chuẩn bị - Đăng nhập lấy 2 cấp Token",
+      "item": [
+        {
+          "name": "0.1 Đăng nhập Admin tổng (SUPER_ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Lấy chìa khóa quyền cao nhất (Admin tổng quản lý toàn trường) và tự lưu vào biến {{token_super}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@hkdn.edu.vn\",\n  \"password\": \"admin123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Đăng nhập SUPER_ADMIN thành công (200)\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.collectionVariables.set(\"token_super\", resJson.access_token);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.2 Đăng nhập Giảng viên thường (ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Lấy chìa khóa của Giảng viên thường (chỉ được quản lý lớp của chính mình) và tự lưu vào biến {{token_gv}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"lecturer@hkdn.edu.vn\",\n  \"password\": \"lecturer123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Đăng nhập Giảng viên thành công (200)\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    pm.collectionVariables.set(\"token_gv\", resJson.access_token);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Câu chuyện 1 - Danh bạ & Phân quyền Tài khoản (API 40, 41)",
+      "item": [
+        {
+          "name": "40.1 [GET /admins] Chặn người lạ chưa đăng nhập",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admins",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admins"
+              ]
+            },
+            "description": "Trả lời giảng viên: Danh bạ nhân sự là dữ liệu nội bộ, người ngoài không đăng nhập phải bị từ chối ngay (401)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Không có token phải trả 401\", function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "40.2 [GET /admins] Admin tổng xem toàn bộ & ẩn mật khẩu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admins?q=Giảng Viên&sort=email:asc&limit=10&offset=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admins"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "Giảng Viên"
+                },
+                {
+                  "key": "sort",
+                  "value": "email:asc"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Trả lời giảng viên: Admin tổng tìm kiếm được giảng viên theo tên tiếng Việt, nhưng hệ thống tuyệt đối không bao giờ gửi kèm cột mật khẩu ra ngoài."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Trả về 200 OK và không rò rỉ cột password trong danh sách\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const resJson = pm.response.json();",
+                  "    resJson.items.forEach(item => pm.expect(item).to.not.have.property(\"password\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "40.3 [GET /admins] Giảng viên thường chỉ thấy đúng bản thân mình",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admins",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admins"
+              ]
+            },
+            "description": "Trả lời giảng viên: Dù cùng gọi 1 đường dẫn /admins, nhưng Giảng viên thường bị hệ thống tự lọc, chỉ nhìn thấy đúng 1 dòng hồ sơ của chính mình chứ không thấy đồng nghiệp."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Trả về 200 OK và chỉ có đúng 1 bản ghi của chính mình\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.total).to.eql(1);",
+                  "    pm.expect(body.items[0].admin_id).to.eql(\"ADM_001\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "40.4 [GET /admins] Kiểm tra biên phân trang âm hoặc bằng 0",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admins?limit=0&offset=-1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admins"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "0"
+                },
+                {
+                  "key": "offset",
+                  "value": "-1"
+                }
+              ]
+            },
+            "description": "Trả lời giảng viên: Chặn tham số phân trang vô lý (0 hoặc số âm) bằng mã lỗi 422 để bảo vệ câu truy vấn cơ sở dữ liệu."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Tham số phân trang sai phải trả 422\", function () { pm.response.to.have.status(422); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "41.1 [GET /admins/{id}] Giảng viên xem hồ sơ của chính mình",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admins/ADM_001",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admins",
+                "ADM_001"
+              ]
+            },
+            "description": "Trả lời giảng viên: Giảng viên xem thông tin cá nhân của chính mình thì được phép (200 OK) và không lộ mật khẩu."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Xem chính mình trả 200 OK\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Không chứa password\", function () { pm.expect(pm.response.json().admin).to.not.have.property(\"password\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "41.2 [GET /admins/{id}] Chặn Giảng viên xem trộm hồ sơ Admin khác",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admins/SADM_001",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admins",
+                "SADM_001"
+              ]
+            },
+            "description": "Trả lời giảng viên: Giảng viên cố tình gõ mã tài khoản của người khác lên thanh địa chỉ sẽ bị chặn quyền ngay lập tức (403 Forbidden)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Xem tài khoản người khác phải bị chặn 403\", function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "41.3 [GET /admins/{id}] Admin tổng tra mã không tồn tại",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admins/KHONG_TON_TAI_999",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admins",
+                "KHONG_TON_TAI_999"
+              ]
+            },
+            "description": "Trả lời giảng viên: Chỉ người có đủ quyền (Admin tổng) mới được tra cứu và nhận thông báo mã tài khoản không tồn tại (404)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Mã không tồn tại trả 404\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Câu chuyện 2 - Nhập danh sách CSV & Đối chiếu Android (API 39)",
+      "item": [
+        {
+          "name": "39.0 Lưu mốc seq trước khi Import CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "status"
+              ]
+            },
+            "description": "Ghi lại số thứ tự đồng bộ hiện tại trước khi tải file CSV để lát nữa kiểm tra điện thoại Android có kéo được sinh viên mới về không."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Lấy mốc seq thành công\", function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set(\"csv_seq_before\", pm.response.json().latest_seq);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "39.1 [POST /import/csv] Tải thiếu file -> Báo lỗi 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/import/csv",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "import",
+                "csv"
+              ]
+            },
+            "description": "Trả lời giảng viên: Bấm tải lên mà quên đính kèm tệp CSV thì Server từ chối ngay ở cửa (400) chứ không đưa vào hàng đợi nền.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "type",
+                  "value": "students",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Thiếu file trả 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "39.2 [POST /import/csv] Nhập CSV Tiếng Việt chuẩn (Chọn file 01_students_tieng_viet_hop_le.csv)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/import/csv",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "import",
+                "csv"
+              ]
+            },
+            "description": "Chọn file 01_students_tieng_viet_hop_le.csv. Server nhận file phát phiếu hẹn job_id (202 Accepted) để xử lý ngầm không làm đơ giao diện.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "docs/postman/csv_samples/01_students_tieng_viet_hop_le.csv"
+                },
+                {
+                  "key": "type",
+                  "value": "students",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Nhận file trả 202 Accepted kèm job_id\", function () {",
+                  "    pm.response.to.have.status(202);",
+                  "    pm.collectionVariables.set(\"job_id\", pm.response.json().job_id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "39.3 Kiểm tra kết quả xử lý phiếu hẹn /jobs/{{job_id}}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/jobs/{{job_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "jobs",
+                "{{job_id}}"
+              ]
+            },
+            "description": "Xem kết quả xử lý ngầm: Đếm chính xác bao nhiêu sinh viên được thêm mới (imported), cập nhật (updated) và bỏ qua (skipped)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Tra cứu job trả 200 OK\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Job đã chạy xong\", function () { pm.expect(pm.response.json().status).to.eql(\"finished\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "39.4 [PHÁT HIỆN LỖI] Điện thoại Android kéo dữ liệu vừa Import CSV về kiểm tra mật khẩu điểm danh",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/pull?after_seq={{csv_seq_before}}&limit=100",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "pull"
+              ],
+              "query": [
+                {
+                  "key": "after_seq",
+                  "value": "{{csv_seq_before}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "description": "MỤC ĐÍCH BẮT LỖI: Sinh viên trong file CSV có mật khẩu điểm danh matkhau123. Khi điện thoại kéo về, phải nhận được chuỗi mã hóa mật khẩu đó. Trên code hiện tại bước này sẽ ĐỎ vì lúc nhập CSV Server quên mã hóa mật khẩu nên lúc kéo về bị xóa trắng!"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Kéo được sinh viên SV_CSV_001 kèm mật khẩu điểm danh đã mã hóa\", function () {",
+                  "    const students = pm.response.json().changes.students || [];",
+                  "    const sv = students.find(s => s.student_id === \"SV_CSV_001\");",
+                  "    pm.expect(sv, \"Phải tìm thấy SV_CSV_001 khi Android pull\").to.not.be.undefined;",
+                  "    pm.expect(sv.phone, \"Giữ nguyên số 0 đầu của SĐT\").to.eql(\"0912345678\");",
+                  "    pm.expect(sv.checkin_password, \"LỖI HIỆN TẠI: checkin_password bị mất do lưu thô chưa mã hóa!\").to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "39.5 [PHÁT HIỆN LỖI NGHIÊM TRỌNG] Giảng viên thường thử tải CSV tự phong làm SUPER_ADMIN (Chọn file 04)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/import/csv",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "import",
+                "csv"
+              ]
+            },
+            "description": "MỤC ĐÍCH BẮT LỖI BẢO MẬT: Đang dùng token Giảng viên thường ({{token_gv}}) tải file tạo tài khoản SUPER_ADMIN. Đáng lẽ phải bị chặn 403 Forbidden ngay lập tức, nhưng code hiện tại vẫn trả 202 và tạo luôn Admin tối cao!",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "docs/postman/csv_samples/04_kiem_tra_phan_quyen_leo_thang_admin.csv"
+                },
+                {
+                  "key": "type",
+                  "value": "admin",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Giảng viên thường import danh sách Admin phải bị chặn 403 Forbidden\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Câu chuyện 3 - Đồng bộ Đa thiết bị giữa Điện thoại & Server (API 35, 36, 37, 38)",
+      "item": [
+        {
+          "name": "38.1 [GET /sync/status] Lấy số thứ tự đồng bộ mới nhất (latest_seq)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "status"
+              ]
+            },
+            "description": "Trả lời giảng viên: Điện thoại hỏi Server đang ở mốc thứ tự số mấy trước khi bắt đầu đồng bộ."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Trả về 200 kèm latest_seq\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.collectionVariables.set(\"base_seq\", pm.response.json().latest_seq);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "35.1 [POST /sync/push] Máy A đẩy gói dữ liệu nhiều bảng (Môn học + Sinh viên + Ghi danh)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/push",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "push"
+              ]
+            },
+            "description": "Trả lời giảng viên: Máy giảng viên đi dạy offline xong đẩy cả Môn học, Sinh viên và Ghi danh lên trong 1 gói duy nhất. Server tự sắp xếp thứ tự cha-con để không lỗi khóa ngoại.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subjects\": [\n    {\n      \"subject_id\": \"SUB_PM_01\",\n      \"subject_name\": \"Kiểm thử Phần mềm Thực chiến\",\n      \"instructor_id\": \"ADM_001\",\n      \"created_by\": \"ADM_001\",\n      \"uuid\": \"aaaaaaaa-1111-4111-8111-111111111111\",\n      \"updated_at\": \"2026-12-10T10:00:00Z\"\n    }\n  ],\n  \"students\": [\n    {\n      \"student_id\": \"SV_PM_01\",\n      \"full_name\": \"Lê Minh Khôi\",\n      \"email\": \"khoi.lm@hkdn.edu.vn\",\n      \"phone\": \"0935123456\",\n      \"checkin_password\": \"password123\",\n      \"uuid\": \"bbbbbbbb-2222-4222-8222-222222222222\",\n      \"updated_at\": \"2026-12-10T10:00:00Z\"\n    }\n  ],\n  \"enrollments\": [\n    {\n      \"student_id\": \"SV_PM_01\",\n      \"subject_id\": \"SUB_PM_01\",\n      \"enrollment_status\": \"Enrolled\",\n      \"uuid\": \"cccccccc-3333-4333-8333-333333333333\",\n      \"updated_at\": \"2026-12-10T10:00:00Z\"\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Đồng bộ 3 bảng thành công (200)\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const d = pm.response.json();",
+                  "    pm.expect(d.latest_seq).to.be.above(Number(pm.collectionVariables.get(\"base_seq\")));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "35.2 [POST /sync/push] Xử lý xung đột 2 máy: Máy B gửi dữ liệu cũ hơn (9h < 10h) -> Bị bỏ qua",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/push",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "push"
+              ]
+            },
+            "description": "Trả lời giảng viên: Theo nguyên tắc ai sửa sau cùng người đó thắng (Last-Write-Wins), bản sửa lúc 9h cũ hơn bản 10h trên Server nên bị đưa vào skipped, giữ an toàn bản mới nhất.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"students\": [\n    {\n      \"student_id\": \"SV_PM_01\",\n      \"full_name\": \"Tên Cũ Từ Máy B Lúc 9h Sáng\",\n      \"uuid\": \"bbbbbbbb-2222-4222-8222-222222222222\",\n      \"updated_at\": \"2026-12-10T09:00:00Z\"\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Bản ghi cũ hơn bị bỏ qua (skipped = 1)\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().skipped.students).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "35.3 [POST /sync/push] Sai khóa ngoại -> Hủy toàn bộ gói (Rollback All-or-Nothing)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/push",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "push"
+              ]
+            },
+            "description": "Trả lời giảng viên: Gói dữ liệu có 1 phần tử hỏng khóa ngoại thì Server phải hủy sạch cả gói (409/403), tuyệt đối không lưu sinh viên mồ côi nửa vời.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"students\": [\n    {\n      \"student_id\": \"SV_ROLLBACK_99\",\n      \"full_name\": \"Sinh Viên Không Được Lưu Nửa Vời\",\n      \"uuid\": \"dddddddd-4444-4444-8444-444444444444\",\n      \"updated_at\": \"2026-12-10T11:00:00Z\"\n    }\n  ],\n  \"enrollments\": [\n    {\n      \"student_id\": \"SV_ROLLBACK_99\",\n      \"subject_id\": \"MON_KHONG_TON_TAI_999\",\n      \"enrollment_status\": \"Enrolled\",\n      \"uuid\": \"eeeeeeee-5555-5555-8555-555555555555\",\n      \"updated_at\": \"2026-12-10T11:00:00Z\"\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Chặn gói lỗi bằng mã 403 hoặc 409\", function () { pm.expect([403, 409]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "35.4 [POST /sync/push] Chặn Giảng viên sửa trộm chức vụ lên SUPER_ADMIN qua đường Sync",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/push",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "push"
+              ]
+            },
+            "description": "Trả lời giảng viên: Đường đồng bộ đã khóa chặt không cho phép giảng viên tự gửi trường chức vụ (role) lên để tự nâng quyền.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"admin\": [\n    {\n      \"admin_id\": \"ADM_001\",\n      \"email\": \"lecturer@hkdn.edu.vn\",\n      \"full_name\": \"Giảng Viên Mẫu\",\n      \"role\": \"SUPER_ADMIN\"\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Cố tình gửi trường role qua sync bị chặn 403\", function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "35.5 [PHÁT HIỆN LỖI] Tạo sinh viên mới tinh kèm ảnh hỏng vẫn báo 200 OK với dữ liệu mặt rỗng",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_super}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/push",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "push"
+              ]
+            },
+            "description": "MỤC ĐÍCH BẮT LỖI: Khi tạo mới hoàn toàn 1 sinh viên có gửi kèm ảnh chân dung mà ảnh bị hỏng/không trích xuất được khuôn mặt, Server lẽ ra phải báo lỗi 422 và hủy, nhưng hiện tại lại nuốt lỗi trả 200 OK và tạo sinh viên rỗng!",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"students\": [\n    {\n      \"student_id\": \"SV_ANH_LOI_01\",\n      \"full_name\": \"Sinh Viên Ảnh Hỏng\",\n      \"photo_base64\": \"day_khong_phai_chuoi_anh_base64_hop_le!!!\",\n      \"uuid\": \"ffffffff-6666-4666-8666-666666666666\",\n      \"updated_at\": \"2026-12-10T12:00:00Z\"\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Tạo sinh viên mới với ảnh hỏng phải bị từ chối 422 (hiện tại sẽ FAIL vì trả 200)\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "36.1 [GET /sync/pull] Máy B kéo thay đổi mới theo after_seq (Gom nhóm 6 bảng)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/pull?after_seq={{base_seq}}&limit=2",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "pull"
+              ],
+              "query": [
+                {
+                  "key": "after_seq",
+                  "value": "{{base_seq}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "2"
+                }
+              ]
+            },
+            "description": "Trả lời giảng viên: Kéo từng trang nhỏ 2 bản ghi để dù mạng yếu cũng không bị nghẽn, dùng next_seq để đọc tiếp trang sau không sót không trùng."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Pull trang 1 thành công (200)\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.collectionVariables.set(\"next_seq\", pm.response.json().next_seq);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "36.2 [GET /sync/pull] Kéo theo chuẩn Android Outbox (since_seq trả mảng phẳng)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/pull?since_seq={{base_seq}}&limit=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "pull"
+              ],
+              "query": [
+                {
+                  "key": "since_seq",
+                  "value": "{{base_seq}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": "Trả lời giảng viên: Khi điện thoại Android dùng tham số since_seq, Server trả về danh sách phẳng đúng thứ tự thời gian kèm nhãn INSERT hoặc DELETE để máy điện thoại cập nhật thẳng vào bộ nhớ."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Trả về mảng phẳng changes kèm new_seq\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().changes).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "36.3 [GET /sync/pull] Kiểm tra biên limit=0",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/pull?after_seq=0&limit=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "pull"
+              ],
+              "query": [
+                {
+                  "key": "after_seq",
+                  "value": "0"
+                },
+                {
+                  "key": "limit",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Trả lời giảng viên: Chặn limit <= 0 bằng mã 400 để tránh lỗi phân trang vô nghĩa."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"limit=0 phải trả 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "37.1 [POST /sync/pull] Kéo dữ liệu hợp lệ bằng phương thức POST JSON",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/pull",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "pull"
+              ]
+            },
+            "description": "Trả lời giảng viên: Hỗ trợ kéo đồng bộ qua POST JSON đồng nhất với GET.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"since_seq\": 0,\n  \"limit\": 5\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"POST /sync/pull hợp lệ trả 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "37.2 [PHÁT HIỆN LỖI SẬP 500] POST /sync/pull gửi nhầm mảng JSON [1, 2, 3]",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/pull",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "pull"
+              ]
+            },
+            "description": "MỤC ĐÍCH BẮT LỖI: Gửi nhầm danh sách [1, 2, 3] thay vì đối tượng {...}. Đáng lẽ Server phải trả 400 nhắc lỗi dữ liệu, nhưng code hiện tại bị crash văng lỗi 500 Internal Server Error!",
+            "body": {
+              "mode": "raw",
+              "raw": "[1, 2, 3]"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Gửi sai kiểu JSON phải trả 400 Bad Request (hiện tại sẽ FAIL vì sập 500)\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "37.3 [PHÁT HIỆN LỖI] POST /sync/pull gửi chuỗi JSON gõ sai cú pháp {bad_json",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_gv}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sync/pull",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sync",
+                "pull"
+              ]
+            },
+            "description": "MỤC ĐÍCH BẮT LỖI: Gõ JSON hỏng cú pháp lẽ ra phải báo 400, nhưng hiện tại Server lờ đi coi như rỗng và trả hết dữ liệu từ đầu (200 OK)!",
+            "body": {
+              "mode": "raw",
+              "raw": "{bad_json"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"JSON hỏng cú pháp phải trả 400 Bad Request (hiện tại sẽ FAIL vì trả 200)\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

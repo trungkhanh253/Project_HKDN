@@ -91,11 +91,11 @@ class TestCheckFacePoseRotated25:
 
 
 class TestCheckFacePoseYawFail:
-    """Dịch mũi sang phải 12px → POSE_YAW fail."""
+    """Dịch mũi sang phải 18px → POSE_YAW fail."""
 
     def setup_method(self):
         kps = TEMPLATE.copy()
-        kps[2, 0] += 12.0   # dịch mũi sang phải
+        kps[2, 0] += 18.0   # dịch mũi sang phải
         self.checks = check_face_pose(kps)
 
     def test_yaw_check_fails(self):

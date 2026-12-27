@@ -20,7 +20,7 @@ except ImportError:  # chạy từ thư mục khác
 
 pytestmark = pytest.mark.api
 
-D1, D2, D3 = "2026-11-02", "2026-11-03", "2026-11-04"
+D1, D2, D3 = "2026-11-02", "2026-11-09", "2026-11-16"
 
 
 def _login(api, v1, email, password):
@@ -69,8 +69,20 @@ def seeded(api, v1, super_ctx, lecturer_ctx):
     enr_uuid = {key: new_uuid() for key in enr}
 
     def subject_row(code, instructor, deleted_at=None):
-        return {"subject_id": code, "subject_name": f"ZT {code}", "instructor_id": instructor, "created_by": super_ctx.admin_id,
-                "uuid": sub_uuid[code], "updated_at": iso(-60) if not deleted_at else iso(), "deleted_at": deleted_at}
+        return {
+            "subject_id": code,
+            "subject_name": f"ZT {code}",
+            "instructor_id": instructor,
+            "created_by": super_ctx.admin_id,
+
+            "time_slot": "Thứ 2 - 07:00 đến 10:00",
+            "semester_start_date": D1,
+            "semester_end_date": D3,
+
+            "uuid": sub_uuid[code],
+            "updated_at": iso(-60) if not deleted_at else iso(),
+            "deleted_at": deleted_at,
+        }
 
     def student_row(sid, deleted_at=None):
         return {"student_id": sid, "full_name": names[sid], "email": "zt@example.com", "uuid": stu_uuid[sid],
@@ -183,24 +195,86 @@ def _by_student(body):
 
 
 def test_summary_counts(api, v1, lecturer_ctx, seeded):
-    body = _get(api, v1, lecturer_ctx.h, f"/subjects/{seeded.s1}/attendance-summary").json()
-    assert body["subject_id"] == seeded.s1 and body["total_sessions"] == 3
+    response = _get(
+        api, v1, lecturer_ctx.h,
+        f"/subjects/{seeded.s1}/attendance-summary"
+    )
+
+    assert response.status_code == 200, response.text
+
+    body = response.json()
+
+    assert body["subject_id"] == seeded.s1
+    assert body["total_sessions"] == 3
+
     rows_ = _by_student(body)
-    assert set(rows_) == {seeded.a, seeded.b, seeded.c}                                  # đủ mọi sinh viên đã ghi danh
-    a, b, c = rows_[seeded.a], rows_[seeded.b], rows_[seeded.c]
-    assert (a["present_count"], a["absent_count"], a["attendance_rate"]) == (3, 0, 1.0)
-    assert (b["present_count"], b["absent_count"]) == (2, 1)                             # 2 lần cùng ngày chỉ tính 1 buổi
-    assert b["attendance_rate"] == pytest.approx(0.6667, abs=1e-4)
-    assert (c["present_count"], c["absent_count"], c["attendance_rate"]) == (0, 3, 0.0)
+
+    assert set(rows_) == {
+        seeded.a, seeded.b, seeded.c
+    }
+
+    a = rows_[seeded.a]
+    b = rows_[seeded.b]
+    c = rows_[seeded.c]
+
+    assert (
+        a["present_count"],
+        a["absent_count"],
+        a["attendance_rate"]
+    ) == (3, 0, 1.0)
+
+    assert (
+        b["present_count"],
+        b["absent_count"]
+    ) == (2, 1)
+
+    assert b["attendance_rate"] == pytest.approx(
+        0.6667, abs=1e-4
+    )
+
+    assert (
+        c["present_count"],
+        c["absent_count"],
+        c["attendance_rate"]
+    ) == (0, 3, 0.0)
 
 
-def test_summary_date_range_and_empty(api, v1, lecturer_ctx, seeded):
+def test_summary_date_range_and_empty(
+    api, v1, lecturer_ctx, seeded
+):
     path = f"/subjects/{seeded.s1}/attendance-summary"
-    body = _get(api, v1, lecturer_ctx.h, path, date_from=D2, date_to=D3).json()
-    assert body["total_sessions"] == 2 and _by_student(body)[seeded.b]["present_count"] == 1
-    empty = _get(api, v1, lecturer_ctx.h, path, date_from="2027-01-01").json()
-    assert empty["total_sessions"] == 0 and all(i["attendance_rate"] == 0.0 and i["absent_count"] == 0 for i in empty["items"])
 
+    response = _get(
+        api, v1, lecturer_ctx.h,
+        path,
+        date_from=D2,
+        date_to=D3
+    )
+
+    assert response.status_code == 200, response.text
+
+    body = response.json()
+
+    assert body["total_sessions"] == 2
+    assert _by_student(body)[seeded.b]["present_count"] == 1
+
+    response_empty = _get(
+        api, v1, lecturer_ctx.h,
+        path,
+        date_from="2027-01-01"
+    )
+
+    assert response_empty.status_code == 200, response_empty.text
+
+    empty = response_empty.json()
+
+    assert empty["total_sessions"] == 0
+
+    assert all(
+        i["attendance_rate"] == 0.0
+        and i["absent_count"] == 0
+        for i in empty["items"]
+    )
 
 def test_summary_errors(api, v1, lecturer_ctx, seeded):
     assert _get(api, v1, lecturer_ctx.h, f"/subjects/{seeded.s2}/attendance-summary").status_code == 403

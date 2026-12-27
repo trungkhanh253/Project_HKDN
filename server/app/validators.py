@@ -85,10 +85,79 @@ def validate_student_email(email: Optional[str]) -> Tuple[bool, Optional[str]]:
     return True, None
 
 
+def validate_student_class_name(class_name: Optional[str]) -> Tuple[bool, Optional[str]]:
+    """
+    Lớp sinh viên (nếu có nhập): phải là chuỗi tối đa 100 ký tự, không chứa ký tự điều khiển.
+    """
+    if class_name is None:
+        return True, None
+
+    if not isinstance(class_name, str):
+        return False, "Trường class_name phải là chuỗi ký tự."
+
+    text = class_name.strip()
+    if not text:
+        return True, None
+
+    if len(text) > 100 or any(ord(ch) < 32 for ch in text):
+        return False, "Tên lớp (class_name) không hợp lệ (tối đa 100 ký tự, không chứa ký tự điều khiển)."
+
+    return True, None
+
+
+def validate_subject_credits(credits) -> Tuple[bool, Optional[int], Optional[str]]:
+    """
+    Số tín chỉ môn học (nếu có nhập): số nguyên từ 1 đến 30 (hoặc None).
+    """
+    if credits is None:
+        return True, None, None
+
+    if isinstance(credits, bool):
+        return False, None, "Số tín chỉ (credits) phải là số nguyên dương từ 1 đến 30."
+
+    if isinstance(credits, str):
+        stripped = credits.strip()
+        if not stripped:
+            return True, None, None
+        if not stripped.lstrip("-").isdigit():
+            return False, None, "Số tín chỉ (credits) phải là số nguyên dương từ 1 đến 30."
+        value = int(stripped)
+    elif isinstance(credits, int):
+        value = credits
+    else:
+        return False, None, "Số tín chỉ (credits) phải là số nguyên dương từ 1 đến 30."
+
+    if value < 1 or value > 30:
+        return False, None, "Số tín chỉ (credits) phải nằm trong khoảng từ 1 đến 30."
+
+    return True, value, None
+
+
+def validate_subject_description(description) -> Tuple[bool, Optional[str], Optional[str]]:
+    """
+    Mô tả môn học (nếu có nhập): chuỗi tối đa 2000 ký tự (hoặc None).
+    """
+    if description is None:
+        return True, None, None
+
+    if not isinstance(description, str):
+        return False, None, "Mô tả môn học (description) phải là chuỗi ký tự."
+
+    text = description.strip()
+    if not text:
+        return True, None, None
+
+    if len(text) > 2000:
+        return False, None, "Mô tả môn học (description) không được vượt quá 2000 ký tự."
+
+    return True, text, None
+
+
 def validate_student_fields(
     full_name: Optional[str] = None,
     phone: Optional[str] = None,
     email: Optional[str] = None,
+    class_name: Optional[str] = None,
     require_full_name: bool = True,
 ) -> Optional[str]:
     """
@@ -107,6 +176,11 @@ def validate_student_fields(
 
     if email is not None:
         ok, err = validate_student_email(email)
+        if not ok:
+            return err
+
+    if class_name is not None:
+        ok, err = validate_student_class_name(class_name)
         if not ok:
             return err
 

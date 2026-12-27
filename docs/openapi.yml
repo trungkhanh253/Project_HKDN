@@ -3,32 +3,62 @@ info:
   title: API Hệ thống Điểm danh Sinh trắc học (Project_HKDN)
   version: 1.3.0
   description: 'Tài liệu API Project_HKDN - Server nhóm 1.Tích hợp Android nhóm 2 và Face Service nhóm 3. QUY ƯỚC:
-    - Base path: /api/v1. - Xác thực bằng Bearer JWT ở các API yêu cầu token. - ADMIN thao tác trong phạm vi được
-    phân quyền. - SUPER_ADMIN có quyền quản trị toàn hệ thống. - x-status: implemented là route đã đăng ký trong
-    routes.py hoặc checkins.py. - Tài liệu chỉ liệt kê các route nghiệp vụ đã triển khai. - Danh sách sử dụng limit,
-    offset và các bộ lọc của từng API. - Cú pháp sort: field:asc hoặc field:desc. - Phân trang thông thường mặc
-    định 100, tối đa 500; một số danh sách mặc định 50. - HTTP status của DELETE phụ thuộc từng endpoint. FACE REGISTRATION:
-    - POST /students multipart/form-data nhận trường photo. - PUT /students/{student_id} multipart/form-data đổi
-    ảnh. - Ảnh JPEG hoặc PNG, tối đa 5MB và 20 triệu pixel. - Face Service sinh vector 192 và 512. - Kiểm tra trùng
-    SHA-256 ảnh gốc và cosine similarity. - Ngưỡng chống trùng mặc định 0.40. - FACE_ALREADY_REGISTERED trả HTTP
-    409. - details.student_id có thể null do phân quyền. ONLINE ATTENDANCE: - POST /attendance/face nhận ảnh khuôn
-    mặt. - POST /attendance có ảnh cũng kích hoạt xác thực. - API hiện tại yêu cầu student_id và xác thực 1:1. -
-    Matching sử dụng vector 512, ngưỡng mặc định 0.40. - Không ghi nhận điểm danh khi xác thực thất bại. - Ngày
-    giờ tự sinh khi điểm danh bằng ảnh theo UTC+7. - Chống trùng bản ghi bằng UUID. OFFLINE ATTENDANCE: - Android
-    sử dụng vector 192 đã đồng bộ. - Matching thực hiện trên thiết bị. - Đồng bộ kết quả lên Server khi có mạng.
-    - Ngưỡng matching Android do nhóm 2 quản lý. SYNC: - Hỗ trợ Outbox List và Grouped Object. - Hỗ trợ Last-Write-Wins
-    và Soft Delete. - Server quản lý global sequence. - Pull với since_seq trả Flat List. - Pull với after_seq mặc
-    định trả Grouped Object. - Android lưu new_seq sau khi áp dụng thành công dữ liệu. - Không dùng latest_seq thay
-    cho cursor. - Pull không trả face_embedding_512. - Push không cho client trực tiếp ghi đè vector 512. - Outbox
-    có thể thành công từng phần. LƯU Ý TRIỂN KHAI: - Sync ảnh Base64 có thể thử sinh vector 512 nhưng thất bại không
-    nhất thiết làm toàn bộ request Sync thất bại. - Sync Push chưa áp dụng đầy đủ cơ chế chống trùng của API đăng
-    ký bằng ảnh. - Không giả định mọi API đều loại bỏ dữ liệu sinh trắc học. - Các ví dụ trong tài liệu là dữ liệu
-    minh họa.
+    - Base path: /api/v1. 
+    - Xác thực bằng Bearer JWT ở các API yêu cầu token. 
+    - ADMIN thao tác trong phạm vi được phân quyền. 
+    - SUPER_ADMIN có quyền quản trị toàn hệ thống. 
+    - x-status: implemented là route đã đăng ký trong các Blueprint của Server. 
+    - Tài liệu chỉ liệt kê các route nghiệp vụ đã triển khai. 
+    - Danh sách sử dụng limit, offset và các bộ lọc của từng API. 
+    - Cú pháp sort: field:asc hoặc field:desc. 
+    - Phân trang thông thường mặc định 100, tối đa 500; một số danh sách mặc định 50. 
+    - HTTP status của DELETE phụ thuộc từng endpoint. 
+    FACE REGISTRATION:
+    - POST /students multipart/form-data nhận trường photo. 
+    - PUT /students/{student_id} multipart/form-data đổi ảnh. 
+    - Ảnh JPEG hoặc PNG, tối đa 5MB và 20 triệu pixel. 
+    - Face Service sinh vector 192 và 512. 
+    - Kiểm tra trùng SHA-256 ảnh gốc và cosine similarity. 
+    - Ngưỡng chống trùng mặc định 0.40. 
+    - FACE_ALREADY_REGISTERED trả HTTP 409. 
+    - details.student_id có thể null do phân quyền. 
+    ONLINE ATTENDANCE: 
+    - POST /attendance/face nhận ảnh khuôn mặt. 
+    - POST /attendance có ảnh cũng kích hoạt xác thực. 
+    - POST /attendance/face yêu cầu student_id và xác thực 1:1.
+    - POST /attendance/face/identify nhận subject_id và ảnh, tự nhận diện 1:N trong môn học.
+    - API nhận diện tự động trả lại bản ghi có sẵn nếu sinh viên đã điểm danh môn đó trong ngày (UTC+7).
+    - FACE_QUALITY_FAILED (422) kèm error.details.reason là mã lỗi chất lượng từ Face Service;
+    FACE_NOT_DETECTED chỉ khi không tìm thấy khuôn mặt.
+    - Matching sử dụng vector 512, ngưỡng mặc định 0.40. 
+    - Không ghi nhận điểm danh khi xác thực thất bại. 
+    - Ngày giờ tự sinh khi điểm danh bằng ảnh theo UTC+7. 
+    - Chống trùng bản ghi bằng UUID. 
+    OFFLINE ATTENDANCE: 
+    - Android sử dụng vector 192 đã đồng bộ. 
+    - Matching thực hiện trên thiết bị. 
+    - Đồng bộ kết quả lên Server khi có mạng.
+    - Ngưỡng matching Android do nhóm 2 quản lý. 
+    SYNC: 
+    - Hỗ trợ Outbox List và Grouped Object. 
+    - Hỗ trợ Last-Write-Wins và Soft Delete. 
+    - Server quản lý global sequence. 
+    - Pull với since_seq trả Flat List. 
+    - Pull với after_seq mặc định trả Grouped Object. 
+    - Android lưu new_seq sau khi áp dụng thành công dữ liệu. 
+    - Không dùng latest_seq thay cho cursor. 
+    - Pull trả face_embedding_512 và face_embedding_512_model cho dữ liệu sinh viên được phép đồng bộ.
+    - Push không cho client trực tiếp ghi đè vector 512. 
+    - Outbox có thể thành công từng phần. 
+    LƯU Ý TRIỂN KHAI: 
+    - Sync ảnh Base64 có thể thử sinh vector 512 nhưng thất bại không nhất thiết làm toàn bộ request Sync thất bại. 
+    - Sync Push chưa áp dụng đầy đủ cơ chế chống trùng của API đăng ký bằng ảnh. 
+    - Không giả định mọi API đều loại bỏ dữ liệu sinh trắc học. - Các ví dụ trong tài liệu là dữ liệu minh họa.
 
-    Bản tích hợp 12/12/2026: Student accounts, Student self-service, Attendance Sessions, Collaboration. x-status
-    implemented chỉ biểu thị code đã được hướng dẫn tích hợp, không chứng nhận kiểm thử runtime. QR/Exceptions và
-    Admin Lifecycle API chưa đưa vào. Các API mới chỉ có prefix /api/v1. Bản đối chiếu từ OpenAPI gần nhất đã gửi,
-    source nhóm 2 và các đoạn code tích hợp; cần đối chiếu lại source nhóm 1 hiện hành trước khi phát hành.'
+    Bản tích hợp 12/12/2026: Student accounts, Student self-service, Attendance Sessions, Collaboration (bao gồm 5 API
+    Remote Attendance Exceptions có route trong source). Context Policy đã có route; QR Attendance đã triển khai 4 API trực tuyến; Admin Lifecycle API chưa đưa vào.
+    Các API mới chỉ có prefix /api/v1. Bản đối chiếu từ OpenAPI gần nhất đã gửi, source nhóm 2 và các đoạn code tích
+    hợp; cần đối chiếu lại source nhóm 1 hiện hành trước khi phát hành.'
 servers:
 - url: http://localhost:5001/api/v1
   description: Integration test (database attendance_collaboration_test)
@@ -58,6 +88,8 @@ tags:
 - name: Student self-service
 - name: Attendance sessions
 - name: Collaboration
+- name: QR Attendance
+  description: Điểm danh QR trực tuyến kết hợp Context Policy và xác thực khuôn mặt.
 components:
   securitySchemes:
     BearerAuth:
@@ -86,6 +118,12 @@ components:
             details:
               type: object
               nullable: true
+              additionalProperties: true
+              properties:
+                reason:
+                  type: string
+                  description: Mã nguyên nhân chất lượng gốc từ Face Service khi code là FACE_QUALITY_FAILED.
+                  example: MASK_DETECTED
     AdminRecord:
       type: object
       required:
@@ -181,8 +219,8 @@ components:
           example: Nhập môn Lập trình
         time_slot:
           type: string
-          nullable: true
-          example: Thứ 2 (07:30 - 09:30)
+          example: 'Thứ 3 - 09:30 đến 11:30'
+          description: Lịch học theo thứ trong tuần và giờ bắt đầu, giờ kết thúc. Hỗ trợ cả định dạng có dấu ngoặc.
         created_by:
           type: string
           nullable: true
@@ -209,6 +247,19 @@ components:
           type: string
           nullable: true
           example: 30/11/2026
+        credits:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 30
+          description: Số tín chỉ của môn học
+          example: 3
+        description:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: Mô tả chi tiết môn học
+          example: Môn học cơ sở ngành về lập trình hướng đối tượng.
         uuid:
           type: string
           format: uuid
@@ -222,10 +273,25 @@ components:
           format: date-time
           nullable: true
           example: null
+        
         seq:
           type: integer
           readOnly: true
           example: 2
+    SubjectRecordWithStudentCount:
+      allOf:
+      - $ref: '#/components/schemas/SubjectRecord'
+      - type: object
+        required:
+        - student_count
+        properties:
+          student_count:
+            type: integer
+            minimum: 0
+            readOnly: true
+            example: 35
+            description: Số sinh viên đang ghi danh vào môn học. Chỉ tính ghi danh có trạng thái Enrolled, chưa bị xóa mềm và sinh viên chưa bị xóa mềm. Trả về 0 nếu không có sinh viên đang ghi danh.
+
     StudentRecord:
       type: object
       required:
@@ -246,6 +312,12 @@ components:
           type: string
           nullable: true
           example: 0912345678
+        class_name:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: Lớp sinh hoạt của sinh viên
+          example: 22DTHD1
         photo_path:
           type: string
           nullable: true
@@ -439,6 +511,14 @@ components:
         has_iris:
           type: integer
           default: 0
+        is_active:
+          type: boolean
+          description: Trạng thái hoạt động của tài khoản quản trị viên
+          example: true
+        has_face_embedding:
+          type: boolean
+          description: Cho biết quản trị viên đã đăng ký dữ liệu khuôn mặt 512 chiều hay chưa
+          example: false
         uuid:
           type: string
           format: uuid
@@ -478,6 +558,12 @@ components:
           type: string
           nullable: true
           example: 0912345678
+        class_name:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: Lớp sinh hoạt của sinh viên
+          example: 22DTHD1
         photo_path:
           type: string
           nullable: true
@@ -519,6 +605,7 @@ components:
           type: integer
         offset:
           type: integer
+    
     SubjectList:
       type: object
       required:
@@ -532,7 +619,7 @@ components:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/SubjectRecord'
+            $ref: '#/components/schemas/SubjectRecordWithStudentCount'
         total:
           type: integer
           description: Tổng số bản ghi khớp bộ lọc (chưa phân trang)
@@ -548,7 +635,8 @@ components:
         subjects:
           type: array
           items:
-            $ref: '#/components/schemas/SubjectRecord'
+            $ref: '#/components/schemas/SubjectRecordWithStudentCount'
+
     AdminList:
       type: object
       required:
@@ -592,6 +680,11 @@ components:
         phone:
           type: string
           nullable: true
+        class_name:
+          type: string
+          nullable: true
+          maxLength: 100
+          example: 22DTHD1
         subject_id:
           type: string
           nullable: true
@@ -621,6 +714,11 @@ components:
         phone:
           type: string
           nullable: true
+        class_name:
+          type: string
+          nullable: true
+          maxLength: 100
+          example: 22DTHD2
         checkin_password:
           type: string
           nullable: true
@@ -643,18 +741,27 @@ components:
           example: Nhập môn Lập trình
         time_slot:
           type: string
-          nullable: true
-          example: Thứ 2 (07:30 - 09:30)
+          example: 'Thứ 3 - 09:30 đến 11:30'
+          description: Lịch học theo thứ trong tuần và giờ bắt đầu, giờ kết thúc. Hỗ trợ cả định dạng có dấu ngoặc.
         instructor_id:
           type: string
-          nullable: true
-          description: Giảng viên phụ trách (FK admin.admin_id). ADMIN tạo môn thì server tự gán là chính họ.
+          minLength: 1
+          pattern: '\S'
+          description: >-
+            Mã giảng viên phụ trách. Nếu gửi, mã phải tồn tại.
+            Giá trị null, rỗng, chỉ có khoảng trắng hoặc mã không tồn tại
+            trả về 422 với thông báo “Mã giảng viên không tồn tại.”.
+            Khi bỏ qua, server gán người tạo làm giảng viên phụ trách.
+            Với tài khoản ADMIN, server luôn gán môn cho chính người tạo.
           example: ADM_001
         subject_status:
           type: string
+          enum: [ASSIGNED, UNASSIGNED, ACTIVE]
           default: ACTIVE
           example: ASSIGNED
-          description: Tạo mới mặc định ACTIVE; khôi phục bản ghi xóa mềm mặc định ASSIGNED.
+          description: >-
+            Tạo mới mặc định ACTIVE. Khi khôi phục môn đã xóa mềm,
+            giá trị mặc định là ASSIGNED. Giá trị ngoài danh sách trả về 422.
         semester_start_date:
           type: string
           nullable: true
@@ -663,6 +770,17 @@ components:
           type: string
           nullable: true
           example: 30/11/2026
+        credits:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 30
+          example: 3
+        description:
+          type: string
+          nullable: true
+          maxLength: 2000
+          example: Môn học nhập môn lập trình Python.
     SubjectUpdate:
       type: object
       description: Chỉ cập nhật các trường được gửi.
@@ -672,16 +790,27 @@ components:
           example: Nhập môn Lập trình
         time_slot:
           type: string
-          nullable: true
-          example: Thứ 2 (07:30 - 09:30)
+          example: 'Thứ 3 - 09:30 đến 11:30'
+          description: Lịch học theo thứ trong tuần và giờ bắt đầu, giờ kết thúc. Hỗ trợ cả định dạng có dấu ngoặc.
         instructor_id:
           type: string
-          nullable: true
-          description: Giảng viên phụ trách (FK admin.admin_id). ADMIN tạo môn thì server tự gán là chính họ.
+          minLength: 1
+          pattern: '\S'
+          description: >-
+            Bỏ qua trường này để giữ nguyên giảng viên hiện tại.
+            Nếu gửi, mã phải tồn tại. Giá trị null, rỗng, chỉ có khoảng trắng
+            hoặc mã không tồn tại trả về 422 với thông báo
+            “Mã giảng viên không tồn tại.”.
+            SUPER_ADMIN có thể đổi giảng viên phụ trách.
+            Khi ADMIN sửa môn của mình, môn vẫn thuộc ADMIN đó.
           example: ADM_001
         subject_status:
           type: string
+          enum: [ASSIGNED, UNASSIGNED, ACTIVE]
           example: ASSIGNED
+          description: >-
+            Bỏ qua trường này để giữ nguyên trạng thái hiện tại.
+            Giá trị ngoài danh sách trả về 422.
         semester_start_date:
           type: string
           nullable: true
@@ -690,6 +819,17 @@ components:
           type: string
           nullable: true
           example: 30/11/2026
+        credits:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 30
+          example: 4
+        description:
+          type: string
+          nullable: true
+          maxLength: 2000
+          example: Cập nhật mô tả môn học.
     EnrolledStudent:
       allOf:
       - $ref: '#/components/schemas/StudentRecord'
@@ -802,9 +942,11 @@ components:
         total_sessions:
           type: integer
           minimum: 0
-          description: Tổng số buổi học theo lịch cố định hằng tuần, được tính từ time_slot, semester_start_date
-            và semester_end_date trong khoảng thời gian lọc. Chỉ tính các buổi đã kết thúc theo giờ Việt Nam (UTC+7),
-            kể cả khi không có sinh viên điểm danh.
+          description: |
+            Tổng số buổi học theo lịch đã kết thúc trong khoảng
+            thời gian thống kê, dựa trên lịch học và thời gian
+            học kỳ của môn. Không phụ thuộc vào việc buổi học
+            có phát sinh lượt điểm danh hay không.
           example: 12
         items:
           type: array
@@ -910,7 +1052,7 @@ components:
       items:
         type: number
         format: float
-      description: Vector dành cho Server Online.
+      description: Vector khuôn mặt 512 chiều phục vụ Server Online và Android Standalone.
     StudentMutationResponse:
       type: object
       properties:
@@ -922,7 +1064,7 @@ components:
         message:
           type: string
         student:
-          $ref: '#/components/schemas/StudentRecord'
+          $ref: '#/components/schemas/StudentPublic'
       required:
       - status
       - message
@@ -940,6 +1082,9 @@ components:
           type: string
         phone:
           type: string
+        class_name:
+          type: string
+          example: 22DTHD1
         subject_id:
           type: string
           example: CN2222
@@ -954,12 +1099,29 @@ components:
       - photo
     StudentPhotoUpdate:
       type: object
+      additionalProperties: false
+      minProperties: 1
       properties:
+        full_name:
+          type: string
+          example: Nguyễn Văn A
+
+        email:
+          type: string
+          format: email
+          example: student@example.com
+
+        phone:
+          type: string
+          example: '0901234567'
+
+        class_name:
+          type: string
+          example: 22DTHD1
+
         photo:
           type: string
           format: binary
-      required:
-      - photo
     FaceAttendanceRequest:
       type: object
       properties:
@@ -995,6 +1157,59 @@ components:
         - photo
       - required:
         - file
+    IdentifyFaceAttendanceRequest:
+      type: object
+      required:
+      - subject_id
+      properties:
+        subject_id:
+          type: string
+          example: CN2222
+        image:
+          type: string
+          format: binary
+        photo:
+          type: string
+          format: binary
+        file:
+          type: string
+          format: binary
+      anyOf:
+      - required: [image]
+      - required: [photo]
+      - required: [file]
+    IdentifyFaceAttendanceResponse:
+      allOf:
+      - $ref: '#/components/schemas/AttendanceResponse'
+      - type: object
+        required: [already_checked_in, student_id, full_name, subject_id, checkin_time, checkin_date, score, threshold, model]
+        properties:
+          already_checked_in:
+            type: boolean
+            description: true nếu đã có bản ghi điểm danh của sinh viên/môn/ngày, không tạo mới.
+          student_id:
+            type: string
+            example: SV2026001
+          full_name:
+            type: string
+            nullable: true
+            example: Nguyễn Văn A
+          subject_id:
+            type: string
+            example: CN2222
+          checkin_time:
+            type: string
+            example: '08:30:15'
+          checkin_date:
+            type: string
+            description: Ngày lưu trong bản ghi điểm danh (YYYY-MM-DD; dữ liệu cũ có thể là DD/MM/YYYY).
+            example: '2026-12-30'
+          threshold:
+            type: number
+            example: 0.40
+          model:
+            type: string
+            enum: [mbf, r50]
     AttendanceResponse:
       type: object
       properties:
@@ -1057,6 +1272,12 @@ components:
           type: string
           nullable: true
           example: 0912345678
+        class_name:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: Lớp sinh hoạt của sinh viên
+          example: 22DTHD1
         photo_path:
           type: string
           nullable: true
@@ -1065,6 +1286,17 @@ components:
           description: Chỉ trả khi là hash hợp lệ.
         face_embedding:
           $ref: '#/components/schemas/Vector192'
+        face_embedding_512:
+          $ref: '#/components/schemas/Vector512'
+        face_embedding_512_model:
+          type: string
+          nullable: true
+          enum:
+          - r50
+          - mbf
+          - null
+          description: Model tạo vector 512.
+          example: mbf
         uuid:
           type: string
           format: uuid
@@ -1122,6 +1354,7 @@ components:
         payload:
           type: object
           additionalProperties: true
+          description: Khi table_name là students, dữ liệu trả về tuân theo StudentSyncRecord và bao gồm vector 192, vector 512 cùng model tương ứng.
         updated_at:
           $ref: '#/components/schemas/SyncTimestamp'
         seq:
@@ -1286,6 +1519,14 @@ components:
         has_iris:
           type: integer
           default: 0
+        is_active:
+          type: boolean
+          description: Trạng thái hoạt động của tài khoản quản trị viên
+          example: true
+        has_face_embedding:
+          type: boolean
+          description: Cho biết quản trị viên đã đăng ký dữ liệu khuôn mặt 512 chiều hay chưa
+          example: false
         uuid:
           type: string
           format: uuid
@@ -1317,8 +1558,8 @@ components:
           example: Nhập môn Lập trình
         time_slot:
           type: string
-          nullable: true
-          example: Thứ 2 (07:30 - 09:30)
+          example: 'Thứ 3 - 09:30 đến 11:30'
+          description: Lịch học theo thứ trong tuần và giờ bắt đầu, giờ kết thúc. Hỗ trợ cả định dạng có dấu ngoặc.
         created_by:
           type: string
           nullable: true
@@ -1345,6 +1586,19 @@ components:
           type: string
           nullable: true
           example: 30/11/2026
+        credits:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 30
+          description: Số tín chỉ của môn học
+          example: 3
+        description:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: Mô tả chi tiết môn học
+          example: Môn học cơ sở ngành về lập trình hướng đối tượng.
         uuid:
           type: string
           format: uuid
@@ -1777,6 +2031,144 @@ components:
       - contract
       - enabled
       - tables
+    CollaborationSubmit:
+      type: object
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        subject_id:
+          type: string
+          maxLength: 255
+        session_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - ATTENDANCE
+          - FACE_UPDATE
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 1000
+        photo:
+          type: string
+          format: binary
+          description: Ảnh minh chứng JPEG/PNG 32–1024px, 100 bytes–256KiB, tổng multipart <= 280000 bytes; server chuẩn hóa về JPEG RGB chất lượng 80.
+      required:
+      - request_id
+      - subject_id
+      - session_id
+      - kind
+      - reason
+      - photo
+    CollaborationException:
+      type: object
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        student_id:
+          type: string
+        subject_id:
+          type: string
+        session_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - ATTENDANCE
+          - FACE_UPDATE
+        reason:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - PENDING
+          - APPROVED
+          - REJECTED
+        note:
+          type: string
+          nullable: true
+        face_update_authorized:
+          type: boolean
+      required:
+      - request_id
+      - student_id
+      - subject_id
+      - session_id
+      - kind
+      - reason
+      - created_at
+      - status
+      - note
+      - face_update_authorized
+    CollaborationExceptionPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/CollaborationException'
+        offset:
+          type: integer
+          format: int64
+          minimum: 0
+        has_more:
+          type: boolean
+      required:
+      - items
+      - offset
+      - has_more
+    CollaborationDecision:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        decision:
+          type: string
+          enum:
+          - APPROVED
+          - REJECTED
+        note:
+          type: string
+          minLength: 10
+          maxLength: 1000
+        status:
+          type: string
+          nullable: true
+          enum:
+          - ON_TIME
+          - LATE
+          - EXCUSED
+          - ABSENT
+          - null
+        expected_result_version:
+          type: integer
+          format: int64
+          minimum: 0
+        expected_session_version:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - event_id
+      - decision
+      - note
+      - status
+      - expected_result_version
+      - expected_session_version
     IntegratedAttendanceSession:
       type: object
       properties:
@@ -1997,8 +2389,10 @@ paths:
       tags:
       - Authentication
       summary: Đăng nhập Admin / Giảng viên hoặc Student
-      description: Admin dùng định danh hiện có; Student dùng email đăng nhập trong student_accounts. Student nhận
-        token riêng với role STUDENT. Không gửi password hash thay mật khẩu.
+      description: 'Admin dùng định danh hiện có; Student dùng email đăng nhập trong student_accounts. Student và SUPER_ADMIN nhận
+        cặp `access_token` + `refresh_token` ngay sau khi đúng mật khẩu. Tài khoản Giảng viên (`role = ADMIN`) đã đăng ký khuôn mặt
+        sẽ chỉ nhận `face_verify_token` ngắn hạn (`requires_face_verification = true`, hiệu lực 300s, không có quyền gọi API nghiệp vụ)
+        để gửi tiếp lên `POST /api/v1/auth/face-verify` nhận token chính thức. Không gửi password hash thay mật khẩu.'
       requestBody:
         required: true
         content:
@@ -2031,11 +2425,18 @@ paths:
               email: admin@hkdn.edu.vn
               password: admin123
       responses:
+        '403':
+          description: 'FORBIDDEN (`ACCOUNT_DISABLED`, `FACE_NOT_REGISTERED` khi bật bắt buộc giảng viên phải đăng ký khuôn mặt trước)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '200':
-          description: Đăng nhập thành công
+          description: Đăng nhập thành công (hoặc chuyển sang bước 2 xác thực khuôn mặt đối với Giảng viên)
           content:
             application/json:
               example:
+                requires_face_verification: false
                 access_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
                 refresh_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
                 token_type: Bearer
@@ -2047,9 +2448,17 @@ paths:
                   full_name: Quản Trị Viên Hệ Thống (Super Admin)
                   role: SUPER_ADMIN
                   is_first_login: 0
+                  has_face_embedding: false
               schema:
                 type: object
                 properties:
+                  requires_face_verification:
+                    type: boolean
+                    description: '`true` nếu tài khoản Giảng viên cần xác thực khuôn mặt bước 2 tại `/api/v1/auth/face-verify` để lấy token chính thức.'
+                    example: false
+                  face_verify_token:
+                    type: string
+                    description: JWT tạm thời (hiệu lực 300s, chỉ dùng tại `POST /api/v1/auth/face-verify` khi `requires_face_verification = true`).
                   access_token:
                     type: string
                   refresh_token:
@@ -2060,13 +2469,13 @@ paths:
                   expires_in:
                     type: integer
                     example: 3600
+                  message:
+                    type: string
                   admin:
                     $ref: '#/components/schemas/LoginAdmin'
                   student:
                     $ref: '#/components/schemas/IntegratedStudentIdentity'
                 required:
-                - access_token
-                - refresh_token
                 - token_type
                 - expires_in
                 oneOf:
@@ -2167,6 +2576,12 @@ paths:
       security:
       - BearerAuth: []
       responses:
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '200':
           description: Thành công
           content:
@@ -2566,7 +2981,13 @@ paths:
         required: false
         schema:
           type: string
-        description: Từ khóa tìm kiếm (theo mã SV, họ tên, email, sđt)
+        description: Từ khóa tìm kiếm (theo mã SV, họ tên, email, sđt, lớp)
+      - name: class_name
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Lọc gần đúng theo tên lớp sinh viên (vd 22DTHD1)
       - name: sort
         in: query
         required: false
@@ -2692,6 +3113,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: >
+            FACE_SERVICE_ERROR,
+            FACE_SERVICE_AUTH_ERROR,
+            FACE_SERVICE_MODEL_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: 'Mã lỗi: FACE_SERVICE_UNAVAILABLE.'
           content:
@@ -2714,8 +3144,16 @@ paths:
       tags:
       - Subjects
       summary: Danh sách môn học
-      description: 'Lọc thêm `status` và `instructor_id`. `sort` hợp lệ: `subject_id`, `subject_name`, `updated_at`.
-        ADMIN chỉ thấy môn của mình.'
+      description: |
+        Lọc thêm `status` và `instructor_id`.
+        `sort` hợp lệ: `subject_id`, `subject_name`, `updated_at`.
+        ADMIN chỉ thấy môn của mình.
+
+        Mỗi môn học trong `items` và `subjects` có trường `student_count`,
+        thể hiện số sinh viên hiện đang ghi danh vào môn học.
+        Không tính ghi danh đã bị xóa mềm, ghi danh không có trạng thái
+        Enrolled hoặc sinh viên đã bị xóa mềm.
+        Môn học không có sinh viên đang ghi danh trả về `student_count: 0`.
       x-status: implemented
       security:
       - BearerAuth: []
@@ -2831,11 +3269,17 @@ paths:
       schema:
         type: string
         example: IT001
+    
     get:
       tags:
       - Subjects
       summary: Chi tiết một môn học
-      description: Yêu cầu Bearer Access Token hợp lệ để truy cập thông tin chi tiết môn học.
+      description: |
+        Yêu cầu Bearer Access Token hợp lệ để truy cập thông tin chi tiết môn học.
+
+        Đối tượng `subject` bao gồm trường `student_count`,
+        thể hiện số sinh viên hiện đang ghi danh vào môn học.
+        Trả về 0 nếu không có sinh viên đang ghi danh.
       x-status: implemented
       security:
       - BearerAuth: []
@@ -2848,9 +3292,10 @@ paths:
                 type: object
                 properties:
                   subject:
-                    $ref: '#/components/schemas/SubjectRecord'
+                    $ref: '#/components/schemas/SubjectRecordWithStudentCount'
                 required:
                 - subject
+
         '401':
           description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN, UNAUTHORIZED.'
           content:
@@ -3103,12 +3548,25 @@ paths:
       tags:
       - Subjects
       summary: Hủy ghi danh sinh viên khỏi môn (xóa mềm)
+      description: |
+        Hủy ghi danh sinh viên khỏi môn học bằng cơ chế xóa mềm.
+
+        Sau khi hủy ghi danh:
+        - Sinh viên không còn trong danh sách đang ghi danh của môn học.
+        - Sinh viên không còn được tính vào `student_count`.
+        - Các lượt điểm danh đã phát sinh trước đó vẫn được lưu giữ.
+        - Không xóa lịch sử điểm danh của sinh viên.
+        - Sinh viên không còn xuất hiện trong báo cáo `attendance-summary`
+          dành cho danh sách sinh viên đang ghi danh.
+        - Có thể ghi danh lại sinh viên vào môn học khi cần thiết.
+
+        Trả về HTTP 204 khi hủy ghi danh thành công.
       x-status: implemented
       security:
       - BearerAuth: []
       responses:
         '204':
-          description: Thành công, không có nội dung trả về
+          description: Thành công, không có nội dung trả về. Lịch sử điểm danh trước đó vẫn được lưu giữ.
         '401':
           description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN, UNAUTHORIZED.'
           content:
@@ -3137,10 +3595,19 @@ paths:
     get:
       tags:
       - Attendance
+      
       summary: Lịch sử điểm danh
-      description: 'Lọc theo `subject_id`, `student_id`, khoảng ngày. `sort` hợp lệ: `checkin_date`, `checkin_time`,
-        `updated_at` (mặc định `-checkin_date`). ADMIN chỉ thấy môn của mình.'
+      description: |
+        Lọc theo `subject_id`, `student_id`, khoảng ngày.
+        `sort` hợp lệ: `checkin_date`, `checkin_time`, `updated_at`
+        (mặc định `-checkin_date`).
+        ADMIN chỉ thấy môn của mình.
+
+        Lịch sử điểm danh không phụ thuộc vào trạng thái ghi danh hiện tại.
+        Các lượt điểm danh chưa bị xóa mềm của sinh viên đã hủy ghi danh
+        vẫn được trả về nếu khớp bộ lọc và phạm vi phân quyền.
       x-status: implemented
+
       security:
       - BearerAuth: []
       parameters:
@@ -3240,7 +3707,7 @@ paths:
     post:
       tags:
       - Attendance
-      summary: Ghi nhận điểm danh sinh viên (có kiểm tra phân quyền và chống trùng uuid)
+      summary: Ghi nhận điểm danh sinh viên (có kiểm tra phân quyền và chống điểm danh trùng)
       security:
       - BearerAuth: []
       requestBody:
@@ -3275,7 +3742,7 @@ paths:
                   seq: 601
                 score: 0.8521
         '200':
-          description: Bản ghi đã tồn tại theo UUID.
+          description: Bản ghi đã tồn tại theo UUID hoặc theo sinh viên, môn học và ngày điểm danh.
           content:
             application/json:
               schema:
@@ -3283,7 +3750,7 @@ paths:
               example:
                 status: already_exists
                 created: false
-                message: Ghi nhận điểm danh bằng khuôn mặt thành công.
+                message: Bản ghi điểm danh đã tồn tại.
                 checkin:
                   checkin_id: 1
                   student_id: TV4_TEST_002
@@ -3320,8 +3787,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: 'Mã lỗi: FACE_NOT_DETECTED, FACE_VERIFICATION_FAILED, MISSING_IMAGE, STUDENT_NOT_ENROLLED,
-            VALIDATION_ERROR.'
+          description: 'Mã lỗi: FACE_NOT_DETECTED, FACE_QUALITY_FAILED (details.reason), MULTIPLE_FACES, INVALID_IMAGE, FACE_VERIFICATION_FAILED, MISSING_IMAGE, STUDENT_NOT_ENROLLED,
+            MISSING_VECTOR_512, MISSING_MODEL_512, VALIDATION_ERROR.'
           content:
             application/json:
               schema:
@@ -3346,9 +3813,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
-      description: API yêu cầu student_id và subject_id. Xác thực khuôn mặt hiện tại là 1:1. Có thể gửi image, photo
-        hoặc file. Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh. Không lưu điểm danh nếu xác thực thất bại. Chống
-        trùng theo UUID. JSON không thực hiện matching phía Server; bắt buộc truyền ngày và giờ điểm danh.
+      description: >-
+        API yêu cầu student_id và subject_id.
+        Xác thực khuôn mặt hiện tại là 1:1.
+        Có thể gửi image, photo hoặc file.
+        Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh.
+        Không lưu điểm danh nếu xác thực thất bại.
+        Chống trùng theo UUID và kiểm tra bản ghi chưa bị
+        xóa mềm theo sinh viên, môn học và ngày điểm danh.
+        Nếu đã tồn tại, trả về HTTP 200 cùng bản ghi cũ,
+        không tạo bản ghi mới và không ghi đè giờ điểm danh.
+        JSON không thực hiện matching phía Server;
+        bắt buộc truyền ngày và giờ điểm danh.
     get:
       tags:
       - Attendance
@@ -3437,10 +3913,26 @@ paths:
     get:
       tags:
       - Attendance
+      
       summary: Thống kê điểm danh của một môn
-      description: Mỗi sinh viên đã ghi danh một dòng. Số buổi tính từ các ngày có điểm danh của môn (xem `total_sessions`).
+      description: |
+        Mỗi sinh viên hiện đang ghi danh vào môn học được hiển thị một dòng.
+        Chỉ tính ghi danh có trạng thái Enrolled, chưa bị xóa mềm
+        và sinh viên chưa bị xóa mềm.
+
+        Số buổi học được tính dựa trên lịch học của môn,
+        ngày bắt đầu và ngày kết thúc học kỳ.
+        Chỉ tính các buổi học theo lịch đã kết thúc
+        trong khoảng thời gian được yêu cầu.
+        Các buổi học không phát sinh lượt điểm danh
+        vẫn được tính nếu đáp ứng các điều kiện trên.
         Dùng `date_from` và `date_to` để giới hạn.
+
+        Sinh viên đã hủy ghi danh không xuất hiện trong báo cáo này.
+        Các lượt điểm danh trước khi hủy ghi danh vẫn được lưu giữ
+        và không bị xóa khỏi lịch sử điểm danh.
       x-status: implemented
+
       security:
       - BearerAuth: []
       parameters:
@@ -3504,6 +3996,17 @@ paths:
       - $ref: '#/components/parameters/Offset'
       - $ref: '#/components/parameters/Q'
       - $ref: '#/components/parameters/Sort'
+      - name: role
+        in: query
+        required: false
+        description: >-
+          Lọc tài khoản theo vai trò. SUPER_ADMIN có thể xem cả hai nhóm.
+          Với ADMIN, kết quả chỉ bao gồm tài khoản của chính mình nếu khớp bộ lọc.
+          Giá trị ngoài danh sách trả về 422.
+        schema:
+          type: string
+          enum: [ADMIN, SUPER_ADMIN]
+        example: ADMIN
       responses:
         '200':
           description: Thành công
@@ -3549,7 +4052,8 @@ paths:
       - Admins
       summary: Chi tiết một tài khoản
       x-status: implemented
-      security: []
+      security:
+      - BearerAuth: []
       responses:
         '200':
           description: Thành công
@@ -3562,13 +4066,863 @@ paths:
                     $ref: '#/components/schemas/AdminPublic'
                 required:
                 - admin
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: 'Mã lỗi: ADMIN_NOT_FOUND.'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-      description: Route hiện tại không yêu cầu JWT; đây là hành vi hiện tại của backend, cần rà soát bảo mật.
+      description: SUPER_ADMIN xem mọi tài khoản; ADMIN chỉ xem được chính mình.
+    put:
+      tags:
+      - Admins
+      summary: Cập nhật thông tin tài khoản Admin / Giảng viên
+      description: >
+        SUPER_ADMIN được cập nhật mọi tài khoản (bao gồm `role`, `is_active`, `password`).
+        ADMIN chỉ được tự cập nhật thông tin cá nhân của chính mình (không được sửa `role`/`is_active`).
+        Không cho phép hạ quyền hoặc vô hiệu hóa tài khoản `SUPER_ADMIN` hoạt động cuối cùng.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name:
+                  type: string
+                  example: Nguyễn Văn Giảng
+                email:
+                  type: string
+                  format: email
+                  example: lecturer.new@hkdn.edu.vn
+                phone:
+                  type: string
+                  nullable: true
+                  example: '0909876543'
+                date_of_birth:
+                  type: string
+                  nullable: true
+                  example: '1988-05-15'
+                gender:
+                  type: string
+                  nullable: true
+                  example: Nam
+                description:
+                  type: string
+                  nullable: true
+                admin_code:
+                  type: string
+                  nullable: true
+                  example: GV001
+                role:
+                  type: string
+                  enum:
+                  - ADMIN
+                  - SUPER_ADMIN
+                is_active:
+                  type: boolean
+                  example: true
+                password:
+                  type: string
+                  minLength: 6
+                  maxLength: 128
+      responses:
+        '200':
+          description: Cập nhật thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+                  message:
+                    type: string
+                  admin:
+                    $ref: '#/components/schemas/AdminPublic'
+        '400':
+          description: 'Mã lỗi: INVALID_JSON, INVALID_REQUEST.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN, ACCOUNT_DISABLED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: ADMIN_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'Mã lỗi: EMAIL_CONFLICT, LAST_SUPER_ADMIN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Mã lỗi: VALIDATION_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Admins
+      summary: Xóa mềm tài khoản Admin / Giảng viên
+      description: >
+        Chỉ `SUPER_ADMIN` được quyền xóa mềm tài khoản quản trị viên.
+        Chặn tự xóa tài khoản đang đăng nhập (`400 CANNOT_DELETE_SELF`) và chặn xóa `SUPER_ADMIN`
+        hoạt động cuối cùng (`409 LAST_SUPER_ADMIN`).
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Xóa mềm thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: deleted
+                  message:
+                    type: string
+                  admin_id:
+                    type: string
+                    example: ADM_001
+        '400':
+          description: 'Mã lỗi: CANNOT_DELETE_SELF.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN, ACCOUNT_DISABLED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: ADMIN_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'Mã lỗi: LAST_SUPER_ADMIN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /system/backups:
+    post:
+      tags:
+      - System Backup
+      summary: Tạo bản sao lưu dữ liệu hệ thống (JSON snapshot + SHA-256)
+      description: Chỉ `SUPER_ADMIN` được phép thực hiện. Sao lưu toàn bộ các bảng dữ liệu chính kèm mã kiểm tra toàn vẹn `checksum_sha256`.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 500
+                  nullable: true
+                  example: Sao lưu định kỳ trước kỳ thi
+      responses:
+        '201':
+          description: Tạo bản sao lưu thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: created
+                  message:
+                    type: string
+                  backup:
+                    type: object
+                    properties:
+                      backup_id:
+                        type: string
+                        example: bkp_20261222_131500_ab12cd
+                      filename:
+                        type: string
+                      format_version:
+                        type: string
+                        example: '1.0'
+                      created_at:
+                        type: string
+                        format: date-time
+                      created_by:
+                        type: string
+                      note:
+                        type: string
+                        nullable: true
+                      size_bytes:
+                        type: integer
+                      checksum_sha256:
+                        type: string
+                      counts:
+                        type: object
+                        additionalProperties:
+                          type: integer
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Mã lỗi: VALIDATION_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      tags:
+      - System Backup
+      summary: Liệt kê các bản sao lưu trên máy chủ
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách metadata các bản sao lưu (mới nhất trước).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                  backups:
+                    type: array
+                    items:
+                      type: object
+                  total:
+                    type: integer
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /system/backups/{backup_id}:
+    parameters:
+    - name: backup_id
+      in: path
+      required: true
+      description: Mã bản sao lưu (vd bkp_20261222_131500_ab12cd)
+      schema:
+        type: string
+    get:
+      tags:
+      - System Backup
+      summary: Xem hoặc tải về tệp JSON bản sao lưu
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: download
+        in: query
+        required: false
+        description: Truyền `true` hoặc `1` để tải xuống dạng attachment file `.json`.
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: Nội dung JSON bản sao lưu.
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: BACKUP_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Mã lỗi: INVALID_BACKUP_ID.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - System Backup
+      summary: Xóa một bản sao lưu đã lưu trên máy chủ
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Xóa thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: deleted
+                  message:
+                    type: string
+                  backup_id:
+                    type: string
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: BACKUP_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /system/backups/{backup_id}/restore:
+    parameters:
+    - name: backup_id
+      in: path
+      required: true
+      description: Mã bản sao lưu cần khôi phục
+      schema:
+        type: string
+    post:
+      tags:
+      - System Backup
+      summary: Khôi phục dữ liệu từ bản sao lưu đã lưu trên máy chủ
+      description: Chỉ `SUPER_ADMIN`. Xác minh `checksum_sha256` và thực hiện khôi phục nguyên tử trong 1 transaction (rollback toàn bộ nếu lỗi).
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Khôi phục dữ liệu thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: restored
+                  message:
+                    type: string
+                  result:
+                    type: object
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: BACKUP_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Mã lỗi: INVALID_BACKUP_FILE.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /system/restore:
+    post:
+      tags:
+      - System Backup
+      summary: Khôi phục dữ liệu từ tệp sao lưu JSON tải lên
+      description: Chỉ `SUPER_ADMIN`. Hỗ trợ cả `multipart/form-data` (trường `file`) và `application/json` (truyền trực tiếp JSON snapshot).
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Tệp JSON bản sao lưu tải về từ GET /system/backups/{backup_id}
+              required:
+              - file
+          application/json:
+            schema:
+              type: object
+              description: Nội dung JSON snapshot bản sao lưu.
+      responses:
+        '200':
+          description: Khôi phục thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: restored
+                  message:
+                    type: string
+                  result:
+                    type: object
+        '400':
+          description: 'Mã lỗi: MISSING_FILE, EMPTY_FILE, INVALID_JSON.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Mã lỗi: INVALID_BACKUP_FILE.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admins/{admin_id}/face:
+    parameters:
+    - name: admin_id
+      in: path
+      required: true
+      description: Mã tài khoản quản trị viên
+      schema:
+        type: string
+        example: ADM_001
+    post:
+      tags:
+      - Admins
+      summary: Đăng ký hoặc cập nhật ảnh khuôn mặt 512 chiều cho Admin
+      description: >
+        Tải lên ảnh JPEG/PNG (tối đa 5MB) qua `multipart/form-data` (trường `photo` hoặc `image`).
+        Server gọi Face Service trích xuất vector 192D & 512D (model `mbf`), kiểm tra trùng file ảnh (SHA-256)
+        và trùng khuôn mặt trên các tài khoản Admin khác. SUPER_ADMIN được thao tác cho mọi Admin;
+        ADMIN chỉ được đăng ký cho chính mình.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                photo:
+                  type: string
+                  format: binary
+                  description: Ảnh khuôn mặt JPEG/PNG (tối đa 5MB). Có thể gửi dưới key `image`.
+              required:
+              - photo
+      responses:
+        '200':
+          description: Đăng ký/cập nhật khuôn mặt quản trị viên thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+                  message:
+                    type: string
+                  model:
+                    type: string
+                    example: mbf
+                  admin:
+                    $ref: '#/components/schemas/AdminPublic'
+        '400':
+          description: 'Mã lỗi: INVALID_PHOTO.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: ADMIN_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'Mã lỗi: FACE_ALREADY_REGISTERED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Mã lỗi: INVALID_FACE_IMAGE, VALIDATION_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: 'Mã lỗi: FACE_SERVICE_ERROR, FACE_SERVICE_AUTH_ERROR, FACE_SERVICE_MODEL_MISMATCH.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'Mã lỗi: FACE_SERVICE_UNAVAILABLE.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: 'Mã lỗi: FACE_SERVICE_TIMEOUT.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admins/{admin_id}/photo:
+    parameters:
+    - name: admin_id
+      in: path
+      required: true
+      description: Mã tài khoản quản trị viên
+      schema:
+        type: string
+        example: ADM_001
+    get:
+      tags:
+      - Admins
+      summary: Lấy ảnh khuôn mặt đã đăng ký của Admin
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Tệp ảnh JPEG hoặc PNG của quản trị viên.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: ADMIN_NOT_FOUND, PHOTO_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admins/{admin_id}/face/verify:
+    parameters:
+    - name: admin_id
+      in: path
+      required: true
+      description: Mã tài khoản quản trị viên
+      schema:
+        type: string
+        example: ADM_001
+    post:
+      tags:
+      - Admins
+      summary: Xác thực khuôn mặt 1:1 (512 chiều) cho Admin
+      description: >
+        Gửi ảnh chụp qua `multipart/form-data` (trường `image` hoặc `photo`) để so khớp 1:1 với vector 512 chiều
+        đã đăng ký của quản trị viên (cùng không gian model `mbf`/`r50`, ngưỡng Cosine Similarity 0.40).
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: Ảnh khuôn mặt cần xác thực (JPEG/PNG/WebP). Có thể gửi dưới key `photo`.
+              required:
+              - image
+      responses:
+        '200':
+          description: Xác thực khuôn mặt thành công (khớp).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  verified:
+                    type: boolean
+                    example: true
+                  matched:
+                    type: boolean
+                    example: true
+                  status:
+                    type: string
+                    example: MATCHED
+                  admin_id:
+                    type: string
+                    example: ADM_001
+                  score:
+                    type: number
+                    format: float
+                    example: 0.8921
+                  threshold:
+                    type: number
+                    format: float
+                    example: 0.4
+                  threshold_provisional:
+                    type: boolean
+                    example: true
+                  model:
+                    type: string
+                    example: mbf
+                  message:
+                    type: string
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Mã lỗi: ADMIN_NOT_FOUND.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Mã lỗi: MISSING_IMAGE, MISSING_VECTOR_512, MISSING_MODEL_512, FACE_VERIFICATION_FAILED, FACE_NOT_DETECTED, FACE_QUALITY_FAILED (details.reason), MULTIPLE_FACES, INVALID_IMAGE.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'Mã lỗi: FACE_SERVICE_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: 'Mã lỗi: FACE_SERVICE_TIMEOUT.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/face-verify:
+    post:
+      tags:
+      - Auth
+      summary: Xác thực khuôn mặt 1:1 cho Giảng viên / Admin (cấp token chính thức ở bước 2 đăng nhập)
+      description: 'Xác thực khuôn mặt 512 chiều cho tài khoản Admin. Khi gửi bằng `face_verify_token` nhận từ bước 1 (`POST /api/v1/auth/login`),
+        nếu khuôn mặt khớp ngưỡng (`>= 0.40`), Server thu hồi `face_verify_token` (dùng 1 lần) và cấp cặp `access_token` + `refresh_token` chính thức.
+        Nếu thử sai quá 5 lần trên cùng một `face_verify_token`, phiên đăng nhập tạm sẽ bị hủy (`401 TOO_MANY_FACE_ATTEMPTS`).'
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: Ảnh khuôn mặt cần xác thực (JPEG/PNG/WebP). Có thể gửi dưới key `photo`.
+              required:
+              - image
+      responses:
+        '200':
+          description: Xác thực khuôn mặt thành công (kèm `access_token` và `refresh_token` nếu hoàn tất đăng nhập bước 2).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  verified:
+                    type: boolean
+                    example: true
+                  matched:
+                    type: boolean
+                    example: true
+                  status:
+                    type: string
+                    example: MATCHED
+                  admin_id:
+                    type: string
+                    example: ADM_001
+                  score:
+                    type: number
+                    format: float
+                    example: 0.9012
+                  threshold:
+                    type: number
+                    format: float
+                    example: 0.4
+                  model:
+                    type: string
+                    example: mbf
+                  message:
+                    type: string
+                  access_token:
+                    type: string
+                    description: JWT Access Token chính thức (trả về khi gửi bằng `face_verify_token`).
+                  refresh_token:
+                    type: string
+                    description: JWT Refresh Token chính thức (trả về khi gửi bằng `face_verify_token`).
+                  token_type:
+                    type: string
+                    example: Bearer
+                  expires_in:
+                    type: integer
+                    example: 3600
+                  admin:
+                    $ref: '#/components/schemas/LoginAdmin'
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, UNAUTHORIZED, TOO_MANY_FACE_ATTEMPTS.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '422':
+          description: 'Mã lỗi: MISSING_IMAGE, MISSING_VECTOR_512, FACE_VERIFICATION_FAILED, FACE_NOT_DETECTED, FACE_QUALITY_FAILED (details.reason), MULTIPLE_FACES, INVALID_IMAGE.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'Mã lỗi: FACE_SERVICE_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /subjects/{subject_id}/email-recipients:
     parameters:
     - name: subject_id
@@ -3820,14 +5174,29 @@ paths:
     post:
       tags:
       - Email Reports
+      
       summary: Gửi báo cáo điểm danh qua email
-      description: 'Tùy chọn (ưu tiên thấp). Gửi cho các người nhận có `is_selected = true`. Chạy nền: trả `202`
-        kèm `job_id`, theo dõi bằng `GET /jobs/{id}`.'
+      description: |
+        Gửi email báo cáo điểm danh kèm tệp đính kèm CSV (UTF-8 BOM)
+        cho các người nhận có `is_selected = true`.
+
+        Hỗ trợ lọc tùy chọn theo `date_from` / `date_to` (YYYY-MM-DD).
+        Chạy nền qua Redis Queue (RQ): trả `202` kèm `job_id`,
+        theo dõi bằng `GET /jobs/{job_id}`.
+        Nếu SMTP lỗi xác thực/timeout, job sẽ chuyển trạng thái `failed`.
+
+        Báo cáo CSV lấy dữ liệu từ lịch sử điểm danh của môn học.
+        Các lượt điểm danh chưa bị xóa mềm của sinh viên đã hủy ghi danh
+        vẫn được đưa vào báo cáo nếu thuộc khoảng thời gian được chọn.
+
+        Báo cáo này khác với `attendance-summary`, vốn chỉ hiển thị
+        các sinh viên hiện đang ghi danh vào môn học.
       x-status: implemented
+
       security:
       - BearerAuth: []
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -3895,7 +5264,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: 'Mã lỗi: AUTH_SERVICE_UNAVAILABLE.'
+          description: 'Mã lỗi: AUTH_SERVICE_UNAVAILABLE, JOB_QUEUE_UNAVAILABLE.'
           content:
             application/json:
               schema:
@@ -4084,8 +5453,10 @@ paths:
       summary: Kéo danh sách các bản ghi thay đổi từ Server có `seq > after_seq`
       description: since_seq hoặc format=flat trả Flat List cho Android. after_seq mặc định trả Grouped Object.
         Mỗi lần lấy tối đa 500 bản ghi. Trả cả bản ghi xóa mềm. Flat List dùng operation INSERT cho bản ghi chưa
-        xóa, và DELETE cho bản ghi xóa mềm. updated_at ngoài payload là Epoch milliseconds. Không trả face_embedding_512
-        xuống Android. Lưu new_seq sau khi áp dụng thành công dữ liệu. Tiếp tục gọi khi has_more=true.
+        xóa, và DELETE cho bản ghi xóa mềm. updated_at ngoài payload là Epoch milliseconds.
+        Trả face_embedding_512 và face_embedding_512_model trong dữ liệu sinh viên được phép đồng bộ.
+        Vector và model có thể null nếu sinh viên chưa có dữ liệu khuôn mặt.
+        Lưu new_seq sau khi áp dụng thành công dữ liệu. Tiếp tục gọi khi has_more=true.
       parameters:
       - name: since_seq
         in: query
@@ -4180,8 +5551,10 @@ paths:
       summary: Đồng bộ xuống Android bằng POST
       description: since_seq hoặc format=flat trả Flat List cho Android. after_seq mặc định trả Grouped Object.
         Mỗi lần lấy tối đa 500 bản ghi. Trả cả bản ghi xóa mềm. Flat List dùng operation INSERT cho bản ghi chưa
-        xóa, và DELETE cho bản ghi xóa mềm. updated_at ngoài payload là Epoch milliseconds. Không trả face_embedding_512
-        xuống Android. Lưu new_seq sau khi áp dụng thành công dữ liệu. Tiếp tục gọi khi has_more=true.
+        xóa, và DELETE cho bản ghi xóa mềm. updated_at ngoài payload là Epoch milliseconds.
+        Trả face_embedding_512 và face_embedding_512_model trong dữ liệu sinh viên được phép đồng bộ.
+        Vector và model có thể null nếu sinh viên chưa có dữ liệu khuôn mặt.
+        Lưu new_seq sau khi áp dụng thành công dữ liệu. Tiếp tục gọi khi has_more=true.
       parameters:
       - name: since_seq
         in: query
@@ -4335,6 +5708,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CombinedErrorResponse'
+  /students/{student_id}/photo:
+    get:
+      tags:
+      - Students
+      summary: Lấy ảnh sinh viên
+      description: >-
+        Trả về nội dung ảnh JPEG hoặc PNG của sinh viên.
+        SUPER_ADMIN có thể xem ảnh của mọi sinh viên.
+        ADMIN chỉ được xem ảnh sinh viên thuộc lớp học phần mình phụ trách.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: student_id
+        in: path
+        required: true
+        description: Mã sinh viên cần lấy ảnh.
+        schema:
+          type: string
+        example: TEST_MBF_001
+      responses:
+        '200':
+          description: Nội dung nhị phân của ảnh sinh viên.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: >-
+            STUDENT_NOT_FOUND nếu không tìm thấy sinh viên.
+            PHOTO_NOT_FOUND nếu sinh viên chưa có ảnh hoặc ảnh không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
   /students/{student_id}:
     get:
       tags:
@@ -4355,7 +5778,19 @@ paths:
                 type: object
                 properties:
                   student:
-                    $ref: '#/components/schemas/StudentRecord'
+                    $ref: '#/components/schemas/StudentPublic'
+        '401':
+          description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: 'Mã lỗi: STUDENT_NOT_FOUND.'
           content:
@@ -4363,9 +5798,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
-      security: []
-      description: Route hiện tại trả student.to_dict(). Response có thể chứa vector và checkin_password. Cần rà
-        soát bảo mật phía Server.
+      security:
+      - BearerAuth: []
+      description: Trả về thông tin công khai của sinh viên (`student.to_public_dict()`), yêu cầu Bearer JWT và phân quyền theo môn phụ trách (không trả `checkin_password`, `face_embedding`, `face_embedding_512`).
     put:
       tags:
       - Students
@@ -4443,6 +5878,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: >
+            FACE_SERVICE_ERROR,
+            FACE_SERVICE_AUTH_ERROR,
+            FACE_SERVICE_MODEL_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: 'Mã lỗi: FACE_SERVICE_UNAVAILABLE.'
           content:
@@ -4509,13 +5953,16 @@ paths:
       tags:
       - CSV Import & Background Jobs
       summary: Kiểm tra tiến độ và kết quả xử lý của tác vụ nền (Background Job)
+      description: 'Kiểm tra trạng thái tác vụ nền tạo từ `/import/csv` hoặc `/subjects/{subject_id}/send-report`.
+        `SUPER_ADMIN` xem được mọi job; `ADMIN` (giảng viên) chỉ xem được job do chính mình tạo hoặc thuộc môn mình phụ trách,
+        truy cập job ngoài phạm vi trả `403 FORBIDDEN`. Khi Redis mất kết nối trả `503 JOB_QUEUE_UNAVAILABLE`.'
       parameters:
       - name: job_id
         in: path
         required: true
         schema:
           type: string
-        description: Job ID nhận được từ API `/import/csv`
+        description: Job ID nhận được từ API `/import/csv` hoặc `/subjects/{subject_id}/send-report`
       responses:
         '200':
           description: Trạng thái chi tiết của job (`queued`, `started`, `finished`, `failed`)
@@ -4570,7 +6017,7 @@ paths:
                   errors: []
                 error: null
         '404':
-          description: 'Mã lỗi: JOB_FETCH_ERROR, JOB_NOT_FOUND.'
+          description: 'Mã lỗi: JOB_NOT_FOUND.'
           content:
             application/json:
               schema:
@@ -4586,13 +6033,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/CombinedErrorResponse'
         '403':
-          description: 'Mã lỗi: FORBIDDEN.'
+          description: 'Mã lỗi: FORBIDDEN (Giảng viên truy cập job của người khác / ngoài phạm vi môn phụ trách).'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CombinedErrorResponse'
         '503':
-          description: 'Mã lỗi: AUTH_SERVICE_UNAVAILABLE.'
+          description: 'Mã lỗi: AUTH_SERVICE_UNAVAILABLE, JOB_QUEUE_UNAVAILABLE (Redis không khả dụng).'
           content:
             application/json:
               schema:
@@ -4628,7 +6075,7 @@ paths:
                   seq: 601
                 score: 0.8521
         '200':
-          description: Bản ghi đã tồn tại theo UUID.
+          description: Bản ghi đã tồn tại theo UUID hoặc theo sinh viên, môn học và ngày điểm danh.
           content:
             application/json:
               schema:
@@ -4636,7 +6083,7 @@ paths:
               example:
                 status: already_exists
                 created: false
-                message: Ghi nhận điểm danh bằng khuôn mặt thành công.
+                message: Bản ghi điểm danh đã tồn tại.
                 checkin:
                   checkin_id: 1
                   student_id: TV4_TEST_002
@@ -4673,8 +6120,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: 'Mã lỗi: FACE_NOT_DETECTED, FACE_VERIFICATION_FAILED, MISSING_IMAGE, STUDENT_NOT_ENROLLED,
-            VALIDATION_ERROR.'
+          description: 'Mã lỗi: FACE_NOT_DETECTED, FACE_QUALITY_FAILED (details.reason), MULTIPLE_FACES, INVALID_IMAGE, FACE_VERIFICATION_FAILED, MISSING_IMAGE, STUDENT_NOT_ENROLLED,
+            MISSING_VECTOR_512, MISSING_MODEL_512, VALIDATION_ERROR.'
           content:
             application/json:
               schema:
@@ -4701,15 +6148,135 @@ paths:
       x-status: implemented
       security:
       - BearerAuth: []
-      description: API yêu cầu student_id và subject_id. Xác thực khuôn mặt hiện tại là 1:1. Có thể gửi image, photo
-        hoặc file. Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh. Không lưu điểm danh nếu xác thực thất bại. Chống
-        trùng theo UUID.
+      description: >-
+        API yêu cầu student_id và subject_id.
+        Xác thực khuôn mặt hiện tại là 1:1.
+        Có thể gửi image, photo hoặc file.
+        Ngày giờ và UUID tự sinh nếu thiếu khi có ảnh.
+        Không lưu điểm danh nếu xác thực thất bại.
+        Chống trùng theo UUID và kiểm tra bản ghi chưa bị
+        xóa mềm theo sinh viên, môn học và ngày điểm danh.
+        Nếu đã tồn tại, trả về HTTP 200 cùng bản ghi cũ,
+        không tạo bản ghi mới và không ghi đè giờ điểm danh.
       requestBody:
         required: true
         content:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/FaceAttendanceRequest'
+  /attendance/face/identify:
+    post:
+      tags: [Attendance]
+      summary: Điểm danh tự động bằng khuôn mặt (1:N)
+      description: >
+        Giảng viên chỉ nhận diện sinh viên đang Enrolled trong môn được phụ trách; SUPER_ADMIN được truy cập mọi môn.
+        Không cần student_id, thời gian hoặc UUID từ client. Ngày giờ do server lấy theo UTC+7.
+        Chỉ so khớp vector 512 cùng model; từ chối nhận diện nhập nhằng.
+        Nếu đã có bản ghi chưa xóa của sinh viên trong môn và ngày hôm nay, trả bản ghi cũ (200).
+        Không ghi điểm danh khi nhận diện thất bại.
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IdentifyFaceAttendanceRequest'
+      responses:
+        '201':
+          description: Nhận diện thành công và tạo bản ghi mới (created=true, already_checked_in=false).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentifyFaceAttendanceResponse'
+              example:
+                status: created
+                created: true
+                already_checked_in: false
+                message: Điểm danh thành công.
+                student_id: SV2026001
+                full_name: Nguyễn Văn A
+                subject_id: CN2222
+                checkin_date: '2026-12-30'
+                checkin_time: '08:30:15'
+                score: 0.8521
+                threshold: 0.40
+                model: mbf
+                checkin:
+                  checkin_id: 1
+                  student_id: SV2026001
+                  subject_id: CN2222
+                  checkin_time: '08:30:15'
+                  checkin_date: '2026-12-30'
+                  uuid: 22222222-3333-4444-8555-666666666601
+                  updated_at: '2026-12-30T01:30:15Z'
+                  deleted_at: null
+                  seq: 601
+        '200':
+          description: Đã điểm danh trước đó (created=false, already_checked_in=true), giữ nguyên giờ và bản ghi cũ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentifyFaceAttendanceResponse'
+        '401':
+          description: MISSING_TOKEN, INVALID_TOKEN, ACCOUNT_DISABLED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: SUBJECT_NOT_FOUND, ADMIN_NOT_FOUND, STUDENT_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: >
+            VALIDATION_ERROR, MISSING_IMAGE, INVALID_IMAGE, MULTIPLE_FACES,
+            FACE_NOT_DETECTED, FACE_QUALITY_FAILED (error.details.reason),
+            FACE_MISMATCH, AMBIGUOUS_MATCH, NOT_ENROLLED, STUDENT_NOT_ENROLLED,
+            MISSING_VECTOR_512, MISSING_MODEL_512, MODEL_MISMATCH, INVALID_IMAGE_OR_VECTOR.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                quality:
+                  value:
+                    error:
+                      code: FACE_QUALITY_FAILED
+                      message: Phát hiện đeo khẩu trang. Vui lòng bỏ khẩu trang rồi chụp lại.
+                      details:
+                        reason: MASK_DETECTED
+                noFace:
+                  value:
+                    error:
+                      code: FACE_NOT_DETECTED
+                      message: Không phát hiện khuôn mặt trong ảnh.
+                mismatch:
+                  value:
+                    error:
+                      code: FACE_MISMATCH
+                      message: Không tìm thấy sinh viên nào trong lớp khớp với khuôn mặt vừa chụp.
+        '500':
+          description: VERIFICATION_ERROR.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: FACE_SERVICE_ERROR, AUTH_SERVICE_UNAVAILABLE.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
   /student/me:
     get:
       summary: Read own Student profile
@@ -5195,8 +6762,7 @@ paths:
                 - summary
                 - denominator
         '401':
-          description: Missing
-          expired or revoked Student identity.: null
+          description: 'Missing, expired or revoked Student identity.'
           content:
             application/json:
               schema:
@@ -5786,9 +7352,15 @@ paths:
     get:
       tags:
       - Attendance sessions
+      
       summary: Read session results
-      description: Returns session, frozen roster results and summary roster_count/counts. UNRECORDED differs from
-        explicit ABSENT.
+      description: |
+        Returns session, frozen roster results and summary roster_count/counts.
+        UNRECORDED differs from explicit ABSENT.
+
+        Unenrolling a student does not remove the student from
+        previously frozen session rosters or delete existing session results.
+
       security:
       - BearerAuth: []
       responses:
@@ -6231,6 +7803,347 @@ paths:
       - url: http://localhost:5000/api/v1
         description: Server sau khi triển khai và migration
       summary: Nhập kết quả điểm danh Local Face
+  /student/me/exceptions:
+    get:
+      operationId: collaborationListOwnExceptions
+      description: Sinh viên đã đăng nhập (Student Bearer JWT) xem danh sách các yêu cầu ngoại lệ điểm danh / cập nhật khuôn mặt của chính mình (mỗi trang tối đa 20 mục, sắp xếp mới nhất trước).
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100000
+          default: 0
+      responses:
+        '200':
+          description: Danh sách yêu cầu ngoại lệ của sinh viên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationExceptionPage'
+        '401':
+          description: Session ended / INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied (không phải Student token)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed (tham số lọc không hỗ trợ hoặc offset không hợp lệ)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: verified-postgres
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Sinh viên xem danh sách yêu cầu ngoại lệ của bản thân
+    post:
+      operationId: collaborationSubmitOwnException
+      description: Sinh viên gửi yêu cầu ngoại lệ (`ATTENDANCE` hoặc `FACE_UPDATE`) kèm ảnh minh chứng qua `multipart/form-data`. Danh tính lấy từ Student Bearer JWT; phiên phải đang `OPEN`, sinh viên đang `Enrolled` và thuộc roster. Idempotent theo `request_id` (retry y hệt trả 200, lần đầu 201, trùng `request_id` khác payload trả 409 `REQUEST_CONFLICT`). Giới hạn tối đa 3 đơn `PENDING` mỗi tài khoản/phiên (429 `TOO_MANY_PENDING`).
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CollaborationSubmit'
+      responses:
+        '200':
+          description: Idempotent replay (trùng request_id và nội dung)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationException'
+        '201':
+          description: Committed with audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationException'
+        '401':
+          description: Session ended / INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: NOT_FOUND (môn học hoặc phiên không tồn tại)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: REQUEST_CONFLICT, SESSION_CONFLICT, NOT_ENROLLED, NOT_IN_ROSTER
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: UPLOAD_TOO_LARGE (multipart vượt quá 280000 bytes)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed (thiếu/dư field, ảnh hỏng/sai kích thước 32–1024px, lý do ngoài 10–1000 ký tự)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: TOO_MANY_PENDING (tối đa 3 đơn đang chờ duyệt mỗi tài khoản/phiên)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: verified-postgres
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Sinh viên gửi yêu cầu ngoại lệ kèm ảnh minh chứng
+  /subjects/{subject_id}/exceptions:
+    get:
+      operationId: collaborationListCourseExceptions
+      description: Giảng viên phụ trách môn hoặc Super Admin xem danh sách yêu cầu ngoại lệ của môn học (mỗi trang tối đa 20 mục, sắp xếp mới nhất trước).
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100000
+          default: 0
+      responses:
+        '200':
+          description: Danh sách yêu cầu ngoại lệ của môn học
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationExceptionPage'
+        '401':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: verified-postgres
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Giảng viên xem danh sách yêu cầu ngoại lệ của môn học
+  /subjects/{subject_id}/exceptions/{request_id}/evidence:
+    get:
+      operationId: collaborationReadExceptionEvidence
+      description: 'Giảng viên phụ trách môn hoặc Super Admin tải ảnh minh chứng JPEG đã chuẩn hóa. Server kiểm tra toàn vẹn SHA-256 (`409 EVIDENCE_CORRUPT` nếu sai lệch), ghi nhận `AuditEvent` và trả header `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Authorized bounded normalized JPEG; no-store; view audited
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+            X-Content-Type-Options:
+              schema:
+                type: string
+                example: nosniff
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: EVIDENCE_CORRUPT (kiểm tra toàn vẹn SHA-256 thất bại)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: verified-postgres
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Giảng viên xem ảnh minh chứng của yêu cầu ngoại lệ
+  /subjects/{subject_id}/exceptions/{request_id}/decision:
+    post:
+      operationId: collaborationDecideException
+      description: 'Giảng viên phụ trách môn hoặc Super Admin phê duyệt (`APPROVED`) hoặc từ chối (`REJECTED`) yêu cầu ngoại lệ. Hỗ trợ idempotency theo `event_id` (lần đầu 201, retry y hệt 200, khác payload 409 `EVENT_CONFLICT`). Duyệt `ATTENDANCE` yêu cầu `status` tường minh và khớp `expected_session_version`/`expected_result_version`, ghi đồng bộ `SessionResult` (`method=MANUAL`) + `SessionResultEvent` + `AuditEvent`. Duyệt `FACE_UPDATE` yêu cầu `status: null` và bật cờ `face_update_authorized: true`.'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollaborationDecision'
+      responses:
+        '200':
+          description: Validated result or idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationException'
+        '201':
+          description: Committed with audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollaborationException'
+        '400':
+          description: INVALID_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current scope denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: EVENT_CONFLICT, DECISION_CONFLICT, SESSION_CONFLICT, RESULT_CONFLICT, NOT_ENROLLED, NOT_IN_ROSTER
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Strict validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      tags:
+      - Collaboration
+      x-status: implemented
+      x-verification: verified-postgres
+      servers:
+      - url: http://localhost:5001/api/v1
+        description: Container tích hợp test
+      - url: http://localhost:5000/api/v1
+        description: Server sau khi triển khai và migration
+      summary: Giảng viên duyệt hoặc từ chối yêu cầu ngoại lệ
   /subjects/{subject_id}/context-policy:
     get:
       tags:
@@ -6242,10 +8155,105 @@ paths:
         required: true
         schema:
           type: string
+      security:
+      - BearerAuth: []
+      servers:
+      - url: http://localhost:5001/api/v1
+      - url: http://localhost:5000/api/v1
       responses:
         '200':
-          description: Trạng thái và cấu hình chính sách ngữ cảnh
+          description: Cấu hình hiện tại; nếu chưa cấu hình thì configured=false, version=0, policy=null
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - configured
+                - version
+                - policy
+                properties:
+                  configured:
+                    type: boolean
+                  version:
+                    type: integer
+                    minimum: 0
+                  policy:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - contract
+                    - mode
+                    - lat
+                    - lon
+                    - radius_m
+                    - bssids
+                    - min_rssi
+                    - version
+                    properties:
+                      contract:
+                        type: string
+                        enum:
+                        - IRIAEGIS_CONTEXT_V1
+                      mode:
+                        type: string
+                        enum:
+                        - 'OFF'
+                        - GPS
+                        - WIFI
+                        - BOTH
+                        - ANY
+                      lat:
+                        type: number
+                        nullable: true
+                      lon:
+                        type: number
+                        nullable: true
+                      radius_m:
+                        type: number
+                        nullable: true
+                      bssids:
+                        type: array
+                        maxItems: 32
+                        items:
+                          type: string
+                        uniqueItems: true
+                      min_rssi:
+                        type: integer
+                        nullable: true
+                        minimum: -100
+                        maximum: -20
+                      version:
+                        type: integer
+                        minimum: 0
+                    description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                      hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
+                    nullable: true
+        '401':
+          description: Token không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy môn hoặc phiên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
+      x-verification: source-reviewed-runtime-not-verified
     put:
       tags:
       - Context Policy
@@ -6256,35 +8264,179 @@ paths:
         required: true
         schema:
           type: string
+      security:
+      - BearerAuth: []
+      servers:
+      - url: http://localhost:5001/api/v1
+      - url: http://localhost:5000/api/v1
+      responses:
+        '200':
+          description: Cấu hình hiện tại; nếu chưa cấu hình thì configured=false, version=0, policy=null
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - configured
+                - version
+                - policy
+                properties:
+                  configured:
+                    type: boolean
+                  version:
+                    type: integer
+                    minimum: 0
+                  policy:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - contract
+                    - mode
+                    - lat
+                    - lon
+                    - radius_m
+                    - bssids
+                    - min_rssi
+                    - version
+                    properties:
+                      contract:
+                        type: string
+                        enum:
+                        - IRIAEGIS_CONTEXT_V1
+                      mode:
+                        type: string
+                        enum:
+                        - 'OFF'
+                        - GPS
+                        - WIFI
+                        - BOTH
+                        - ANY
+                      lat:
+                        type: number
+                        nullable: true
+                      lon:
+                        type: number
+                        nullable: true
+                      radius_m:
+                        type: number
+                        nullable: true
+                      bssids:
+                        type: array
+                        maxItems: 32
+                        items:
+                          type: string
+                        uniqueItems: true
+                      min_rssi:
+                        type: integer
+                        nullable: true
+                        minimum: -100
+                        maximum: -20
+                      version:
+                        type: integer
+                        minimum: 0
+                    description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                      hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
+                    nullable: true
+        '401':
+          description: Token không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy môn hoặc phiên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: INVALID_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: POLICY_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: source-reviewed-runtime-not-verified
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required:
               - expected_version
               - policy
               properties:
                 expected_version:
                   type: integer
-                  example: 0
+                  minimum: 0
                 policy:
                   type: object
-                  example:
-                    contract: IRIAEGIS_CONTEXT_V1
-                    mode: GPS
-                    lat: 10.762622
-                    lon: 106.660172
-                    radius_m: 100
-                    bssids: []
-                    min_rssi: null
-      responses:
-        '200':
-          description: Đã lưu chính sách ngữ cảnh
-        '409':
-          description: Xung đột phiên bản chính sách (POLICY_CONFLICT)
-      x-status: implemented
+                  additionalProperties: false
+                  required:
+                  - contract
+                  - mode
+                  - bssids
+                  properties:
+                    contract:
+                      type: string
+                      enum:
+                      - IRIAEGIS_CONTEXT_V1
+                    mode:
+                      type: string
+                      enum:
+                      - 'OFF'
+                      - GPS
+                      - WIFI
+                      - BOTH
+                      - ANY
+                    lat:
+                      type: number
+                      nullable: true
+                    lon:
+                      type: number
+                      nullable: true
+                    radius_m:
+                      type: number
+                      nullable: true
+                    bssids:
+                      type: array
+                      maxItems: 32
+                      items:
+                        type: string
+                      uniqueItems: true
+                    min_rssi:
+                      type: integer
+                      nullable: true
+                      minimum: -100
+                      maximum: -20
+                  description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                    hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
   /subjects/{subject_id}/sessions/{session_id}/context-policy:
     get:
       tags:
@@ -6301,10 +8453,105 @@ paths:
         required: true
         schema:
           type: string
+      security:
+      - BearerAuth: []
+      servers:
+      - url: http://localhost:5001/api/v1
+      - url: http://localhost:5000/api/v1
       responses:
         '200':
-          description: Trạng thái và cấu hình chính sách ngữ cảnh
+          description: Cấu hình hiện tại; nếu chưa cấu hình thì configured=false, version=0, policy=null
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - configured
+                - version
+                - policy
+                properties:
+                  configured:
+                    type: boolean
+                  version:
+                    type: integer
+                    minimum: 0
+                  policy:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - contract
+                    - mode
+                    - lat
+                    - lon
+                    - radius_m
+                    - bssids
+                    - min_rssi
+                    - version
+                    properties:
+                      contract:
+                        type: string
+                        enum:
+                        - IRIAEGIS_CONTEXT_V1
+                      mode:
+                        type: string
+                        enum:
+                        - 'OFF'
+                        - GPS
+                        - WIFI
+                        - BOTH
+                        - ANY
+                      lat:
+                        type: number
+                        nullable: true
+                      lon:
+                        type: number
+                        nullable: true
+                      radius_m:
+                        type: number
+                        nullable: true
+                      bssids:
+                        type: array
+                        maxItems: 32
+                        items:
+                          type: string
+                        uniqueItems: true
+                      min_rssi:
+                        type: integer
+                        nullable: true
+                        minimum: -100
+                        maximum: -20
+                      version:
+                        type: integer
+                        minimum: 0
+                    description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                      hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
+                    nullable: true
+        '401':
+          description: Token không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy môn hoặc phiên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
+      x-verification: source-reviewed-runtime-not-verified
     put:
       tags:
       - Context Policy
@@ -6320,34 +8567,249 @@ paths:
         required: true
         schema:
           type: string
+      security:
+      - BearerAuth: []
+      servers:
+      - url: http://localhost:5001/api/v1
+      - url: http://localhost:5000/api/v1
+      responses:
+        '200':
+          description: Cấu hình hiện tại; nếu chưa cấu hình thì configured=false, version=0, policy=null
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - configured
+                - version
+                - policy
+                properties:
+                  configured:
+                    type: boolean
+                  version:
+                    type: integer
+                    minimum: 0
+                  policy:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - contract
+                    - mode
+                    - lat
+                    - lon
+                    - radius_m
+                    - bssids
+                    - min_rssi
+                    - version
+                    properties:
+                      contract:
+                        type: string
+                        enum:
+                        - IRIAEGIS_CONTEXT_V1
+                      mode:
+                        type: string
+                        enum:
+                        - 'OFF'
+                        - GPS
+                        - WIFI
+                        - BOTH
+                        - ANY
+                      lat:
+                        type: number
+                        nullable: true
+                      lon:
+                        type: number
+                        nullable: true
+                      radius_m:
+                        type: number
+                        nullable: true
+                      bssids:
+                        type: array
+                        maxItems: 32
+                        items:
+                          type: string
+                        uniqueItems: true
+                      min_rssi:
+                        type: integer
+                        nullable: true
+                        minimum: -100
+                        maximum: -20
+                      version:
+                        type: integer
+                        minimum: 0
+                    description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                      hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
+                    nullable: true
+        '401':
+          description: Token không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy môn hoặc phiên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: INVALID_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: POLICY_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
+      x-verification: source-reviewed-runtime-not-verified
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required:
               - expected_version
               - policy
               properties:
                 expected_version:
                   type: integer
-                  example: 0
+                  minimum: 0
                 policy:
                   type: object
-                  example:
-                    contract: IRIAEGIS_CONTEXT_V1
-                    mode: GPS
-                    lat: 10.762622
-                    lon: 106.660172
-                    radius_m: 100
-                    bssids: []
-                    min_rssi: null
+                  additionalProperties: false
+                  required:
+                  - contract
+                  - mode
+                  - bssids
+                  properties:
+                    contract:
+                      type: string
+                      enum:
+                      - IRIAEGIS_CONTEXT_V1
+                    mode:
+                      type: string
+                      enum:
+                      - 'OFF'
+                      - GPS
+                      - WIFI
+                      - BOTH
+                      - ANY
+                    lat:
+                      type: number
+                      nullable: true
+                    lon:
+                      type: number
+                      nullable: true
+                    radius_m:
+                      type: number
+                      nullable: true
+                    bssids:
+                      type: array
+                      maxItems: 32
+                      items:
+                        type: string
+                      uniqueItems: true
+                    min_rssi:
+                      type: integer
+                      nullable: true
+                      minimum: -100
+                      maximum: -20
+                  description: GPS/BOTH/ANY yêu cầu tọa độ hợp lệ và bán kính 10–2000 m; WIFI/BOTH/ANY yêu cầu BSSID
+                    hợp lệ; không chấp nhận BSSID giả hoặc trùng không phân biệt hoa thường.
+
+  /attendance/qr/capabilities:
+    get:
+      tags:
+      - QR Attendance
+      summary: Kiểm tra khả năng hỗ trợ điểm danh QR
+      description: |
+        Yêu cầu JWT hợp lệ của ADMIN, SUPER_ADMIN hoặc STUDENT.
+        Trả về các contract được hỗ trợ bởi Server.
+        Redis Rate Limiting đã được tích hợp.
+        Trusted Liveness verification boundary đã được tích hợp,
+        nhưng chưa có Trusted Server-side Liveness Adapter thực tế.
+        QR vẫn bị vô hiệu hóa và trả enabled false.
+      x-status: implemented
+      security:
+      - BearerAuth: []
+      servers:
+      - url: /api/v1
       responses:
         '200':
-          description: Đã lưu chính sách ngữ cảnh
-        '409':
-          description: Xung đột phiên bản chính sách (POLICY_CONFLICT)
-      x-status: implemented
+          description: Cấu hình QR Attendance
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - enabled
+                - protocol
+                - capture_contract
+                - verification_contract
+                - context_contract
+                properties:
+                  enabled:
+                    type: boolean
+                    example: false
+                  protocol:
+                    type: string
+                    example: IRIAEGIS_QR_V1
+                  capture_contract:
+                    type: string
+                    example: LOCAL_ACTIVE_PASSIVE_PHOTO_V1
+                  verification_contract:
+                    type: string
+                    example: SERVER_FACE512_LIVENESS_V1
+                  context_contract:
+                    type: string
+                    example: IRIAEGIS_CONTEXT_V1
+        '401':
+          description: MISSING_TOKEN hoặc INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Tài khoản không có quyền truy cập
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dịch vụ xác thực không khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 security:
 - BearerAuth: []

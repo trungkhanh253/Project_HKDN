@@ -12,6 +12,7 @@ from unittest.mock import patch
 from app.services.face_service_client import (
     DEFAULT_FACE_MODEL,
     SUPPORTED_MODELS,
+    FaceQualityError,
     FaceServiceAuthError,
     FaceServiceClient,
     FaceServiceError,
@@ -136,6 +137,11 @@ class TestFaceServiceClientContract(unittest.TestCase):
                     "dim_192": 192,
                     "embedding_192": _unit_vector(192, 0.2),
                     "detector": "retinaface",
+                    "face": {
+                        "warnings": [
+                            {"name": "yaw", "code": "POSE_YAW_WARNING", "severity": "WARNING"}
+                        ]
+                    },
                 }
             )
 
@@ -168,6 +174,7 @@ class TestFaceServiceClientContract(unittest.TestCase):
         self.assertEqual(res["dim_192"], 192)
         self.assertEqual(len(res["embedding_192"]), 192)
         self.assertEqual(res["detector"], "retinaface")
+        self.assertEqual(res["warnings"][0]["code"], "POSE_YAW_WARNING")
 
     @patch("app.services.face_service_client.urllib.request.urlopen")
     def test_extract_embedding_r50_without_192_accepts_alias(self, mock_urlopen):
@@ -300,7 +307,7 @@ class TestFaceServiceClientContract(unittest.TestCase):
         with self.assertRaises(InvalidModelError):
             client.extract_embedding(self.SAMPLE_IMAGE, model="mbf")
 
-        # 422 lỗi chất lượng khác -> FaceServiceError (không gộp bừa vào NoFace)
+        # 422 lỗi chất lượng khác -> FaceQualityError (kế thừa FaceServiceError, không gộp bừa vào NoFace)
         mock_urlopen.side_effect = _http_error(
             422,
             {"code": "BLURRY", "message": "Ảnh bị mờ. Vui lòng chụp lại."},
@@ -308,6 +315,33 @@ class TestFaceServiceClientContract(unittest.TestCase):
         with self.assertRaises(FaceServiceError) as ctx:
             client.extract_embedding(self.SAMPLE_IMAGE, model="mbf")
         self.assertNotIsInstance(ctx.exception, NoFaceDetectedError)
+        self.assertIsInstance(ctx.exception, FaceQualityError)
+
+        # 422 MASK_DETECTED / FACE_OCCLUDED / SPOOF_DETECTED (quality-v2 của Nhóm 3)
+        for code, kw in (
+            ("MASK_DETECTED", "khẩu trang"),
+            ("FACE_OCCLUDED", "che khuất"),
+            ("SPOOF_DETECTED", "giả mạo"),
+            ("EYES_CLOSED", "nhắm"),
+        ):
+            mock_urlopen.side_effect = _http_error(422, {"detail": code})
+            with self.assertRaises(FaceQualityError) as q_ctx:
+                client.extract_embedding(self.SAMPLE_IMAGE, model="mbf")
+            self.assertEqual(q_ctx.exception.reason_code, code)
+            self.assertIn(kw, str(q_ctx.exception).lower())
+
+        # 422 BUG-FACE-002: detector không được hỗ trợ -> InvalidModelError (không gộp vào lỗi chất lượng ảnh)
+        mock_urlopen.side_effect = _http_error(
+            422,
+            {"detail": "Unsupported detector: 'qc_unknown_detector'. Supported values: retinaface, scrfd"},
+        )
+        with self.assertRaises(InvalidModelError):
+            client.extract_embedding(self.SAMPLE_IMAGE, model="mbf", detector="qc_unknown_detector")
+
+        # 415 UNSUPPORTED_FORMAT -> InvalidImageFormatError
+        mock_urlopen.side_effect = _http_error(415, {"detail": "UNSUPPORTED_FORMAT"})
+        with self.assertRaises(InvalidImageFormatError):
+            client.extract_embedding(self.SAMPLE_IMAGE, model="mbf")
 
     @patch("app.services.face_service_client.urllib.request.urlopen")
     def test_api_key_timeout_and_unavailable_errors(self, mock_urlopen):

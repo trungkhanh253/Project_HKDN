@@ -1,0 +1,1 @@
+Đây là tệp văn bản giả mạo đuôi ảnh (.jpg) có dung lượng trên 100 bytes dùng để kiểm thử khả năng phát hiện tệp ảnh minh chứng không hợp lệ của API POST /api/v1/student/me/exceptions. Server bắt buộc phải giải mã hình ảnh thật bằng thư viện xử lý ảnh và chặn lại với mã lỗi 422 VALIDATION_ERROR thay vì lưu tệp độc hại vào cơ sở dữ liệu.

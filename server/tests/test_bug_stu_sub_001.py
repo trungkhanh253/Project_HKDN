@@ -40,10 +40,12 @@ except ImportError:  # Cho phép chạy trực tiếp bằng `python test_bug_st
     pytest = None  # type: ignore[assignment]
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-ROUTES_PATH = REPO_ROOT / "server" / "app" / "routes.py"
+SERVER_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = SERVER_ROOT.parent
+
+ROUTES_PATH = SERVER_ROOT / "app" / "routes.py"
 DOCS_OPENAPI_PATH = REPO_ROOT / "docs" / "openapi.yml"
-APP_OPENAPI_PATH = REPO_ROOT / "server" / "app" / "openapi.yml"
+APP_OPENAPI_PATH = SERVER_ROOT / "app" / "openapi.yml"
 
 
 # ============================================================================
@@ -52,7 +54,7 @@ APP_OPENAPI_PATH = REPO_ROOT / "server" / "app" / "openapi.yml"
 
 def test_ast_get_subject_detail_enforces_require_auth_before_db_lookup():
     """Đảm bảo hàm `get_subject_detail` luôn gắn `@require_auth` và xác thực admin trước khi đọc DB."""
-    source = ROUTES_PATH.read_text(encoding="utf-8")
+    source = ROUTES_PATH.read_text(encoding="utf-8-sig")
     tree = ast.parse(source, filename=str(ROUTES_PATH))
 
     func_node = None
@@ -109,8 +111,10 @@ def _extract_subject_id_get_block(yaml_text: str) -> str:
 
 
 def test_openapi_specs_require_bearer_auth_on_get_subject_detail():
-    """Đảm bảo cả 2 file OpenAPI đều yêu cầu BearerAuth và khai báo response 401 cho GET /subjects/{subject_id}."""
-    for spec_path in (DOCS_OPENAPI_PATH, APP_OPENAPI_PATH):
+    """Đảm bảo file đặc tả OpenAPI chuẩn yêu cầu BearerAuth và khai báo response 401 cho GET /subjects/{subject_id}."""
+    assert DOCS_OPENAPI_PATH.is_file(), "Thiếu tệp docs/openapi.yml"
+    spec_paths = [DOCS_OPENAPI_PATH] + ([APP_OPENAPI_PATH] if APP_OPENAPI_PATH.is_file() else [])
+    for spec_path in spec_paths:
         text = spec_path.read_text(encoding="utf-8")
         assert "\t" not in text, f"File YAML {spec_path.name} không được chứa ký tự tab"
         get_block = _extract_subject_id_get_block(text)
@@ -143,12 +147,14 @@ def _isolated_flask_subject_env():
     saved_attrs: list[tuple[object, str, object, bool]] = []
 
     def _patch_attr(target: object, name: str, value: object) -> None:
-        had_attr = hasattr(target, name)
-        old_val = getattr(target, name, None)
+        attrs = vars(target)
+        had_attr = name in attrs
+        old_val = attrs.get(name)
+
         saved_attrs.append((target, name, old_val, had_attr))
         setattr(target, name, value)
 
-    server_dir = str(REPO_ROOT / "server")
+    server_dir = str(SERVER_ROOT)
     added_path = False
     if server_dir not in sys.path:
         sys.path.insert(0, server_dir)
@@ -246,9 +252,14 @@ def _isolated_flask_subject_env():
                     "FaceNotDetectedError": Exception,
                 }),
                 ("app.services.face_service_client", {
+                    "FaceServiceError": Exception,
+                    "FaceServiceAuthError": Exception,
+                    "FaceServiceModelMismatchError": Exception,
                     "FaceServiceUnavailableError": Exception,
                     "FaceServiceTimeoutError": Exception,
+                    "FaceQualityError": Exception,
                     "InvalidImageFormatError": Exception,
+                    "InvalidModelError": Exception,
                     "NoFaceDetectedError": Exception,
                     "MultipleFacesDetectedError": Exception,
                 }),
@@ -292,32 +303,38 @@ def _isolated_flask_subject_env():
         flask_app.register_blueprint(routes_mod.api_bp, url_prefix="/api/v1")
         flask_app.register_blueprint(routes_mod.api_bp, name="api_root", url_prefix="")
 
+        
         admins = {
             "ADM_001": SimpleNamespace(
                 admin_id="ADM_001",
                 email="lecturer@hkdn.edu.vn",
                 role="ADMIN",
                 deleted_at=None,
+                is_active=True,
             ),
             "SADM_001": SimpleNamespace(
                 admin_id="SADM_001",
                 email="admin@hkdn.edu.vn",
                 role="SUPER_ADMIN",
                 deleted_at=None,
+                is_active=True,
             ),
             "ADM_SOFT_DELETED": SimpleNamespace(
                 admin_id="ADM_SOFT_DELETED",
                 email="deleted@hkdn.edu.vn",
                 role="ADMIN",
                 deleted_at="2026-12-01T00:00:00Z",
+                is_active=True,
             ),
             "ADM_UNKNOWN_ROLE": SimpleNamespace(
                 admin_id="ADM_UNKNOWN_ROLE",
                 email="guest@hkdn.edu.vn",
                 role="GUEST",
                 deleted_at=None,
+                is_active=True,
             ),
         }
+
 
         subjects = {
             "SWG_A": SimpleNamespace(
@@ -361,6 +378,16 @@ def _isolated_flask_subject_env():
             routes_mod.SubjectRepository,
             "get_by_id",
             staticmethod(lambda sid, include_deleted=False: subjects.get(sid)),
+        )
+        _patch_attr(
+            routes_mod.SubjectRepository,
+            "student_counts",
+            staticmethod(
+                lambda subject_ids: {
+                    sid: 2 if sid == "SWG_A" else 0
+                    for sid in subject_ids
+                }
+            ),
         )
         _patch_attr(rev_mod, "is_token_revoked", fake_is_token_revoked)
 
@@ -511,6 +538,7 @@ def _run_valid_access_token_checks(env):
         data = r_ok.get_json()
         assert data["subject"]["subject_id"] == "SWG_A"
         assert data["subject"]["instructor_id"] == "ADM_001"
+        assert data["subject"]["student_count"] == 2
 
         r_404 = env.client.get(f"{prefix}/subjects/UNKNOWN_SUB", headers=headers)
         assert r_404.status_code == 404

@@ -1,0 +1,13 @@
+**
+!app/
+!app/**
+!scripts/
+!scripts/**
+!requirements.txt
+**/__pycache__/
+**/*.pyc
+
+**/*.onnx
+**/*.task
+**/*.caffemodel
+**/.env

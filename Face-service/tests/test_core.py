@@ -632,5 +632,41 @@ def test_mbf_recognizer_error_handling():
         rec.embed(np.zeros((0, 0, 3), dtype=np.uint8))
 
 
+# ---------------------------------------------------------------------------
+# Kiểm thử BUG-FACE-002: xác thực detector trong core engine
+# ---------------------------------------------------------------------------
+
+def test_normalize_detector_name_validation():
+    from app.engine import SUPPORTED_DETECTORS, normalize_detector_name
+
+    assert SUPPORTED_DETECTORS == ("retinaface", "scrfd")
+    assert normalize_detector_name(None) == "retinaface"
+    assert normalize_detector_name(None, default="scrfd") == "scrfd"
+    assert normalize_detector_name("retinaface") == "retinaface"
+    assert normalize_detector_name("SCRFD") == "scrfd"
+    assert normalize_detector_name("  RetinaFace  ") == "retinaface"
+
+    for bad in ("qc_unknown_detector", "invalid", "", "   ", "mtcnn"):
+        with pytest.raises(ValueError, match="Unsupported detector"):
+            normalize_detector_name(bad)
+
+
+def test_engine_rejects_invalid_detector_without_running_pipeline(asymmetric_image, face_factory, engine_factory):
+    """FaceEngine.extract và _init_detector từ chối detector không hợp lệ, không chạy detector/recognizer."""
+    eng = engine_factory(lambda img: [face_factory()])
+    eng._detectors = {}
+
+    for bad in ("qc_unknown_detector", "invalid", ""):
+        with pytest.raises(ValueError, match="Unsupported detector"):
+            eng.extract(asymmetric_image, detector_backend=bad)
+        with pytest.raises(ValueError, match="Unsupported detector"):
+            eng._init_detector(bad)
+
+    assert eng.detector.seen == []
+    assert eng.recognizer.seen == []
+    assert eng._detectors == {}
+
+
+
 
 

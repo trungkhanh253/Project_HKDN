@@ -1,3 +1,16 @@
+# Kiểm tra ảnh khuôn mặt ngày 18/12/2026
+
+Xem [API v1](FACE_VALIDATION_API.md), [hướng dẫn model](FACE_VALIDATION_MODEL_SETUP.md), [kiến trúc](FACE_VALIDATION_ARCHITECTURE.md), [mức hỗ trợ](FACE_VALIDATION_GAP_ANALYSIS.md) và [kết quả](FACE_VALIDATION_REPORT.md). Phần cập nhật này ưu tiên hơn hướng dẫn cũ.
+
+```sh
+python -m scripts.download_quality_models --verify-only
+docker build --build-arg WITH_LANDMARKER=1 -t face-service:quality-v2 .
+docker run --rm --network none -v "$PWD/models:/srv/models:ro" -v "$PWD/dataset/Person1:/srv/dataset/Person1:ro" face-service:quality-v2 python -m scripts.smoke_quality
+docker compose up -d --no-build face-service
+```
+
+Mở http://localhost:8000/docs và chọn Authorize với API key hiện tại. Compose nạp quality-demo.env, giữ RetinaFace và tự động bật 9 kiểm tra bổ sung khi gọi validate, không cần chọn profile. Đặt QUALITY_IMAGE và BASE_URL để tests/qa_curl_test.sh chỉ gọi hai route kiểm tra ảnh.
+
 # Face Recognition Service (RetinaFace + ArcFace 512-d)
 
 Service Python/FastAPI thay thế engine MobileFaceNet-192 (TFLite) đang chạy trên Android trong
@@ -217,3 +230,29 @@ Hàm phát hiện không thử các hướng xoay; tọa độ thuộc ảnh tru
 Độ mờ và độ sáng đo trên toàn ảnh ở độ phân giải gốc, không riêng vùng mặt.
 Ngưỡng mặc định là điểm khởi đầu, cần hiệu chỉnh trên ảnh thực tế;
 độ sắc nét phụ thuộc độ phân giải và nội dung ảnh. Giá trị bằng ngưỡng vẫn đạt.
+
+
+## Chính sách kiểm tra khuôn mặt và báo cáo
+
+Xem [báo cáo](FACE_VALIDATION_REPORT.md), [API và mã lỗi](FACE_VALIDATION_API.md) và [các ca kiểm thử](FACE_VALIDATION_TEST_CASES.xlsx).
+
+Từ thư mục dự án, dùng Python 3.11 trở lên và môi trường ảo. Cấu hình bằng biến môi trường. Ứng dụng không tự đọc .env.example.
+
+```sh
+python -m pip install -r requirements.txt
+python scripts/download_models.py
+python -m pytest -q --junitxml=reports/validation.xml
+python -m scripts.benchmark_validation
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Đặt ENFORCE_QUALITY=1 để chặn ảnh không đạt ở API tạo vector. Đặt ALLOW_VALIDATION_DEBUG=0 để tắt ảnh căn chỉnh và debug. Các mô hình bổ sung không được tải bởi download_models.py. Dùng dữ liệu kiểm thử có quyền sử dụng. Script đo cần dataset/Person* và SCRFD, R50.
+
+Chạy Docker cục bộ từ Bash sau khi tải trọng số. Đặt API_KEY trong môi trường trước khi mở dịch vụ.
+
+```sh
+docker build -t face-service:qa .
+docker run --rm -p 127.0.0.1:8000:8000 --env-file .env.example -e API_KEY -v "$PWD/models:/srv/models:ro" -v face_qa_data:/srv/data face-service:qa
+```
+
+Compose cũ có khóa mẫu trong cấu hình. Hãy thay khóa này và quản lý khóa qua kho bí mật trước khi triển khai.

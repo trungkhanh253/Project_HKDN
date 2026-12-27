@@ -50,6 +50,21 @@ class SyncMetadataMixin:
 
 class Admin(db.Model, SyncMetadataMixin):
     __tablename__ = "admin"
+    __table_args__ = (
+        db.Index(
+            "uq_admin_photo_sha256_active",
+            "photo_sha256",
+            unique=True,
+            postgresql_where=sa.text(
+                "photo_sha256 IS NOT NULL AND deleted_at IS NULL"
+            ),
+        ),
+        db.CheckConstraint(
+            "face_embedding_512_model IS NULL OR "
+            "face_embedding_512_model IN ('r50', 'mbf')",
+            name="ck_admin_face_embedding_512_model",
+        ),
+    )
 
     admin_id = db.Column(db.String(255), primary_key=True)
     email = db.Column(db.String(255), unique=True, nullable=False)
@@ -69,6 +84,9 @@ class Admin(db.Model, SyncMetadataMixin):
     is_active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true(),)
     auth_version = db.Column(db.Integer, nullable=False, default=0, server_default="0",)
     face_embedding = db.Column(Vector(192), nullable=True)
+    face_embedding_512 = db.Column(Vector(512), nullable=True)
+    face_embedding_512_model = db.Column(db.String(16), nullable=True)
+    photo_sha256 = db.Column(db.String(64), nullable=True, index=True)
 
     def to_dict(self, include_password=False, include_sensitive=False):
         data = {
@@ -84,6 +102,8 @@ class Admin(db.Model, SyncMetadataMixin):
             "admin_code": self.admin_code,
             "is_first_login": self.is_first_login,
             "has_iris": self.has_iris,
+            "is_active": self.is_active,
+            "has_face_embedding": self.face_embedding_512 is not None,
             "uuid": self.uuid,
             "updated_at": _format_dt(self.updated_at),
             "deleted_at": _format_dt(self.deleted_at),
@@ -94,6 +114,10 @@ class Admin(db.Model, SyncMetadataMixin):
             data["face_embedding"] = _format_embedding(
                 self.face_embedding
             )
+            data["face_embedding_512"] = _format_embedding(
+                self.face_embedding_512
+            )
+            data["face_embedding_512_model"] = self.face_embedding_512_model
 
         if include_password:
             data["password"] = self.password
@@ -126,6 +150,8 @@ class Subject(db.Model, SyncMetadataMixin):
     created_at = db.Column(db.String(50), nullable=True)
     semester_start_date = db.Column(db.String(50), nullable=True)
     semester_end_date = db.Column(db.String(50), nullable=True)
+    credits = db.Column(db.Integer, nullable=True)
+    description = db.Column(db.Text, nullable=True)
 
     def to_dict(self):
         return {
@@ -138,6 +164,8 @@ class Subject(db.Model, SyncMetadataMixin):
             "created_at": self.created_at,
             "semester_start_date": self.semester_start_date,
             "semester_end_date": self.semester_end_date,
+            "credits": self.credits,
+            "description": self.description,
             "uuid": self.uuid,
             "updated_at": _format_dt(self.updated_at),
             "deleted_at": _format_dt(self.deleted_at),
@@ -167,6 +195,7 @@ class Student(db.Model, SyncMetadataMixin):
     full_name = db.Column(db.String(255), nullable=True)
     email = db.Column(db.String(255), nullable=True)
     phone = db.Column(db.String(50), nullable=True)
+    class_name = db.Column(db.String(100), nullable=True)
     photo_path = db.Column(db.Text, nullable=True)
     checkin_password = db.Column(db.String(255), nullable=True)
     face_embedding = db.Column(Vector(192), nullable=True)
@@ -180,10 +209,12 @@ class Student(db.Model, SyncMetadataMixin):
             "full_name": self.full_name,
             "email": self.email,
             "phone": self.phone,
+            "class_name": self.class_name,
             "photo_path": self.photo_path,
             "checkin_password": self.checkin_password,
             "face_embedding": _format_embedding(self.face_embedding),
             "face_embedding_512": _format_embedding(self.face_embedding_512),
+            "face_embedding_512_model": self.face_embedding_512_model,
             "uuid": self.uuid,
             "updated_at": _format_dt(self.updated_at),
             "deleted_at": _format_dt(self.deleted_at),
@@ -196,6 +227,7 @@ class Student(db.Model, SyncMetadataMixin):
         data.pop("checkin_password", None)
         data.pop("face_embedding", None)
         data.pop("face_embedding_512", None)
+        data.pop("face_embedding_512_model", None)
 
         return data
 
@@ -680,53 +712,3 @@ class SessionResultEvent(db.Model):
             "occurred_at": _session_format_dt(self.occurred_at),
         }
 
-
-
-class AdminLifecycleEvent(db.Model):
-    __tablename__ = "admin_lifecycle_events"
-
-    event_id = db.Column(
-        db.String(36),
-        primary_key=True,
-        default=lambda: str(uuid_lib.uuid4()),
-    )
-
-    request_id = db.Column(
-        db.String(36),
-        nullable=False,
-        unique=True,
-    )
-
-    actor_id = db.Column(
-        db.String(255),
-        db.ForeignKey(
-            "admin.admin_id",
-            ondelete="RESTRICT",
-        ),
-        nullable=False,
-    )
-
-    target_id = db.Column(
-        db.String(255),
-        db.ForeignKey(
-            "admin.admin_id",
-            ondelete="RESTRICT",
-        ),
-        nullable=False,
-    )
-
-    is_active = db.Column(
-        db.Boolean,
-        nullable=False,
-    )
-
-    reason = db.Column(
-        db.String(500),
-        nullable=False,
-    )
-
-    occurred_at = db.Column(
-        db.DateTime,
-        nullable=False,
-        default=datetime.utcnow,
-    )

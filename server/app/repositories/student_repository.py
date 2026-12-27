@@ -35,6 +35,7 @@ class StudentRepository(BaseRepository):
                     Student.full_name.ilike(kw),
                     Student.email.ilike(kw),
                     Student.phone.ilike(kw),
+                    Student.class_name.ilike(kw),
                 )
             )
 
@@ -148,6 +149,7 @@ class StudentRepository(BaseRepository):
                 existing.full_name = data.get("full_name", existing.full_name)
                 existing.email = data.get("email", existing.email)
                 existing.phone = data.get("phone", existing.phone)
+                existing.class_name = data.get("class_name", existing.class_name)
                 existing.photo_path = data.get("photo_path", existing.photo_path)
                 existing.checkin_password = data.get("checkin_password", existing.checkin_password)
                 existing.face_embedding = data.get("face_embedding", existing.face_embedding)
@@ -170,6 +172,7 @@ class StudentRepository(BaseRepository):
                 full_name=data.get("full_name"),
                 email=data.get("email"),
                 phone=data.get("phone"),
+                class_name=data.get("class_name"),
                 photo_path=data.get("photo_path"),
                 checkin_password=data.get("checkin_password"),
                 face_embedding=data.get("face_embedding"),
@@ -227,6 +230,7 @@ class StudentRepository(BaseRepository):
             "full_name",
             "email",
             "phone",
+            "class_name",
             "photo_path",
             "checkin_password",
             "face_embedding",
@@ -300,6 +304,7 @@ class StudentRepository(BaseRepository):
         student.full_name = student_data.get('full_name', student.full_name)
         student.email = student_data.get('email', student.email)
         student.phone = student_data.get('phone', student.phone)
+        student.class_name = student_data.get('class_name', student.class_name)
         student.photo_path = student_data.get('photo_path', student.photo_path)
         student.checkin_password = student_data.get('checkin_password', student.checkin_password)
         student.face_embedding = student_data.get('face_embedding', student.face_embedding)
