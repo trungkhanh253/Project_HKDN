@@ -143,6 +143,12 @@ def _isolated_flask_subject_env():
     """
     from flask import Flask
 
+    # Nạp sẵn các module C-extension (numpy, cv2, pandas, PIL) trước khi chụp snapshot
+    # sys.modules để tránh lỗi reload C-extension (cv2.typing DictValue / NumPy reload warning).
+    for _c_ext in ("numpy", "cv2", "pandas", "PIL", "PIL.Image"):
+        with contextlib.suppress(ImportError):
+            __import__(_c_ext)
+
     saved_modules = dict(sys.modules)
     saved_attrs: list[tuple[object, str, object, bool]] = []
 
@@ -252,6 +258,7 @@ def _isolated_flask_subject_env():
                     "FaceNotDetectedError": Exception,
                 }),
                 ("app.services.face_service_client", {
+                    "DEFAULT_FACE_MODEL": "r50",
                     "FaceServiceError": Exception,
                     "FaceServiceAuthError": Exception,
                     "FaceServiceModelMismatchError": Exception,

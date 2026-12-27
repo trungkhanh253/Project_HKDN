@@ -474,7 +474,7 @@ def test_extract_mbf_with_192(monkeypatch):
     mock_client.extract_embeddings.return_value = {
         "embedding": [0.1] * 512,
         "embedding_192": [0.2] * 192,
-        "model": "mbf",
+        "model": "r50",
     }
 
     monkeypatch.setattr(
@@ -491,22 +491,22 @@ def test_extract_mbf_with_192(monkeypatch):
 
     assert len(emb192) == 192
     assert len(emb512) == 512
-    assert model == "mbf"
+    assert model == "r50"
 
     mock_client.extract_embeddings.assert_called_once_with(
         b"test-image",
         filename="student.jpg",
-        model="mbf",
+        model="r50",
         include_192=True,
     )        
 
 @pytest.mark.parametrize(
     "model, include_192, include_512",
     [
-        ("r50", True, True),
+        ("mbf", True, True),
         (None, True, True),
-        ("mbf", False, True),
-        ("mbf", True, False),
+        ("r50", False, True),
+        ("r50", True, False),
     ],
 )
 def test_extract_rejects_invalid_result(
