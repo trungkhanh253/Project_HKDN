@@ -871,13 +871,17 @@ def test_api14_attendance_face_match_fail_service_error_and_threshold_boundaries
     api, v1, gv_headers, cluster2_env
 ):
     """
-    Kiểm thử qua HTTP thật (dùng X-Mock-Face-Matching trên môi trường test):
+    Kiểm thử giá trị biên ngưỡng 0.40 & lỗi dịch vụ qua Flask test_client + FaceMatchingService._mock_handler
+    (không dùng header HTTP X-Mock-Face-Matching đã bị loại bỏ theo BUG-FACE-01):
     - Dưới biên 0.3999 -> 422 FACE_VERIFICATION_FAILED & KHÔNG lưu DB
     - Đúng biên 0.4000 -> 201 Created & lưu DB
     - Trùng UUID -> 200 already_exists (idempotency)
     - Face Service lỗi -> 503 & KHÔNG lưu DB
     - Không phát hiện mặt -> 422 FACE_NOT_DETECTED & KHÔNG lưu DB
     """
+    from app import create_app
+    from app.services.face_matching_service import FaceVerifyOutcome, is_match
+
     subj_gv = cluster2_env["subject_gv"]
     stu_gv = cluster2_env["student_gv"]
     img = _make_jpeg_bytes("blue")
@@ -892,64 +896,115 @@ def test_api14_attendance_face_match_fail_service_error_and_threshold_boundaries
         assert r_list.status_code == 200
         return any(i.get("uuid") == target_uuid for i in r_list.json().get("items", []))
 
-    # 1. Sát biên dưới (0.3999 < 0.40) -> FAIL 422 & không lưu DB
-    u_below = str(uuid.uuid4())
-    r_below = api.post(
-        f"{v1}/attendance/face",
-        headers={**gv_headers, "X-Mock-Face-Matching": "score:0.3999"},
-        data={"student_id": stu_gv, "subject_id": subj_gv, "uuid": u_below},
-        files={"image": ("face.jpg", io.BytesIO(img), "image/jpeg")},
-        timeout=10,
-    )
-    assert r_below.status_code == 422 and _error_code(r_below.json()) == "FACE_VERIFICATION_FAILED"
-    assert not _has_checkin_uuid(u_below), "LỖI: Lưu điểm danh dù score 0.3999 < ngưỡng 0.40!"
+    def _set_score_mock(score_val: float):
+        def _handler(_stu, _img):
+            ok = is_match(score_val, 0.40, model="r50")
+            return FaceVerifyOutcome(
+                matched=ok,
+                score=score_val,
+                threshold=0.40,
+                model="r50",
+                status=STATUS_MATCHED if ok else STATUS_FACE_VERIFICATION_FAILED,
+                http_status=200 if ok else 422,
+                message="OK" if ok else "Khuôn mặt không khớp.",
+            )
+        FaceMatchingService.set_mock_handler(_handler)
 
-    # 2. Đúng biên (0.4000 == 0.40) -> PASS 201 & lưu DB
-    u_exact = str(uuid.uuid4())
-    r_exact = api.post(
-        f"{v1}/attendance/face",
-        headers={**gv_headers, "X-Mock-Face-Matching": "score:0.4000"},
-        data={"student_id": stu_gv, "subject_id": subj_gv, "uuid": u_exact},
-        files={"image": ("face.jpg", io.BytesIO(img), "image/jpeg")},
-        timeout=10,
-    )
-    assert r_exact.status_code == 201, f"Đúng biên 0.4000 phải PASS 201, nhận {r_exact.status_code}: {r_exact.text}"
-    assert r_exact.json().get("created") is True
-    assert _has_checkin_uuid(u_exact)
+    app = create_app()
+    app.config["TESTING"] = True
+    try:
+        with app.test_client() as client:
+            # 1. Sát biên dưới (0.3999 < 0.40) -> FAIL 422 & không lưu DB
+            _set_score_mock(0.3999)
+            u_below = str(uuid.uuid4())
+            r_below = client.post(
+                "/api/v1/attendance/face",
+                headers=gv_headers,
+                data={
+                    "student_id": stu_gv,
+                    "subject_id": subj_gv,
+                    "uuid": u_below,
+                    "image": (io.BytesIO(img), "face.jpg"),
+                },
+                content_type="multipart/form-data",
+            )
+            assert r_below.status_code == 422 and _error_code(r_below.get_json()) == "FACE_VERIFICATION_FAILED"
+            assert not _has_checkin_uuid(u_below), "LỖI: Lưu điểm danh dù score 0.3999 < ngưỡng 0.40!"
 
-    # 3. Gửi lại cùng UUID -> idempotency 200 created=False
-    r_dup = api.post(
-        f"{v1}/attendance/face",
-        headers={**gv_headers, "X-Mock-Face-Matching": "score:0.95"},
-        data={"student_id": stu_gv, "subject_id": subj_gv, "uuid": u_exact},
-        files={"image": ("face.jpg", io.BytesIO(img), "image/jpeg")},
-        timeout=10,
-    )
-    assert r_dup.status_code == 200 and r_dup.json().get("created") is False
+            # 2. Đúng biên (0.4000 == 0.40) -> PASS 201 & lưu DB
+            _set_score_mock(0.4000)
+            u_exact = str(uuid.uuid4())
+            r_exact = client.post(
+                "/api/v1/attendance/face",
+                headers=gv_headers,
+                data={
+                    "student_id": stu_gv,
+                    "subject_id": subj_gv,
+                    "uuid": u_exact,
+                    "image": (io.BytesIO(img), "face.jpg"),
+                },
+                content_type="multipart/form-data",
+            )
+            assert r_exact.status_code == 201, f"Đúng biên 0.4000 phải PASS 201, nhận {r_exact.status_code}: {r_exact.get_data(as_text=True)}"
+            assert r_exact.get_json().get("created") is True
+            assert _has_checkin_uuid(u_exact)
 
-    # 4. Face Service lỗi -> 503 & không lưu DB
-    u_err = str(uuid.uuid4())
-    r_err = api.post(
-        f"{v1}/attendance/face",
-        headers={**gv_headers, "X-Mock-Face-Matching": "service_error"},
-        data={"student_id": stu_gv, "subject_id": subj_gv, "uuid": u_err},
-        files={"image": ("face.jpg", io.BytesIO(img), "image/jpeg")},
-        timeout=10,
-    )
-    assert r_err.status_code == 503 and _error_code(r_err.json()) == "FACE_SERVICE_ERROR"
-    assert not _has_checkin_uuid(u_err), "LỖI: Lưu điểm danh dù Face Service trả 503!"
+            # 3. Gửi lại cùng UUID -> idempotency 200 created=False
+            _set_score_mock(0.95)
+            r_dup = client.post(
+                "/api/v1/attendance/face",
+                headers=gv_headers,
+                data={
+                    "student_id": stu_gv,
+                    "subject_id": subj_gv,
+                    "uuid": u_exact,
+                    "image": (io.BytesIO(img), "face.jpg"),
+                },
+                content_type="multipart/form-data",
+            )
+            assert r_dup.status_code == 200 and r_dup.get_json().get("created") is False
 
-    # 5. Ảnh không phát hiện khuôn mặt -> 422 FACE_NOT_DETECTED & không lưu DB
-    u_nof = str(uuid.uuid4())
-    r_nof = api.post(
-        f"{v1}/attendance/face",
-        headers={**gv_headers, "X-Mock-Face-Matching": "not_detected"},
-        data={"student_id": stu_gv, "subject_id": subj_gv, "uuid": u_nof},
-        files={"image": ("face.jpg", io.BytesIO(img), "image/jpeg")},
-        timeout=10,
-    )
-    assert r_nof.status_code == 422 and _error_code(r_nof.json()) == "FACE_NOT_DETECTED"
-    assert not _has_checkin_uuid(u_nof), "LỖI: Lưu điểm danh dù ảnh không phát hiện khuôn mặt!"
+            # 4. Face Service lỗi -> 503 & không lưu DB
+            def _raise_service_err(_stu, _img):
+                raise FaceServiceUnavailableError("Face Service tạm ngưng.")
+
+            FaceMatchingService.set_mock_handler(_raise_service_err)
+            u_err = str(uuid.uuid4())
+            r_err = client.post(
+                "/api/v1/attendance/face",
+                headers=gv_headers,
+                data={
+                    "student_id": stu_gv,
+                    "subject_id": subj_gv,
+                    "uuid": u_err,
+                    "image": (io.BytesIO(img), "face.jpg"),
+                },
+                content_type="multipart/form-data",
+            )
+            assert r_err.status_code == 503 and _error_code(r_err.get_json()) == "FACE_SERVICE_ERROR"
+            assert not _has_checkin_uuid(u_err), "LỖI: Lưu điểm danh dù Face Service trả 503!"
+
+            # 5. Ảnh không phát hiện khuôn mặt -> 422 FACE_NOT_DETECTED & không lưu DB
+            def _raise_not_detected(_stu, _img):
+                raise FaceNotDetectedError("Không phát hiện được khuôn mặt trong ảnh.")
+
+            FaceMatchingService.set_mock_handler(_raise_not_detected)
+            u_nof = str(uuid.uuid4())
+            r_nof = client.post(
+                "/api/v1/attendance/face",
+                headers=gv_headers,
+                data={
+                    "student_id": stu_gv,
+                    "subject_id": subj_gv,
+                    "uuid": u_nof,
+                    "image": (io.BytesIO(img), "face.jpg"),
+                },
+                content_type="multipart/form-data",
+            )
+            assert r_nof.status_code == 422 and _error_code(r_nof.get_json()) == "FACE_NOT_DETECTED"
+            assert not _has_checkin_uuid(u_nof), "LỖI: Lưu điểm danh dù ảnh không phát hiện khuôn mặt!"
+    finally:
+        FaceMatchingService.reset_mock_handler()
 
 
 # ---------------------------------------------------------------------------

@@ -538,9 +538,8 @@ def test_w5_05_admin_face_register_error_handling_and_bad_photo(
         _cleanup_admins(app, [adm["admin_id"]])
 
 
-@pytest.mark.api
 @pytest.mark.parametrize(
-    "mock_header,expected_status,expected_flag",
+    "scenario,expected_status,expected_flag",
     [
         ("score:0.3999", 422, "FACE_VERIFICATION_FAILED"),
         ("score:0.4000", 200, "MATCHED"),
@@ -549,25 +548,45 @@ def test_w5_05_admin_face_register_error_handling_and_bad_photo(
     ],
 )
 def test_w5_06_admin_face_verify_threshold_boundaries_live_http(
-    http_session, gv_context, mock_header, expected_status, expected_flag
+    flask_client, scenario, expected_status, expected_flag
 ):
+    app, client = flask_client
+    adm = _create_temp_admin(app, role="ADMIN")
     img = _make_jpeg_bytes(color=(80, 90, 100))
-    headers = dict(gv_context["headers"])
-    headers["X-Mock-Face-Matching"] = mock_header
 
-    r = http_session.post(
-        f"{_v1()}/admins/{gv_context['admin_id']}/face/verify",
-        headers=headers,
-        files={"image": ("face.jpg", img, "image/jpeg")},
-        timeout=10,
-    )
-    assert r.status_code == expected_status, f"Kỳ vọng {expected_status}, nhận {r.status_code}: {r.text}"
-    body = r.json()
-    if expected_status == 200:
-        assert body["verified"] is True
-        assert body["status"] == expected_flag
-    else:
-        assert body["error"]["code"] == expected_flag
+    def _mock_verify(_admin, _image):
+        if scenario == "service_error":
+            raise FaceServiceUnavailableError("Dịch vụ nhận diện khuôn mặt tạm thời không phản hồi.")
+        val = float(scenario.split(":", 1)[1])
+        ok = fms_mod.is_match(val, 0.40, model="r50")
+        return fms_mod.FaceVerifyOutcome(
+            matched=ok,
+            score=val,
+            threshold=0.40,
+            model="r50",
+            status=fms_mod.STATUS_MATCHED if ok else fms_mod.STATUS_FACE_VERIFICATION_FAILED,
+            http_status=200 if ok else 422,
+            message="OK" if ok else "Khuôn mặt không khớp.",
+        )
+
+    fms_mod.FaceMatchingService.set_mock_handler(_mock_verify)
+    try:
+        r = client.post(
+            f"/api/v1/admins/{adm['admin_id']}/face/verify",
+            headers=_auth_header(adm["token"]),
+            data={"image": (io.BytesIO(img), "face.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert r.status_code == expected_status, f"Kỳ vọng {expected_status}, nhận {r.status_code}: {r.get_data(as_text=True)}"
+        body = r.get_json()
+        if expected_status == 200:
+            assert body["verified"] is True
+            assert body["status"] == expected_flag
+        else:
+            assert body["error"]["code"] == expected_flag
+    finally:
+        fms_mod.FaceMatchingService.reset_mock_handler()
+        _cleanup_admins(app, [adm["admin_id"]])
 
 
 @pytest.mark.api

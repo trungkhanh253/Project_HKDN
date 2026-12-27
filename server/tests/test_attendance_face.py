@@ -19,6 +19,7 @@ import uuid
 import pytest
 import requests
 
+from app import create_app
 from app.services.face_matching_service import (
     FaceMatchingService,
     FaceServiceUnavailableError,
@@ -50,6 +51,15 @@ def clean_mock_handler():
     """Tự động reset mock handler sau mỗi bài test."""
     yield
     FaceMatchingService.reset_mock_handler()
+
+
+@pytest.fixture(scope="module")
+def inprocess_client():
+    """Flask test_client nội bộ dùng chung DB để kiểm thử với FaceMatchingService._mock_handler."""
+    app = create_app()
+    app.config["TESTING"] = True
+    with app.test_client() as client:
+        yield client
 
 
 @pytest.fixture
@@ -129,26 +139,32 @@ def setup_data(api_super, v1):
 # ---------------------------------------------------------------------------
 # [CA 1] Điểm danh bằng ảnh thành công khi khuôn mặt khớp (201 Created)
 # ---------------------------------------------------------------------------
-def test_face_attendance_success(api_gv, v1, setup_data):
+def test_face_attendance_success(api_gv, inprocess_client, setup_data):
     """Điểm danh thành công khi gửi đúng ảnh và sinh viên đã ghi danh môn học."""
     subj_id = setup_data["subject_id"]
     stu_id = setup_data["student_id"]
     checkin_uuid = str(uuid.uuid4())
 
-    files = {"image": ("face.jpg", io.BytesIO(SAMPLE_JPEG), "image/jpeg")}
+    FaceMatchingService.set_mock_handler(lambda _stu, _img: (True, 0.92, "Xác thực khuôn mặt thành công."))
     data = {
         "student_id": stu_id,
         "subject_id": subj_id,
         "checkin_time": "08:15:00",
         "checkin_date": "2026-11-27",
         "uuid": checkin_uuid,
+        "image": (io.BytesIO(SAMPLE_JPEG), "face.jpg"),
     }
-    headers = {"X-Mock-Face-Matching": "score:0.92"}
+    headers = {"Authorization": api_gv.headers["Authorization"]}
 
-    r = api_gv.post(f"{v1}/attendance/face", data=data, files=files, headers=headers, timeout=5)
-    assert r.status_code == 201, f"Kỳ vọng 201 nhưng nhận {r.status_code}: {r.text}"
+    r = inprocess_client.post(
+        "/api/v1/attendance/face",
+        data=data,
+        headers=headers,
+        content_type="multipart/form-data",
+    )
+    assert r.status_code == 201, f"Kỳ vọng 201 nhưng nhận {r.status_code}: {r.get_data(as_text=True)}"
 
-    res = r.json()
+    res = r.get_json()
     assert res.get("status") == "created"
     assert res.get("created") is True
     assert res.get("score") == 0.92
@@ -161,25 +177,33 @@ def test_face_attendance_success(api_gv, v1, setup_data):
 # ---------------------------------------------------------------------------
 # [CA 2] Xác thực khuôn mặt không khớp -> 422 và KHÔNG lưu điểm danh
 # ---------------------------------------------------------------------------
-def test_face_attendance_not_matching_does_not_save(api_gv, v1, setup_data):
+def test_face_attendance_not_matching_does_not_save(api_gv, inprocess_client, v1, setup_data):
     """Khuôn mặt không khớp -> trả 422 FACE_VERIFICATION_FAILED và TUYỆT ĐỐI không lưu điểm danh."""
     subj_id = setup_data["subject_id"]
     stu_id = setup_data["student_id"]
     checkin_uuid = str(uuid.uuid4())
 
-    files = {"image": ("wrong_face.jpg", io.BytesIO(SAMPLE_JPEG), "image/jpeg")}
+    FaceMatchingService.set_mock_handler(
+        lambda _stu, _img: (False, 0.21, "Khuôn mặt không khớp với hồ sơ sinh viên.")
+    )
     data = {
         "student_id": stu_id,
         "subject_id": subj_id,
         "checkin_time": "08:20:00",
         "checkin_date": "2026-11-27",
         "uuid": checkin_uuid,
+        "image": (io.BytesIO(SAMPLE_JPEG), "wrong_face.jpg"),
     }
-    headers = {"X-Mock-Face-Matching": "fail"}
+    headers = {"Authorization": api_gv.headers["Authorization"]}
 
-    r = api_gv.post(f"{v1}/attendance/face", data=data, files=files, headers=headers, timeout=5)
-    assert r.status_code == 422, f"Kỳ vọng 422 nhưng nhận {r.status_code}: {r.text}"
-    err_body = r.json()
+    r = inprocess_client.post(
+        "/api/v1/attendance/face",
+        data=data,
+        headers=headers,
+        content_type="multipart/form-data",
+    )
+    assert r.status_code == 422, f"Kỳ vọng 422 nhưng nhận {r.status_code}: {r.get_data(as_text=True)}"
+    err_body = r.get_json()
     assert get_error_code(err_body) == "FACE_VERIFICATION_FAILED"
     details = err_body.get("error", {}).get("details", {})
     assert details.get("threshold") is not None
@@ -196,23 +220,32 @@ def test_face_attendance_not_matching_does_not_save(api_gv, v1, setup_data):
 # ---------------------------------------------------------------------------
 # [CA 3] Lỗi dịch vụ Face Service ngoài -> 503 và KHÔNG lưu điểm danh
 # ---------------------------------------------------------------------------
-def test_face_attendance_service_error_does_not_save(api_gv, v1, setup_data):
+def test_face_attendance_service_error_does_not_save(api_gv, inprocess_client, setup_data):
     """Khi Face Service bị sự cố/timeout -> trả 503 và không lưu điểm danh."""
     subj_id = setup_data["subject_id"]
     stu_id = setup_data["student_id"]
     checkin_uuid = str(uuid.uuid4())
 
-    files = {"image": ("face.jpg", io.BytesIO(SAMPLE_JPEG), "image/jpeg")}
+    def _raise_unavailable(_stu, _img):
+        raise FaceServiceUnavailableError("Dịch vụ nhận diện khuôn mặt tạm thời không phản hồi.")
+
+    FaceMatchingService.set_mock_handler(_raise_unavailable)
     data = {
         "student_id": stu_id,
         "subject_id": subj_id,
         "uuid": checkin_uuid,
+        "image": (io.BytesIO(SAMPLE_JPEG), "face.jpg"),
     }
-    headers = {"X-Mock-Face-Matching": "service_error"}
+    headers = {"Authorization": api_gv.headers["Authorization"]}
 
-    r = api_gv.post(f"{v1}/attendance/face", data=data, files=files, headers=headers, timeout=5)
-    assert r.status_code == 503, f"Kỳ vọng 503 nhưng nhận {r.status_code}: {r.text}"
-    assert get_error_code(r.json()) == "FACE_SERVICE_ERROR"
+    r = inprocess_client.post(
+        "/api/v1/attendance/face",
+        data=data,
+        headers=headers,
+        content_type="multipart/form-data",
+    )
+    assert r.status_code == 503, f"Kỳ vọng 503 nhưng nhận {r.status_code}: {r.get_data(as_text=True)}"
+    assert get_error_code(r.get_json()) == "FACE_SERVICE_ERROR"
 
 
 # ---------------------------------------------------------------------------
@@ -311,53 +344,72 @@ def test_face_attendance_forbidden_for_other_lecturer(api_super, api_gv, v1):
 # ---------------------------------------------------------------------------
 # [CA 7] Chống trùng lặp theo UUID (Idempotency)
 # ---------------------------------------------------------------------------
-def test_face_attendance_idempotent_uuid(api_gv, v1, setup_data):
+def test_face_attendance_idempotent_uuid(api_gv, inprocess_client, setup_data):
     """Gửi lặp lại cùng một UUID -> Lần đầu 201 (created=True), lần 2 trả 200 (created=False)."""
     subj_id = setup_data["subject_id"]
     stu_id = setup_data["student_id"]
     same_uuid = str(uuid.uuid4())
 
-    files = {"image": ("face.jpg", io.BytesIO(SAMPLE_JPEG), "image/jpeg")}
-    data = {
-        "student_id": stu_id,
-        "subject_id": subj_id,
-        "uuid": same_uuid,
-    }
-    headers = {"X-Mock-Face-Matching": "score:0.95"}
+    FaceMatchingService.set_mock_handler(lambda _stu, _img: (True, 0.95, "Xác thực khuôn mặt thành công."))
+    headers = {"Authorization": api_gv.headers["Authorization"]}
 
     # Lần 1: Tạo mới thành công
-    r1 = api_gv.post(f"{v1}/attendance/face", data=data, files=files, headers=headers, timeout=5)
+    r1 = inprocess_client.post(
+        "/api/v1/attendance/face",
+        data={
+            "student_id": stu_id,
+            "subject_id": subj_id,
+            "uuid": same_uuid,
+            "image": (io.BytesIO(SAMPLE_JPEG), "face.jpg"),
+        },
+        headers=headers,
+        content_type="multipart/form-data",
+    )
     assert r1.status_code == 201
-    assert r1.json().get("created") is True
+    assert r1.get_json().get("created") is True
 
     # Lần 2: Gửi lại cùng UUID
-    files2 = {"image": ("face.jpg", io.BytesIO(SAMPLE_JPEG), "image/jpeg")}
-    r2 = api_gv.post(f"{v1}/attendance/face", data=data, files=files2, headers=headers, timeout=5)
+    r2 = inprocess_client.post(
+        "/api/v1/attendance/face",
+        data={
+            "student_id": stu_id,
+            "subject_id": subj_id,
+            "uuid": same_uuid,
+            "image": (io.BytesIO(SAMPLE_JPEG), "face.jpg"),
+        },
+        headers=headers,
+        content_type="multipart/form-data",
+    )
     assert r2.status_code == 200
-    assert r2.json().get("created") is False
-    assert r2.json().get("status") == "already_exists"
+    assert r2.get_json().get("created") is False
+    assert r2.get_json().get("status") == "already_exists"
 
 
 # ---------------------------------------------------------------------------
 # [CA 8] Điểm danh multipart qua route /attendance tự động nhận diện ảnh
 # ---------------------------------------------------------------------------
-def test_attendance_multipart_fallback_success(api_gv, v1, setup_data):
+def test_attendance_multipart_fallback_success(api_gv, inprocess_client, setup_data):
     """POST /attendance khi truyền kèm multipart image cũng tự động xác thực khuôn mặt thành công."""
     subj_id = setup_data["subject_id"]
     stu_id = setup_data["student_id"]
 
-    files = {"image": ("face.jpg", io.BytesIO(SAMPLE_JPEG), "image/jpeg")}
-    data = {
-        "student_id": stu_id,
-        "subject_id": subj_id,
-        "uuid": str(uuid.uuid4()),
-    }
-    headers = {"X-Mock-Face-Matching": "score:0.90"}
+    FaceMatchingService.set_mock_handler(lambda _stu, _img: (True, 0.90, "Xác thực khuôn mặt thành công."))
+    headers = {"Authorization": api_gv.headers["Authorization"]}
 
-    r = api_gv.post(f"{v1}/attendance", data=data, files=files, headers=headers, timeout=5)
+    r = inprocess_client.post(
+        "/api/v1/attendance",
+        data={
+            "student_id": stu_id,
+            "subject_id": subj_id,
+            "uuid": str(uuid.uuid4()),
+            "image": (io.BytesIO(SAMPLE_JPEG), "face.jpg"),
+        },
+        headers=headers,
+        content_type="multipart/form-data",
+    )
     assert r.status_code == 201
-    assert r.json().get("created") is True
-    assert "score" in r.json()
+    assert r.get_json().get("created") is True
+    assert "score" in r.get_json()
 
 
 # ---------------------------------------------------------------------------

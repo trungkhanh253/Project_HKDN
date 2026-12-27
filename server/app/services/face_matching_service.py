@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
-from flask import g, has_app_context, has_request_context, request
+from flask import g, has_app_context
 
 from app import db
 from app.models import Enrollment, Student, Subject
@@ -1518,50 +1518,8 @@ class FaceMatchingService:
                 message=str(msg),
             )
 
-        # 2. Hỗ trợ header mock trong bộ test tích hợp HTTP của TV5 (tắt được trên production qua DISABLE_MOCK_FACE_HEADER=true)
-        mock_disabled = os.getenv("DISABLE_MOCK_FACE_HEADER", "").strip().lower() in ("1", "true", "yes")
-        if has_request_context() and not mock_disabled:
-            mock_action = (
-                request.headers.get("X-Mock-Face-Matching")
-                or request.form.get("mock_face_matching")
-            )
-            if mock_action:
-                eff_model = hint_model or DEFAULT_FACE_MODEL_512
-                eff_thr = get_match_threshold_512(override=threshold, model=eff_model)
-                if mock_action == "fail":
-                    return FaceVerifyOutcome(
-                        matched=False,
-                        score=0.21,
-                        threshold=eff_thr,
-                        model=eff_model,
-                        status=STATUS_FACE_VERIFICATION_FAILED,
-                        http_status=422,
-                        message="Khuôn mặt không khớp với hồ sơ sinh viên.",
-                    )
-                if mock_action == "service_error":
-                    raise FaceServiceUnavailableError("Dịch vụ nhận diện khuôn mặt tạm thời không phản hồi.")
-                if mock_action == "not_detected":
-                    raise FaceNotDetectedError("Không phát hiện được khuôn mặt trong ảnh.")
-                if mock_action.startswith("score:"):
-                    try:
-                        val = float(mock_action.split(":", 1)[1])
-                        ok = is_match(val, eff_thr, model=eff_model)
-                        msg = (
-                            "Xác thực khuôn mặt thành công."
-                            if ok
-                            else f"Khuôn mặt không khớp (độ tương đồng {val:.4f} < ngưỡng {eff_thr:.2f})."
-                        )
-                        return FaceVerifyOutcome(
-                            matched=ok,
-                            score=val,
-                            threshold=eff_thr,
-                            model=eff_model,
-                            status=STATUS_MATCHED if ok else STATUS_FACE_VERIFICATION_FAILED,
-                            http_status=200 if ok else 422,
-                            message=msg,
-                        )
-                    except ValueError:
-                        pass
+        # (BUG-FACE-01) Không chấp nhận bất kỳ header/form mock nào từ HTTP request
+        # (X-Mock-Face-Matching / mock_face_matching) để tránh bỏ qua xác thực khuôn mặt.
 
         if student is None:
             return FaceVerifyOutcome(
