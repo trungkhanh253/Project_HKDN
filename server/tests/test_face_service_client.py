@@ -108,7 +108,7 @@ class TestFaceServiceClientContract(unittest.TestCase):
 
     def test_model_normalization_and_validation(self):
         self.assertEqual(SUPPORTED_MODELS, ("mbf", "r50"))
-        self.assertEqual(DEFAULT_FACE_MODEL, "mbf")
+        self.assertEqual(DEFAULT_FACE_MODEL, "r50")
         self.assertEqual(FaceServiceClient.normalize_model("mbf"), "mbf")
         self.assertEqual(FaceServiceClient.normalize_model("w600k_mbf"), "mbf")
         self.assertEqual(FaceServiceClient.normalize_model("R50"), "r50")

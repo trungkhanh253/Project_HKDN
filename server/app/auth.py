@@ -217,6 +217,7 @@ def _student_credential_stamp(account) -> str:
             account.student.uuid,
             account.email,
             account.password,
+            account.reset_token,
         ],
         separators=(",", ":"),
     ).encode("utf-8")

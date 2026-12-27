@@ -8,10 +8,12 @@ from app.services.checkin_password_service import (
 )
 class StudentRepository(BaseRepository):
     @staticmethod
-    def get_by_id(student_id: str, include_deleted: bool = False):
+    def get_by_id(student_id: str, include_deleted: bool = False, *, for_update=False):
         query = Student.query.filter_by(student_id=student_id)
         if not include_deleted:
             query = query.filter(Student.deleted_at.is_(None))
+        if for_update:
+            query = query.populate_existing().with_for_update()
         return query.first()
 
     @staticmethod
@@ -374,6 +376,13 @@ class StudentRepository(BaseRepository):
 
         if embedding_512 is None:
             return None
+
+        # Two students may be approved at once. Unlike the photo hash, a
+        # cosine threshold cannot be guarded by a unique index. Serialize
+        # the check through commit for StudentRegistrationService writes.
+        db.session.execute(sa.text(
+            "SELECT pg_advisory_xact_lock(hashtext('students.face_embedding_512'))"
+        ))
 
         distance_col = (
             Student.face_embedding_512

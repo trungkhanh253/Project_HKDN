@@ -1,7 +1,10 @@
 
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from uuid import uuid4
 import re
+import secrets
 import sqlalchemy as sa
 from flask import Blueprint, g, jsonify, request
 from redis.exceptions import RedisError
@@ -14,6 +17,7 @@ from app.auth import (
     extract_bearer_token,
     hash_password,
     valid_student_session,
+    verify_password,
 )
 
 from app.models import (
@@ -33,6 +37,12 @@ student_bp = Blueprint(
     "student_self",
     __name__,
 )
+
+
+@student_bp.after_request
+def prevent_student_caching(response):
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def require_super_admin(view):
@@ -129,6 +139,14 @@ def _account_projection(student_id, account):
     }
 
 
+def _login_email(value):
+    if isinstance(value, str):
+        email = value.strip().lower()
+        if len(email) <= 255 and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            return email
+    return None
+
+
 def _account_password_data(create):
     data = request.get_json(silent=True)
 
@@ -150,25 +168,19 @@ def _account_password_data(create):
     if (
         set(data) != expected
         or not isinstance(password, str)
+        or password != password.strip()
         or not 6 <= len(password) <= 128
     ):
         return None, error_response(
             "VALIDATION_ERROR",
-            "Mật khẩu phải từ 6 đến 128 ký tự và không được gửi trường khác.",
+            "Mật khẩu phải từ 6 đến 128 ký tự, không có khoảng trắng ở đầu hoặc cuối."
+            " Không được gửi trường khác.",
             422,
         )
 
     if create:
-        email = data.get("email")
-
-        if (
-            not isinstance(email, str)
-            or len(email.strip()) > 255
-            or re.fullmatch(
-                r"[^@\s]+@[^@\s]+\.[^@\s]+",
-                email.strip(),
-            ) is None
-        ):
+        email = _login_email(data.get("email"))
+        if not email:
             return None, error_response(
                 "VALIDATION_ERROR",
                 "Email đăng nhập không hợp lệ.",
@@ -177,7 +189,7 @@ def _account_password_data(create):
 
         data = {
             **data,
-            "email": email.strip().lower(),
+            "email": email,
         }
 
     return data, None
@@ -329,45 +341,88 @@ def provision_student_account(student_id):
     if error is not None:
         return error
 
-    student, account, error = _locked_account_target(
-        student_id
-    )
-
+    result, error = _provision_account(student_id, data=data)
     if error is not None:
         return error
+    return jsonify(account=result), 201
 
-    existing_admin = Admin.query.filter(
-        sa.or_(
-            sa.func.lower(Admin.email) == data["email"],
-            Admin.admin_id == data["email"],
-            Admin.admin_code == data["email"],
+
+def _reserved_emails(emails):
+    # Include disabled accounts and all identifiers accepted by admin login.
+    identifiers = (
+        sa.func.lower(Admin.email), Admin.admin_id, Admin.admin_code,
+        sa.func.lower(StudentAccount.email),
+    )
+    return set(db.session.scalars(sa.union(*(
+        sa.select(column).where(column.in_(emails)) for column in identifiers
+    ))))
+
+
+def _enrolled(subject_id):
+    return (
+        db.session.query(Student.student_id, Student.full_name, Student.email)
+        .join(Enrollment, Enrollment.student_id == Student.student_id)
+        .join(Subject, Subject.subject_id == Enrollment.subject_id)
+        .filter(
+            Subject.subject_id == subject_id,
+            Subject.deleted_at.is_(None),
+            Student.deleted_at.is_(None),
+            Enrollment.deleted_at.is_(None),
+            Enrollment.enrollment_status == "Enrolled",
         )
-    ).first()
-
-    existing_student_account = (
-        StudentAccount.query
-        .filter(sa.func.lower(StudentAccount.email) == data["email"])
-        .first()
     )
 
-    if (
-        account is not None
-        or existing_admin is not None
-        or existing_student_account is not None
-    ):
-        db.session.rollback()
 
-        return error_response(
+def _provision_account(student_id, *, data=None, subject_id=None):
+    """One transaction per student. Only bulk callers receive a generated password."""
+    bulk = subject_id is not None
+
+    def skip(reason):
+        db.session.rollback()
+        if bulk:
+            return {"student_id": student_id, "reason": reason}, None
+        return None, error_response(
             "ACCOUNT_CONFLICT",
             "Sinh viên hoặc email đã có tài khoản. "
             "Không thay đổi tài khoản hiện có.",
             409,
         )
 
+    student, account, error = _locked_account_target(student_id)
+    if error is not None:
+        if bulk:
+            return skip("FORBIDDEN" if error[1] == 403 else "NOT_ENROLLED")
+        return None, error
+
+    if bulk:
+        roster = _enrolled(subject_id)
+        if not roster.filter(Student.student_id == student_id).with_for_update(of=Enrollment).first():
+            return skip("NOT_ENROLLED")
+
+    if account is not None:
+        return skip("ACCOUNT_EXISTS")
+
+    email = _login_email(student.email) if bulk else data["email"]
+    if not email:
+        return skip("NO_EMAIL")
+    if bulk:
+        # Compare against the entire class even for a single selected student.
+        others = roster.filter(Student.student_id != student_id).with_entities(Student.email)
+        if any(_login_email(row.email) == email for row in others):
+            return skip("EMAIL_TAKEN")
+    if _reserved_emails([email]):
+        return skip("EMAIL_TAKEN")
+
+    if bulk:
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+        password = "".join(secrets.choice(alphabet) for _ in range(10))
+    else:
+        password = data["password"]
+
     account = StudentAccount(
-        student_id=student.student_id,
-        email=data["email"],
-        password=hash_password(data["password"]),
+        student_id=student_id,
+        email=email,
+        password=hash_password(password),
     )
 
     db.session.add(account)
@@ -384,24 +439,81 @@ def provision_student_account(student_id):
         )
     )
 
+    result = (
+        dict(student_id=student_id, full_name=student.full_name,
+             email=email, temporary_password=password)
+        if bulk else _account_projection(student_id, account)
+    )
     try:
         db.session.commit()
-
     except IntegrityError:
-        db.session.rollback()
+        return skip("EMAIL_TAKEN")
+    return result, None
 
-        return error_response(
-            "ACCOUNT_CONFLICT",
-            "Sinh viên hoặc email đã có tài khoản.",
-            409,
-        )
 
-    return jsonify({
-        "account": _account_projection(
-            student_id,
-            account,
-        )
-    }), 201
+@student_bp.get("/subjects/<subject_id>/student-accounts")
+@require_super_admin
+def class_account_status(subject_id):
+    if not Subject.query.filter_by(subject_id=subject_id, deleted_at=None).first():
+        return error_response("NOT_FOUND", "Không tìm thấy môn học.", 404)
+
+    rows = (
+        _enrolled(subject_id)
+        .outerjoin(StudentAccount, StudentAccount.student_id == Student.student_id)
+        .add_columns(StudentAccount.account_id)
+        .order_by(Student.student_id).all()
+    )
+    counts = Counter(_login_email(row.email) for row in rows)
+    reserved = _reserved_emails(set(counts) - {None})
+    missing = []
+    for row in rows:
+        if row.account_id is not None:
+            continue
+        email = _login_email(row.email)
+        problem = None
+        if not email:
+            problem = "NO_EMAIL"
+        elif counts[email] > 1 or email in reserved:
+            problem = "EMAIL_TAKEN"
+        missing.append(dict(student_id=row.student_id, full_name=row.full_name,
+                            email=row.email, problem=problem))
+    return jsonify(total=len(rows), with_account=len(rows) - len(missing), missing=missing)
+
+
+@student_bp.post("/subjects/<subject_id>/student-accounts")
+@require_super_admin
+def provision_class_accounts(subject_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response("INVALID_JSON", "Body phải là JSON object.", 400)
+    if not Subject.query.filter_by(subject_id=subject_id, deleted_at=None).first():
+        return error_response("NOT_FOUND", "Không tìm thấy môn học.", 404)
+
+    if "student_ids" in data:
+        ids = data["student_ids"]
+    else:
+        rows = _enrolled(subject_id).order_by(Student.student_id).limit(201)
+        ids = [row.student_id for row in rows]
+    if (
+        set(data) - {"student_ids"} or not isinstance(ids, list) or len(ids) > 200
+        or any(not isinstance(s, str) or not s.strip() or len(s) > 255 for s in ids)
+        or len(set(ids)) != len(ids)
+    ):
+        return error_response("VALIDATION_ERROR", "Cần tối đa 200 mã sinh viên khác nhau.", 422)
+
+    created, skipped = [], []
+    for student_id in ids:
+        try:
+            result, _ = _provision_account(student_id, subject_id=subject_id)
+        except Exception:
+            # Never include exception details or credentials in logs or responses.
+            db.session.rollback()
+            result = {"student_id": student_id, "reason": "PROVISION_FAILED"}
+        if "reason" in result:
+            skipped.append(result)
+        else:
+            created.append(result)
+    return jsonify(created=created, skipped=skipped), 201
 
 
 @student_bp.post(
@@ -457,6 +569,246 @@ def reset_student_account_password(student_id):
             account,
         )
     }), 200
+
+
+@student_bp.patch("/students/<student_id>/account")
+@require_super_admin
+def set_student_account_status(student_id):
+    """Khóa (DISABLED) hoặc mở lại (ACTIVE) tài khoản; không đổi email và mật khẩu."""
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return error_response(
+            "INVALID_JSON",
+            "Body phải là JSON object.",
+            400,
+        )
+
+    if set(data) != {"status"} or data["status"] not in ("ACTIVE", "DISABLED"):
+        return error_response(
+            "VALIDATION_ERROR",
+            "status chỉ nhận ACTIVE hoặc DISABLED.",
+            422,
+        )
+
+    student, account, error = _locked_account_target(student_id)
+
+    if error is not None:
+        return error
+
+    if account is None:
+        db.session.rollback()
+
+        return error_response(
+            "NOT_FOUND",
+            "Sinh viên chưa có tài khoản.",
+            404,
+        )
+
+    disable = data["status"] == "DISABLED"
+
+    # Gửi lại cùng trạng thái thì không ghi thêm gì.
+    if disable != (account.deleted_at is not None):
+        account.reset_token = str(uuid4())
+        account.deleted_at = (
+            datetime.now(timezone.utc).replace(tzinfo=None)
+            if disable
+            else None
+        )
+
+        db.session.add(
+            AuditEvent(
+                request_id=str(uuid4()),
+                actor_type="ADMIN",
+                actor_id=g.current_admin.admin_id,
+                action=(
+                    "STUDENT_ACCOUNT_DISABLE"
+                    if disable
+                    else "STUDENT_ACCOUNT_ENABLE"
+                ),
+                target_type="STUDENT",
+                target_id=student.student_id,
+                result="SUCCESS",
+            )
+        )
+
+    response = _account_projection(student.student_id, account)
+    db.session.commit()
+
+    return jsonify({"account": response}), 200
+
+
+@student_bp.post("/student/me/change-password")
+@require_student
+def change_student_password():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return error_response(
+            "INVALID_JSON",
+            "Body phải là JSON object.",
+            400,
+        )
+
+    old_password = data.get("old_password")
+    new_password = data.get("new_password")
+
+    if (
+        set(data) != {"old_password", "new_password"}
+        or not isinstance(old_password, str)
+        or not isinstance(new_password, str)
+        or new_password != new_password.strip()
+        or not 6 <= len(new_password) <= 128
+    ):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Mật khẩu mới phải từ 6 đến 128 ký tự, không có khoảng trắng ở đầu hoặc cuối."
+            " Không được gửi trường khác.",
+            422,
+        )
+
+    account = (
+        StudentAccount.query
+        .filter_by(account_id=g.current_student_account.account_id)
+        .populate_existing()
+        .with_for_update(of=StudentAccount)
+        .first()
+    )
+
+    if not valid_student_session(g.student_token_payload, account):
+        db.session.rollback()
+
+        return error_response(
+            "INVALID_TOKEN",
+            "Phiên đã hết hiệu lực. Vui lòng đăng nhập lại.",
+            401,
+        )
+
+    if not verify_password(old_password, account.password):
+        db.session.rollback()
+
+        return error_response(
+            "INVALID_OLD_PASSWORD",
+            "Mật khẩu hiện tại không đúng.",
+            400,
+        )
+
+    if old_password == new_password:
+        db.session.rollback()
+
+        return error_response(
+            "SAME_PASSWORD",
+            "Mật khẩu mới phải khác mật khẩu hiện tại.",
+            422,
+        )
+
+    # Dấu xác thực trong token tính từ mật khẩu, nên đổi xong mọi phiên cũ đều hết hiệu lực.
+    account.password = hash_password(new_password)
+    account.reset_token = None
+    account.expire_at = None
+
+    db.session.add(
+        AuditEvent(
+            request_id=str(uuid4()),
+            actor_type="STUDENT",
+            actor_id=account.account_id,
+            action="STUDENT_PASSWORD_CHANGE",
+            target_type="STUDENT",
+            target_id=account.student_id,
+            result="SUCCESS",
+        )
+    )
+
+    db.session.commit()
+
+    return jsonify({
+        "message": "Đổi mật khẩu thành công. Vui lòng đăng nhập lại."
+    }), 200
+
+
+@student_bp.get("/student/me/attendance-summary")
+@require_student
+def student_attendance_summary():
+    """Chuyên cần từng môn của chính sinh viên, tính như thống kê của giảng viên."""
+    from app.checkins import (
+        _get_scheduled_session_dates,
+        _parse_attendance_date,
+    )
+    from app.services.group2_attendance_service import _attendance_counts
+
+    student_id = g.current_student_account.student_id
+
+    subjects = (
+        Subject.query
+        .join(
+            Enrollment,
+            Enrollment.subject_id == Subject.subject_id,
+        )
+        .filter(
+            Enrollment.student_id == student_id,
+            Enrollment.deleted_at.is_(None),
+            Enrollment.enrollment_status == "Enrolled",
+            Subject.deleted_at.is_(None),
+        )
+        .order_by(Subject.subject_id)
+        .all()
+    )
+
+    present = {}
+
+    for subject_id, checkin_date in (
+        db.session.query(
+            CheckinHistory.subject_id,
+            CheckinHistory.checkin_date,
+        )
+        .filter(
+            CheckinHistory.student_id == student_id,
+            CheckinHistory.deleted_at.is_(None),
+        )
+        .all()
+    ):
+        try:
+            present.setdefault(subject_id, set()).add(
+                _parse_attendance_date(checkin_date)
+            )
+        except ValueError:
+            continue
+
+    items = []
+    now = datetime.now(timezone(timedelta(hours=7)))
+
+    for subject in subjects:
+        item = {
+            "subject_id": subject.subject_id,
+            "subject_name": subject.subject_name,
+            "total_sessions": None,
+            "present_count": None,
+            "absent_count": None,
+            "attendance_rate": None,
+        }
+
+        try:
+            sessions = _get_scheduled_session_dates(subject, now=now, include_ongoing=True)
+            completed = _get_scheduled_session_dates(subject, now=now)
+        except (ValueError, TypeError, AttributeError):
+            # Môn thiếu hoặc sai lịch học: chưa tính được, không trả số 0 gây hiểu nhầm.
+            items.append(item)
+            continue
+
+        total = len(completed)
+        attended, absent, classified = _attendance_counts(
+            present.get(subject.subject_id, set()), sessions, completed,
+        )
+
+        item.update(
+            total_sessions=total,
+            present_count=attended,
+            absent_count=absent,
+            attendance_rate=round(attended / classified, 4) if classified else None,
+        )
+        items.append(item)
+
+    return jsonify({"student_id": student_id, "items": items}), 200
 
 
 @student_bp.patch("/student/me")
@@ -576,10 +928,14 @@ def update_student_contact():
 @require_student
 def student_courses():
     query = (
-        Subject.query
+        db.session.query(Subject, Admin.full_name)
         .join(
             Enrollment,
             Enrollment.subject_id == Subject.subject_id,
+        )
+        .outerjoin(
+            Admin,
+            Admin.admin_id == Subject.instructor_id,
         )
         .filter(
             Enrollment.student_id
@@ -596,15 +952,16 @@ def student_courses():
 
     return _page(
         query,
-        lambda subject: {
-            "subject_id": subject.subject_id,
-            "subject_name": subject.subject_name,
-            "time_slot": subject.time_slot,
-            "subject_status": subject.subject_status,
-            "semester_start_date": subject.semester_start_date,
-            "semester_end_date": subject.semester_end_date,
-            "credits": subject.credits,
-            "description": subject.description,
+        lambda row: {
+            "subject_id": row[0].subject_id,
+            "subject_name": row[0].subject_name,
+            "time_slot": row[0].time_slot,
+            "subject_status": row[0].subject_status,
+            "semester_start_date": row[0].semester_start_date,
+            "semester_end_date": row[0].semester_end_date,
+            "credits": row[0].credits,
+            "description": row[0].description,
+            "instructor_name": row[1],
         },
     )
 
@@ -612,11 +969,18 @@ def student_courses():
 @student_bp.get("/student/me/history")
 @require_student
 def student_history():
-    query = CheckinHistory.query.filter(
-        CheckinHistory.student_id
-        == g.current_student_account.student_id,
+    query = (
+        db.session.query(CheckinHistory, Subject.subject_name)
+        .outerjoin(
+            Subject,
+            Subject.subject_id == CheckinHistory.subject_id,
+        )
+        .filter(
+            CheckinHistory.student_id
+            == g.current_student_account.student_id,
 
-        CheckinHistory.deleted_at.is_(None),
+            CheckinHistory.deleted_at.is_(None),
+        )
     )
 
     subject_id = request.args.get("subject_id")
@@ -626,17 +990,32 @@ def student_history():
             CheckinHistory.subject_id == subject_id
         )
 
+    date = CheckinHistory.checkin_date
+    date_key = sa.case(
+        (
+            sa.func.substr(date, 3, 1) == "/",
+            sa.func.concat(
+                sa.func.substr(date, 7, 4), "-",
+                sa.func.substr(date, 4, 2), "-",
+                sa.func.substr(date, 1, 2),
+            ),
+        ),
+        else_=date,
+    )
     query = query.order_by(
-        CheckinHistory.checkin_id.desc()
+        date_key.desc().nulls_last(),
+        CheckinHistory.checkin_time.desc().nulls_last(),
+        CheckinHistory.checkin_id.desc(),
     )
 
     return _page(
         query,
         lambda row: {
-            "checkin_id": row.checkin_id,
-            "subject_id": row.subject_id,
-            "checkin_date": row.checkin_date,
-            "checkin_time": row.checkin_time,
+            "checkin_id": row[0].checkin_id,
+            "subject_id": row[0].subject_id,
+            "subject_name": row[1],
+            "checkin_date": row[0].checkin_date,
+            "checkin_time": row[0].checkin_time,
         },
     )
 

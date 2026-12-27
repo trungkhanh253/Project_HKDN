@@ -164,6 +164,10 @@ def _get_redis_conn():
 def health_check():
     return jsonify({"status": "healthy"}), 200
 
+def _student_email_exists(email):
+    return StudentAccount.query.filter(db.func.lower(StudentAccount.email) == email).first() is not None
+
+
 @api_bp.route("/auth/register", methods=["POST"])
 @require_auth
 def auth_register():
@@ -227,7 +231,8 @@ def auth_register():
             422,
         )
 
-    if Admin.query.filter_by(email=email).first():
+    db.session.execute(db.text("SELECT pg_advisory_xact_lock(78112601)"))
+    if Admin.query.filter_by(email=email).first() or _student_email_exists(email) or _student_email_exists(admin_code):
         return error_response(
             "EMAIL_EXISTS",
             "Email đã tồn tại.",
@@ -2341,6 +2346,9 @@ def update_admin(admin_id: str):
 
     update_payload = {}
 
+    if "email" in data or "admin_code" in data:
+        db.session.execute(db.text("SELECT pg_advisory_xact_lock(78112601)"))
+
     if "full_name" in data:
         raw_name = data["full_name"]
         if not isinstance(raw_name, str) or not raw_name.strip() or len(raw_name.strip()) > 255:
@@ -2351,6 +2359,11 @@ def update_admin(admin_id: str):
             )
         update_payload["full_name"] = raw_name.strip()
 
+    if "admin_code" in data:
+        code = data["admin_code"]
+        if isinstance(code, str) and code.strip() != target_admin.admin_code and _student_email_exists(code.strip().lower()):
+            return error_response("EMAIL_CONFLICT", "Mã quản trị trùng email sinh viên.", 409)
+
     if "email" in data:
         raw_email = data["email"]
         if not isinstance(raw_email, str) or not raw_email.strip():
@@ -2359,13 +2372,20 @@ def update_admin(admin_id: str):
         ok_email, err_email = validate_student_email(norm_email)
         if not ok_email:
             return error_response("VALIDATION_ERROR", err_email, 422)
-        existing_email = AdminRepository.get_by_email(norm_email, include_deleted=True)
-        if existing_email is not None and existing_email.admin_id != target_admin.admin_id:
-            return error_response(
-                "EMAIL_CONFLICT",
-                f"Email '{norm_email}' đã được sử dụng bởi tài khoản quản trị khác.",
-                409,
-            )
+        if norm_email != target_admin.email.strip().lower():
+            existing_email = AdminRepository.get_by_email(norm_email, include_deleted=True)
+            if existing_email is not None and existing_email.admin_id != target_admin.admin_id:
+                return error_response(
+                    "EMAIL_CONFLICT",
+                    f"Email '{norm_email}' đã được sử dụng bởi tài khoản quản trị khác.",
+                    409,
+                )
+            if _student_email_exists(norm_email):
+                return error_response(
+                    "EMAIL_CONFLICT",
+                    f"Email '{norm_email}' đang được tài khoản sinh viên sử dụng.",
+                    409,
+                )
         update_payload["email"] = norm_email
 
     if "phone" in data:

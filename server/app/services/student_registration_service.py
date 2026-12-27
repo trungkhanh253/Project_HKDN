@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import os
 import re
@@ -21,6 +22,10 @@ SHA256_UNIQUE_INDEX = "uq_students_photo_sha256_active"
 
 class StudentRegistrationError(ValueError):
     pass
+
+
+class FirstFaceConflict(StudentRegistrationError):
+    code = "FACE_ALREADY_REGISTERED"
 
 
 class FaceAlreadyRegisteredError(StudentRegistrationError):
@@ -256,7 +261,8 @@ class StudentRegistrationService:
         try:
             StudentPhotoService.delete_photo(filename)
         except Exception:
-            logging.exception("Failed to clean up student photo")
+            # The chained database exception can contain embedding parameters.
+            logging.error("Failed to clean up student photo")
 
     # ---------- Đăng ký ----------
 
@@ -341,23 +347,57 @@ class StudentRegistrationService:
 
     # ---------- Đổi ảnh ----------
 
+    @staticmethod
+    def needs_r50_update(student):
+        from app.services.face_matching_service import extract_student_stored_vector_and_model_512
+        _, model, error = extract_student_stored_vector_and_model_512(student)
+        return (student.face_embedding_512 is not None or student.face_embedding is not None) and (bool(error) or model != "r50")
+
+    @classmethod
+    def request_reference(cls, student):
+        """Reject an already valid R50 enrollment; bind replacement to original data."""
+        if cls.needs_r50_update(student):
+            digest = hashlib.sha256()
+            for vector in (student.face_embedding_512, student.face_embedding):
+                if vector is not None:
+                    digest.update(repr(list(vector)).encode("utf-8"))
+            digest.update((student.face_embedding_512_model or "").encode())
+            digest.update((student.photo_path or "").encode())
+            return digest.hexdigest()
+        if student.face_embedding_512 is not None:
+            return None
+        return ""
+
+    @classmethod
+    def approve_face_request(cls, student_id, image_bytes, reference):
+        # Use the normal R50 + legacy 192D registration path; never persist a
+        # phone-supplied vector. Keep the exact photo the lecturer reviewed.
+        photo = FileStorage(stream=io.BytesIO(image_bytes), filename="request.jpg")
+        return cls.update_student_photo(student_id, photo, approval_reference=reference)
+
     @classmethod
     def update_student_photo(
         cls,
         student_id,
         photo,
         student_data=None,
+        *,
+        approval_reference=None,
     ):
-        student = StudentRepository.get_by_id(student_id)
+        student = StudentRepository.get_by_id(student_id, for_update=True)
 
         if not student:
             raise StudentRegistrationError(
                 f"Sinh viên '{student_id}' không tồn tại."
             )
 
+        if approval_reference is not None and approval_reference != cls.request_reference(student):
+            raise FirstFaceConflict("Sinh viên đã đăng ký hoặc thay đổi khuôn mặt.")
+
         old_photo = student.photo_path
 
-        photo = cls.auto_crop_photo(photo)
+        if approval_reference is None:
+            photo = cls.auto_crop_photo(photo)
 
         image_bytes, extension = (
             StudentPhotoService.validate_photo(photo)
@@ -371,7 +411,6 @@ class StudentRegistrationService:
         embedding_192, embedding_512, embedding_model = (
             cls.extract_face_embeddings(image_bytes, extension)
         )
-
         cls._ensure_face_not_duplicate(
             embedding_512,
             model=embedding_model,

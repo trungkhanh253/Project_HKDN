@@ -3,6 +3,7 @@ from app.permissions import filter_accessible
 from app.models import CheckinHistory, Student, Subject, Enrollment
 from app.repositories.base_repository import BaseRepository
 import sqlalchemy as sa
+from datetime import datetime
 
 class CheckinRepository(BaseRepository):
     
@@ -23,6 +24,20 @@ class CheckinRepository(BaseRepository):
         now = BaseRepository.get_current_time()
         final_uuid = uuid_str or BaseRepository.generate_uuid()
 
+        # QR, automatic face and legacy REST use the same enrollment row lock.
+        # Lock Student before Enrollment, matching QR and avoiding a lock-order inversion.
+        Student.query.filter_by(student_id=student_id).with_for_update().first()
+        Enrollment.query.filter_by(student_id=student_id, subject_id=subject_id,
+                                  deleted_at=None, enrollment_status="Enrolled").with_for_update().first()
+        dates = [checkin_date]
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                parsed = datetime.strptime(checkin_date, fmt).date()
+                dates = [parsed.isoformat(), parsed.strftime("%d/%m/%Y")]
+                break
+            except (ValueError, TypeError):
+                pass
+
         def find_existing():
             # Giữ nguyên cơ chế chống trùng UUID
             existing = CheckinHistory.query.filter_by(
@@ -36,15 +51,15 @@ class CheckinRepository(BaseRepository):
             return CheckinHistory.query.filter_by(
                 student_id=student_id,
                 subject_id=subject_id,
-                checkin_date=checkin_date,
                 deleted_at=None,
-            ).order_by(
+            ).filter(CheckinHistory.checkin_date.in_(dates)).order_by(
                 CheckinHistory.checkin_id.asc()
             ).first()
 
         existing = find_existing()
 
         if existing:
+            db.session.commit()
             return existing, False
 
         checkin = CheckinHistory(
@@ -81,6 +96,11 @@ class CheckinRepository(BaseRepository):
         đồng thời cho cùng sinh viên và môn. Không thay đổi contract UUID cũ.
         """
         from datetime import date
+
+        student = Student.query.filter_by(student_id=student_id, deleted_at=None).with_for_update().first()
+        if student is None:
+            db.session.rollback()
+            return None, False
 
         enrollment = (Enrollment.query.filter_by(
             student_id=student_id, subject_id=subject_id,

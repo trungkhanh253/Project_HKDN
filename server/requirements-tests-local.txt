@@ -1,0 +1,2 @@
+# For disposable PostgreSQL tests only; install after requirements-dev.txt.
+pgserver==0.1.4

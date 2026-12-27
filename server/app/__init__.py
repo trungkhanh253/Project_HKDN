@@ -293,6 +293,8 @@ def create_app():
     app.register_blueprint(checkins_bp, name="checkins_root", url_prefix="")
 
     from app.student_routes import student_bp
+    from app.face_requests import face_bp
+    app.register_blueprint(face_bp, url_prefix="/api/v1")
     app.register_blueprint(student_bp, url_prefix="/api/v1",)
 
     from app.session_routes import session_bp
