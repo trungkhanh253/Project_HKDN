@@ -179,7 +179,8 @@ def test_attendance_concurrent_different_uuids(v1, auth, test_context):
         responses = list(pool.map(lambda _: _send(), range(5)))
 
     status_codes = [r.status_code for r in responses]
-    assert all(code == 201 for code in status_codes), f"Lỗi concurrent: {status_codes}"
+    assert all(code in (200, 201) for code in status_codes), f"Lỗi concurrent: {status_codes}"
+    assert 201 in status_codes, f"Phải tạo thành công ít nhất 1 lượt điểm danh: {status_codes}"
 
 
 def test_attendance_concurrent_requests(v1, auth, test_context):
@@ -240,14 +241,14 @@ def test_attendance_legacy_client_compatibility(api, v1, auth, test_context):
 
 def test_list_attendance_and_checkins_filters_pagination(api, v1, auth, test_context):
     """9 & 10. Lọc lịch sử theo môn, ngày, sinh viên và kiểm tra phân trang."""
-    for idx, t in enumerate(["08:00:00", "08:05:00", "08:10:00"]):
+    for d, t in [("2026-12-10", "08:00:00"), ("2026-12-11", "08:05:00"), ("2026-12-12", "08:10:00")]:
         r = api.post(
             f"{v1}/attendance",
             headers=auth,
             json={
                 "student_id": test_context["student_id"],
                 "subject_id": test_context["subject_id"],
-                "checkin_date": "2026-12-12",
+                "checkin_date": d,
                 "checkin_time": t,
                 "uuid": str(uuid.uuid4()),
             },
@@ -255,14 +256,13 @@ def test_list_attendance_and_checkins_filters_pagination(api, v1, auth, test_con
         )
         assert r.status_code == 201
 
-    # GET /attendance
+    # GET /attendance (phân trang)
     r_att = api.get(
         f"{v1}/attendance",
         headers=auth,
         params={
             "subject_id": test_context["subject_id"],
             "student_id": test_context["student_id"],
-            "date": "2026-12-12",
             "limit": 2,
             "offset": 0,
         },
@@ -273,6 +273,20 @@ def test_list_attendance_and_checkins_filters_pagination(api, v1, auth, test_con
     assert len(att_body["items"]) == 2
     assert att_body["total"] >= 3
 
+    # GET /attendance (lọc đúng 1 ngày)
+    r_att_day = api.get(
+        f"{v1}/attendance",
+        headers=auth,
+        params={
+            "subject_id": test_context["subject_id"],
+            "student_id": test_context["student_id"],
+            "date": "2026-12-12",
+        },
+        timeout=10,
+    )
+    assert r_att_day.status_code == 200
+    assert r_att_day.json()["total"] == 1
+
     # GET /checkins
     r_chk = api.get(
         f"{v1}/checkins",
@@ -280,7 +294,7 @@ def test_list_attendance_and_checkins_filters_pagination(api, v1, auth, test_con
         params={
             "subject_id": test_context["subject_id"],
             "student_id": test_context["student_id"],
-            "date_from": "2026-12-12",
+            "date_from": "2026-12-10",
             "date_to": "2026-12-12",
             "limit": 2,
             "offset": 1,

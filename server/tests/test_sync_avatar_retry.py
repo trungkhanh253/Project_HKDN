@@ -31,7 +31,7 @@ class AvatarRetryTest(unittest.TestCase):
         self.addCleanup(client.stop)
         self.client.mock = False
         self.client.extract_embeddings.return_value = {
-            "model": "mbf", "embedding": [0.2]*512, "embedding_192": [0.1]*192,
+            "model": "r50", "embedding": [0.2]*512, "embedding_192": [0.1]*192,
         }
         buf = io.BytesIO()
         image = Image.fromarray(np.random.default_rng(7).integers(
@@ -44,7 +44,7 @@ class AvatarRetryTest(unittest.TestCase):
             photo_sha256=Photos.compute_sha256(self.raw),
             face_embedding=np.ones(192, dtype=np.float32),
             face_embedding_512=np.ones(512, dtype=np.float32),
-            face_embedding_512_model="mbf",
+            face_embedding_512_model="r50",
         )
 
     def push(self, data):

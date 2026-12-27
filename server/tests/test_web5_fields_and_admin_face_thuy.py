@@ -290,7 +290,7 @@ class _FakeFaceClient:
     def get_threshold(self, model: str) -> float:
         return 0.40
 
-    def extract_embeddings(self, image_bytes: bytes, filename: str = "img.jpg", model: str = "mbf", include_192: bool = True):
+    def extract_embeddings(self, image_bytes: bytes, filename: str = "img.jpg", model: str = "r50", include_192: bool = True):
         return self._behavior_fn(image_bytes, filename, model, include_192)
 
 
@@ -390,7 +390,7 @@ def test_w5_04_admin_face_register_photo_verify_and_duplicates(flask_client, mon
         )
         assert r_reg.status_code == 200, r_reg.get_json()
         reg_json = r_reg.get_json()
-        assert reg_json["model"] == "mbf"
+        assert reg_json["model"] == "r50"
         assert reg_json["admin"]["has_face_embedding"] is True
         assert "face_embedding" not in reg_json["admin"]
         assert "face_embedding_512" not in reg_json["admin"]
@@ -400,7 +400,7 @@ def test_w5_04_admin_face_register_photo_verify_and_duplicates(flask_client, mon
             db_adm1 = Admin.query.filter_by(admin_id=adm1["admin_id"]).first()
             assert db_adm1.face_embedding_512 is not None
             assert len(list(db_adm1.face_embedding_512)) == 512
-            assert db_adm1.face_embedding_512_model == "mbf"
+            assert db_adm1.face_embedding_512_model == "r50"
             assert db_adm1.photo_sha256 is not None
 
         # 4. GET /admins/{id}/photo trả đúng ảnh đã đăng ký

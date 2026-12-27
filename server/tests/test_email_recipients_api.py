@@ -60,6 +60,32 @@ def lecturer(api, v1):
     return _token(api, v1, LECTURER)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _ensure_test_subject(api, v1, boss):
+    """Tự khởi tạo môn mẫu SUBJECT_ID cho ADM_001 nếu chạy trên database trống và dọn sau khi xong."""
+    check = api.get(f"{v1}/subjects/{SUBJECT_ID}", headers=boss, timeout=10)
+    created_here = False
+    if check.status_code == 404:
+        r_sub = api.post(
+            f"{v1}/subjects",
+            headers=boss,
+            json={
+                "subject_id": SUBJECT_ID,
+                "subject_name": f"Mon Test Email {SUBJECT_ID}",
+                "instructor_id": "ADM_001",
+                "time_slot": "Thứ 2, 07:00-11:00",
+                "semester_start_date": "2026-09-01",
+                "semester_end_date": "2027-01-15",
+            },
+            timeout=10,
+        )
+        assert r_sub.status_code in (200, 201), f"Không tạo được môn mẫu {SUBJECT_ID}: {r_sub.text}"
+        created_here = True
+    yield
+    if created_here:
+        api.delete(f"{v1}/subjects/{SUBJECT_ID}", headers=boss, timeout=10)
+
+
 def _url(v1, subject_id=SUBJECT_ID, email_id=None):
     base = f"{v1}/subjects/{subject_id}/email-recipients"
     return f"{base}/{email_id}" if email_id is not None else base

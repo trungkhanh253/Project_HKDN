@@ -86,19 +86,19 @@ class _FakeStudentRow:
 # ============================================================================
 
 def test_unit_push_offline_photo_saves_mbf_model_and_192():
-    """Task 17: Push ảnh offline gọi FaceServiceClient(model='mbf', include_192=True) và lưu đủ MBF + model + sha256."""
+    """Task 17: Push ảnh offline gọi FaceServiceClient(model='r50', include_192=True) và lưu đủ R50 + model + sha256."""
     raw_img = b"normalized_jpeg_bytes_valid_content" * 10
     photo_b64 = base64.b64encode(raw_img).decode("ascii")
     expected_sha = hashlib.sha256(raw_img).hexdigest()
-    mbf_512 = _unit_vec(512, 0.2)
+    r50_512 = _unit_vec(512, 0.2)
     vec_192 = _unit_vec(192, 0.3)
 
     fake_client = MagicMock()
     fake_client.mock = False
     fake_client.extract_embeddings.return_value = {
-        "model": "mbf",
+        "model": "r50",
         "dim": 512,
-        "embedding": mbf_512,
+        "embedding": r50_512,
         "dim_192": 192,
         "embedding_192": vec_192,
         "detector": "retinaface",
@@ -109,7 +109,7 @@ def test_unit_push_offline_photo_saves_mbf_model_and_192():
     with (
         patch("app.services.student_photo_service.StudentPhotoService.normalize_avatar", return_value=raw_img),
         patch("app.services.student_photo_service.StudentPhotoService.compute_sha256", return_value=expected_sha),
-        patch("app.services.student_photo_service.StudentPhotoService.save_photo_from_bytes", return_value="saved_mbf.jpg") as mock_save,
+        patch("app.services.student_photo_service.StudentPhotoService.save_photo_from_bytes", return_value="saved_r50.jpg") as mock_save,
         patch.object(SyncRepository, "_ensure_photo_not_duplicate") as mock_dup_photo,
         patch.object(SyncRepository, "_ensure_face_not_duplicate_same_model") as mock_dup_face,
         patch("app.services.face_service_client.get_face_service_client", return_value=fake_client),
@@ -123,7 +123,7 @@ def test_unit_push_offline_photo_saves_mbf_model_and_192():
                 "photo_base64": photo_b64,
                 # Cố tình gửi kèm 512/model giả từ client -> phải bị bỏ qua
                 "face_embedding_512": [0.99] * 512,
-                "face_embedding_512_model": "r50",
+                "face_embedding_512_model": "mbf",
             },
             is_new=True,
         )
@@ -132,16 +132,16 @@ def test_unit_push_offline_photo_saves_mbf_model_and_192():
     fake_client.extract_embeddings.assert_called_once_with(
         raw_img,
         filename="SV_OFFLINE_1.jpg",
-        model="mbf",
+        model="r50",
         include_192=True,
     )
-    mock_dup_face.assert_called_once_with(mbf_512, "mbf", exclude_student_id="SV_OFFLINE_1")
+    mock_dup_face.assert_called_once_with(r50_512, "r50", exclude_student_id="SV_OFFLINE_1")
     mock_save.assert_called_once_with(raw_img)
 
-    assert student.photo_path == "saved_mbf.jpg"
+    assert student.photo_path == "saved_r50.jpg"
     assert student.photo_sha256 == expected_sha
-    assert student.face_embedding_512 == mbf_512
-    assert student.face_embedding_512_model == "mbf"
+    assert student.face_embedding_512 == r50_512
+    assert student.face_embedding_512_model == "r50"
     assert student.face_embedding == vec_192
 
 
@@ -278,10 +278,10 @@ def test_unit_duplicate_photo_and_duplicate_face_blocked():
     fake_client.extract_embeddings.assert_not_called()
     mock_save.assert_not_called()
 
-    # Case B: Trùng khuôn mặt MBF -> chặn, không lưu file và không gán vector 512
+    # Case B: Trùng khuôn mặt R50 -> chặn, không lưu file và không gán vector 512
     student_b = _FakeStudentRow(student_id="SV_DUP_FACE")
     fake_client.extract_embeddings.return_value = {
-        "model": "mbf",
+        "model": "r50",
         "dim": 512,
         "embedding": mbf_512,
         "dim_192": 192,
@@ -321,7 +321,7 @@ def test_unit_idempotent_retry_same_photo_skips_reextract():
         photo_sha256=digest,
         face_embedding=existing_192,
         face_embedding_512=existing_mbf,
-        face_embedding_512_model="mbf",
+        face_embedding_512_model="r50",
     )
 
     fake_client = MagicMock()
@@ -363,7 +363,7 @@ def test_unit_idempotent_retry_same_photo_skips_reextract():
 
     assert student.face_embedding == existing_192
     assert student.face_embedding_512 == existing_mbf
-    assert student.face_embedding_512_model == "mbf"
+    assert student.face_embedding_512_model == "r50"
     assert student.photo_path == "existing.jpg"
     assert student.photo_sha256 == digest
 
@@ -455,7 +455,7 @@ def test_sync_push_and_pull_avatar_with_trusted_512_model(api_auth, v1):
                     "full_name": "Sinh Vien Sync MBF",
                     "face_embedding": vector_192,
                     "face_embedding_512": [0.99] * 512,
-                    "face_embedding_512_model": "r50",
+                    "face_embedding_512_model": "mbf",
                     "photo_base64": photo_b64,
                     "checkin_password": "$checkin$1$600000$00112233445566778899aabbccddeeff$b6579bd51794353d1c7e3ddad2e44147ca2e049455c4813a62acc57c100565ec",
                     "updated_at": "2026-12-06T10:00:00Z",
@@ -474,7 +474,7 @@ def test_sync_push_and_pull_avatar_with_trusted_512_model(api_auth, v1):
 
     assert len(stu["face_embedding"]) == 192
     assert len(stu["face_embedding_512"]) == 512
-    assert stu["face_embedding_512_model"] == "mbf"
+    assert stu["face_embedding_512_model"] == "r50"
     assert stu["face_embedding_512"] != [0.99] * 512
     assert stu.get("photo_base64") is not None
     assert stu.get("photo_sha256") == hashlib.sha256(base64.b64decode(stu["photo_base64"])).hexdigest()

@@ -47,6 +47,12 @@ def _build_isolated_wsgi_env():
     """Khởi tạo Flask app thật gắn routes.py + auth.py + permissions.py để test toàn bộ 7 API (35 -> 41)."""
     from flask import Flask
 
+    # Nạp sẵn các module C-extension (numpy, cv2, pandas, PIL) trước khi chụp snapshot
+    # sys.modules để tránh lỗi reload C-extension (cv2.typing DictValue / NumPy reload warning).
+    for _c_ext in ("numpy", "cv2", "pandas", "PIL", "PIL.Image"):
+        with contextlib.suppress(ImportError):
+            __import__(_c_ext)
+
     saved_modules = dict(sys.modules)
     saved_attrs: list[tuple[object, str, object, bool]] = []
 
@@ -166,7 +172,7 @@ def _build_isolated_wsgi_env():
                     "FaceNotDetectedError": Exception,
                 }),
                 ("app.services.face_service_client", {
-                    "DEFAULT_FACE_MODEL": "mbf",
+                    "DEFAULT_FACE_MODEL": "r50",
                     "FaceServiceClient": MagicMock(),
                     "FaceServiceError": Exception,
                     "FaceServiceAuthError": Exception,
@@ -242,6 +248,8 @@ def _build_isolated_wsgi_env():
                 full_name=name,
                 phone="0901234567",
                 role=role,
+                is_active=True,
+                face_embedding_512=None,
                 deleted_at=None,
                 to_dict=lambda include_password=False: (
                     {"admin_id": aid, "email": email, "full_name": name, "role": role, "password": "HASH"}
