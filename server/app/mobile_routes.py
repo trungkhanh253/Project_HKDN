@@ -161,6 +161,20 @@ def enrollment_date(subject_id, student_id):
             db.session.add(row)
         row.joined_on = value
         row.version += 1
+        from app.class_slots import ClassSlots
+        if sa.inspect(db.session.connection()).has_table(ClassSlots.__tablename__):
+            calendar = db.session.get(ClassSlots, subject.uuid)
+            if calendar is None:
+                calendar = ClassSlots(course=subject.uuid, version=0,
+                    data=dict(sessions=[], ignored=[], excused={}, joined={}))
+                db.session.add(calendar)
+            joined = dict(calendar.data["joined"])
+            if value:
+                joined[student_id] = value.strftime("%Y%m%d")
+            else:
+                joined.pop(student_id, None)
+            calendar.data = {**calendar.data, "joined": joined}
+            calendar.version += 1
         _audit(actor, "JOIN_DATE_SET", "ENROLLMENT", enrollment.uuid)
         db.session.commit()
     return jsonify(student_id=student_id, subject_id=subject.subject_id, enrollment_uuid=enrollment.uuid,
@@ -267,3 +281,54 @@ def mark_check(subject_id, session_id, student_id):
     _audit(actor, "SPOT_MARK", "SESSION", session_id)
     db.session.commit()
     return jsonify(row.serialize())
+
+
+@mobile.route("/subjects/<subject_id>/attendance-calendar", methods=["GET", "POST"])
+@session_endpoint
+def save_attendance_calendar(subject_id):
+    from app.class_slots import ClassSlots, validate, with_join_dates
+    subject, actor = _course(subject_id)
+    _require_table(ClassSlots)
+    # _course holds the subject row lock through commit, including first creation.
+    row = db.session.get(ClassSlots, subject.uuid)
+    current = with_join_dates(subject, row.data if row else
+                              dict(sessions=[], ignored=[], joined={}, excused={}))
+    if request.method == "GET":
+        return jsonify(course=subject.uuid, version=row.version if row else 0, data=current)
+    body = _body({"course", "version", "data"})
+    if body["course"] != subject.uuid:
+        raise SessionError("COURSE_CHANGED", "Môn học đã thay đổi.", 409)
+    data = body["data"]
+    validate(data)
+    if row and current == data:
+        return jsonify(version=row.version)
+    if type(body["version"]) is not int or body["version"] != (row.version if row else 0):
+        raise SessionError("STALE_CALENDAR", "Lịch trên máy chủ đã thay đổi.", 409)
+    changed = {sid for sid in current["joined"].keys() | data["joined"].keys()
+               if current["joined"].get(sid) != data["joined"].get(sid)}
+    if changed:
+        _require_table(JoinDate)
+        members = Enrollment.query.filter(Enrollment.subject_id == subject_id,
+            Enrollment.student_id.in_(changed), Enrollment.deleted_at.is_(None),
+            Enrollment.enrollment_status == "Enrolled").all()
+        if len(members) != len(changed):
+            raise SessionError("ENROLLMENT_CHANGED", "Danh sách lớp đã thay đổi.", 409)
+        for member in members:
+            key = data["joined"].get(member.student_id)
+            day = datetime.strptime(key, "%Y%m%d").date() if key else None
+            if day and day > (datetime.utcnow() + timedelta(hours=7)).date():
+                raise ValueError("Ngày ghi danh không được sau hôm nay.")
+            entry = db.session.get(JoinDate, member.uuid)
+            if not entry:
+                entry = JoinDate(enrollment_uuid=member.uuid, version=0)
+                db.session.add(entry)
+            entry.joined_on = day
+            entry.version += 1
+    if not row:
+        row = ClassSlots(course=subject.uuid, version=0)
+        db.session.add(row)
+    row.data = data
+    row.version += 1
+    _audit(actor, "ATTENDANCE_CALENDAR", "SUBJECT", subject_id)
+    db.session.commit()
+    return jsonify(version=row.version)

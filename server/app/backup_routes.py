@@ -178,7 +178,7 @@ def restore_from_saved_backup(backup_id: str):
 
     try:
         snapshot, _ = BackupService.load_backup_snapshot(backup_id)
-        result = BackupService.restore_snapshot(snapshot)
+        result = BackupService.restore_snapshot(snapshot, mode=request.args.get("mode", "strict"))
         db.session.add(
             AuditEvent(
                 request_id=str(uuid4()),
@@ -245,7 +245,7 @@ def restore_from_uploaded_backup():
             )
 
     try:
-        result = BackupService.restore_snapshot(snapshot)
+        result = BackupService.restore_snapshot(snapshot, mode=request.args.get("mode", "strict"))
         db.session.add(
             AuditEvent(
                 request_id=str(uuid4()),

@@ -1,12 +1,13 @@
 """Dịch vụ sao lưu (Backup) và khôi phục (Restore) dữ liệu hệ thống dạng JSON snapshot có kiểm chứng SHA-256."""
 
+import base64
 import hashlib
 import hmac
 import json
 import os
 import re
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -20,8 +21,15 @@ from app.models import (
     Enrollment,
     Student,
     StudentAccount,
-    Subject,
+    Subject, AttendanceSession, SessionRoster, SessionStateEvent, SessionResult,
+    SessionResultEvent,
 )
+from app.class_slots import ClassSlots
+from app.mobile_routes import JoinDate, SpotCheck, TourCompletion
+from app.collaboration_models import (
+    CollaborationReceipt, RemoteException, RemoteExceptionDecision, LocalAttendanceImport,
+)
+from app.qr_models import ClassroomContext
 
 BACKUP_FORMAT_VERSION = "1.0"
 BACKUP_ID_RE = re.compile(r"^bkp_[0-9]{8}_[0-9]{6}_[a-f0-9]{6}$")
@@ -37,9 +45,16 @@ BACKUP_TABLES: List[Tuple[str, Any]] = [
     ("student_accounts", StudentAccount),
 ]
 
+LEGACY_TABLES = {name for name, _ in BACKUP_TABLES}
+BACKUP_TABLES.extend((model.__tablename__, model) for model in (
+    AttendanceSession, SessionRoster, SessionStateEvent, SessionResult, SessionResultEvent,
+    JoinDate, ClassSlots, SpotCheck, ClassroomContext, TourCompletion,
+    RemoteException, RemoteExceptionDecision, LocalAttendanceImport, CollaborationReceipt,
+))
+
 BACKUP_TABLE_MAP: Dict[str, Any] = dict(BACKUP_TABLES)
 
-DATETIME_COLUMNS = {"updated_at", "deleted_at"}
+SCHEMA_REVISION = 2
 VECTOR_COLUMNS = {"face_embedding", "face_embedding_512"}
 
 
@@ -59,7 +74,11 @@ def _serialize_value(col_name: str, val: Any) -> Any:
     if val is None:
         return None
     if isinstance(val, datetime):
-        return val.strftime("%Y-%m-%dT%H:%M:%SZ")
+        return val.isoformat() + "Z"
+    if isinstance(val, date):
+        return val.isoformat()
+    if isinstance(val, (bytes, memoryview)):
+        return base64.b64encode(val).decode("ascii")
     if col_name in VECTOR_COLUMNS:
         if hasattr(val, "tolist"):
             return [float(x) for x in val.tolist()]
@@ -103,6 +122,14 @@ def _compute_tables_checksum(tables_payload: Dict[str, List[Dict[str, Any]]]) ->
     return hashlib.sha256(canonical).hexdigest()
 
 
+def _lock_snapshot_tables(tables, *, writing):
+    # All reads in one snapshot must see the same committed sessions and outcomes.
+    if db.engine.dialect.name == "postgresql":
+        names = ", ".join(name for name, _ in BACKUP_TABLES if name in tables)
+        mode = "SHARE ROW EXCLUSIVE" if writing else "SHARE"
+        db.session.execute(sa.text(f"LOCK TABLE {names} IN {mode} MODE"))
+
+
 class BackupService:
     """Quản lý tạo, liệt kê, tải về, xóa và khôi phục các bản sao lưu JSON snapshot."""
 
@@ -128,6 +155,7 @@ class BackupService:
         tables_payload: Dict[str, List[Dict[str, Any]]] = {}
         counts: Dict[str, int] = {}
 
+        _lock_snapshot_tables(BACKUP_TABLE_MAP, writing=False)
         for table_name, model_cls in BACKUP_TABLES:
             pk_cols = list(model_cls.__table__.primary_key.columns)
             rows = model_cls.query.order_by(*pk_cols).all()
@@ -139,6 +167,7 @@ class BackupService:
 
         snapshot = {
             "format_version": BACKUP_FORMAT_VERSION,
+            "schema_revision": SCHEMA_REVISION,
             "backup_id": backup_id,
             "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "created_by": created_by,
@@ -160,6 +189,7 @@ class BackupService:
             "backup_id": backup_id,
             "filename": file_path.name,
             "format_version": BACKUP_FORMAT_VERSION,
+            "schema_revision": SCHEMA_REVISION,
             "created_at": snapshot["created_at"],
             "created_by": created_by,
             "note": snapshot["note"],
@@ -245,71 +275,36 @@ class BackupService:
                 "Bản sao lưu chứa bảng không hợp lệ: " + ", ".join(sorted(unknown_tables))
             )
 
+        revision = snapshot.get("schema_revision", 1)
+        if revision not in (1, SCHEMA_REVISION):
+            raise BackupValidationError("Phiên bản cấu trúc sao lưu chưa được hỗ trợ.")
+        required = LEGACY_TABLES if revision == 1 else set(BACKUP_TABLE_MAP)
+        if set(tables) != required:
+            raise BackupValidationError("Bản sao lưu thiếu bảng hoặc không khớp phiên bản cấu trúc.")
+
         for table_name, rows in tables.items():
             if not isinstance(rows, list):
                 raise BackupValidationError(f"Dữ liệu bảng '{table_name}' phải là danh sách.")
+            keys = set()
+            columns = BACKUP_TABLE_MAP[table_name].__table__.primary_key.columns
             for row in rows:
                 if not isinstance(row, dict):
                     raise BackupValidationError(f"Bản ghi trong bảng '{table_name}' phải là object.")
 
+                key = tuple(row.get(c.name) for c in columns)
+                if not all(isinstance(k, (int, str)) for k in key) or key in keys:
+                    raise BackupValidationError(f"Khóa bị thiếu hoặc trùng trong {table_name}.")
+                keys.add(key)
+
         expected_checksum = snapshot.get("checksum_sha256")
-        if expected_checksum is not None:
-            if not isinstance(expected_checksum, str):
-                raise BackupValidationError("Trường 'checksum_sha256' không hợp lệ.")
-            actual_checksum = _compute_tables_checksum(tables)
-            if not hmac.compare_digest(expected_checksum.strip().lower(), actual_checksum.lower()):
-                raise BackupValidationError(
-                    "Mã kiểm tra toàn vẹn (checksum_sha256) không khớp. Tệp sao lưu có thể đã bị chỉnh sửa hoặc hỏng."
-                )
+        if not isinstance(expected_checksum, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected_checksum):
+            raise BackupValidationError("Trường 'checksum_sha256' không hợp lệ.")
+        if not hmac.compare_digest(expected_checksum.lower(), _compute_tables_checksum(tables)):
+            raise BackupValidationError(
+                "Mã kiểm tra toàn vẹn (checksum_sha256) không khớp. Tệp sao lưu có thể đã bị chỉnh sửa hoặc hỏng."
+            )
 
         return snapshot
-
-    @staticmethod
-    def _find_existing_row(table_name: str, model_cls: Any, row_data: Dict[str, Any]):
-        if table_name == "admin":
-            obj = Admin.query.filter_by(admin_id=row_data.get("admin_id")).first()
-            if obj is None and row_data.get("email"):
-                obj = Admin.query.filter_by(email=row_data.get("email")).first()
-            return obj
-
-        if table_name == "subjects":
-            return Subject.query.filter_by(subject_id=row_data.get("subject_id")).first()
-
-        if table_name == "students":
-            return Student.query.filter_by(student_id=row_data.get("student_id")).first()
-
-        if table_name == "enrollments":
-            return Enrollment.query.filter_by(
-                student_id=row_data.get("student_id"),
-                subject_id=row_data.get("subject_id"),
-            ).first()
-
-        if table_name == "checkin_history":
-            obj = None
-            if row_data.get("checkin_id") is not None:
-                obj = CheckinHistory.query.filter_by(checkin_id=row_data.get("checkin_id")).first()
-            if obj is None and row_data.get("uuid"):
-                obj = CheckinHistory.query.filter_by(uuid=row_data.get("uuid")).first()
-            return obj
-
-        if table_name == "email_recipients":
-            obj = None
-            if row_data.get("email_id") is not None:
-                obj = EmailRecipient.query.filter_by(email_id=row_data.get("email_id")).first()
-            if obj is None and row_data.get("subject_id") and row_data.get("email_address"):
-                obj = EmailRecipient.query.filter_by(
-                    subject_id=row_data.get("subject_id"),
-                    email_address=row_data.get("email_address"),
-                ).first()
-            return obj
-
-        if table_name == "student_accounts":
-            obj = StudentAccount.query.filter_by(account_id=row_data.get("account_id")).first()
-            if obj is None and row_data.get("student_id"):
-                obj = StudentAccount.query.filter_by(student_id=row_data.get("student_id")).first()
-            return obj
-
-        return None
 
     @staticmethod
     def _sync_postgres_sequences() -> None:
@@ -331,6 +326,7 @@ class BackupService:
         db.session.execute(
             sa.text(
                 "SELECT setval('global_sync_seq', GREATEST("
+                "(SELECT last_value FROM global_sync_seq), "
                 "COALESCE((SELECT MAX(seq) FROM admin), 1), "
                 "COALESCE((SELECT MAX(seq) FROM subjects), 1), "
                 "COALESCE((SELECT MAX(seq) FROM students), 1), "
@@ -342,12 +338,29 @@ class BackupService:
         )
 
     @classmethod
-    def restore_snapshot(cls, snapshot: Any) -> Dict[str, Any]:
+    def restore_snapshot(cls, snapshot: Any, *, mode="strict") -> Dict[str, Any]:
         validated = cls.validate_snapshot(snapshot)
         tables = validated["tables"]
         restored_counts: Dict[str, int] = {}
 
+        if mode not in ("strict", "merge"):
+            raise BackupValidationError("Chế độ khôi phục phải là strict hoặc merge.")
         try:
+            _lock_snapshot_tables(BACKUP_TABLE_MAP, writing=True)
+            # Never silently discard newer rows or combine an old backup with newer history.
+            # Collaboration receipts and decisions are immutable on PostgreSQL.
+            retained = {}
+            for table_name, model_cls in BACKUP_TABLES:
+                columns = list(model_cls.__table__.primary_key.columns)
+                keys = {tuple(row[c.name] for c in columns) for row in tables.get(table_name, [])}
+                extra = sum(tuple(key) not in keys for key in db.session.query(*columns))
+                if extra:
+                    retained[table_name] = extra
+            if retained and mode == "strict":
+                raise BackupValidationError(
+                    "Có dữ liệu ngoài bản sao lưu. Hãy dùng database trống hoặc chọn mode=merge "
+                    "để giữ các bản ghi phát sinh: " + ", ".join(retained)
+                )
             for table_name, model_cls in BACKUP_TABLES:
                 rows = tables.get(table_name)
                 if not rows:
@@ -358,7 +371,11 @@ class BackupService:
                 count = 0
 
                 for row_data in rows:
-                    obj = cls._find_existing_row(table_name, model_cls, row_data)
+                    # A matching email or reused numeric ID must not silently reassign a record.
+                    key = tuple(row_data[c.name] for c in model_cls.__table__.primary_key.columns)
+                    obj = db.session.get(model_cls, key)
+                    if obj is not None and "uuid" in valid_columns and "uuid" in row_data and obj.uuid != row_data["uuid"]:
+                        raise BackupValidationError(f"Định danh không khớp trong bảng {table_name}.")
                     is_new = obj is None
                     if is_new:
                         obj = model_cls()
@@ -367,14 +384,16 @@ class BackupService:
                         if col_name not in valid_columns:
                             continue
                         # Không ghi đè seq khi bản ghi đã tồn tại để tránh xung đột unique seq với bản ghi mới hơn
-                        if col_name == "seq" and not is_new:
+                        if col_name == "seq":
                             continue
-                        if col_name == "seq" and is_new:
-                            continue
-                        if col_name in DATETIME_COLUMNS:
-                            setattr(obj, col_name, _parse_datetime(raw_val))
-                        else:
-                            setattr(obj, col_name, raw_val)
+                        kind = model_cls.__table__.c[col_name].type
+                        if isinstance(kind, sa.DateTime):
+                            raw_val = _parse_datetime(raw_val)
+                        elif isinstance(kind, sa.Date) and raw_val is not None:
+                            raw_val = date.fromisoformat(raw_val)
+                        elif isinstance(kind, sa.LargeBinary) and raw_val is not None:
+                            raw_val = base64.b64decode(raw_val, validate=True)
+                        setattr(obj, col_name, raw_val)
 
                     if is_new:
                         db.session.add(obj)
@@ -395,6 +414,8 @@ class BackupService:
         return {
             "backup_id": validated.get("backup_id"),
             "format_version": validated.get("format_version"),
+            "mode": mode,
+            "retained_counts": retained,
             "restored_counts": restored_counts,
             "total_restored": sum(restored_counts.values()),
         }

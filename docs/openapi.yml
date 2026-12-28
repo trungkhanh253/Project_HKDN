@@ -98,6 +98,27 @@ components:
       bearerFormat: JWT
       description: 'Nhập JWT token theo cú pháp: `Bearer <token>`'
   schemas:
+    BackupRestoreResult:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [strict, merge]
+        backup_id:
+          type: string
+        format_version:
+          type: string
+        restored_counts:
+          type: object
+          additionalProperties:
+            type: integer
+        retained_counts:
+          type: object
+          description: Số bản ghi ngoài bản sao lưu được giữ lại theo từng bảng.
+          additionalProperties:
+            type: integer
+        total_restored:
+          type: integer
     QrSession:
       type: object
       required: [qr_session_id, subject_id, subject_name, code, refresh_in, rotate_seconds, expires_at, checked_in, enrolled, recent]
@@ -1033,13 +1054,16 @@ components:
 
                   '
                 example: 2
+              excused_count: {type: integer, minimum: 0}
+              absence_rate: {type: number, nullable: true, minimum: 0, maximum: 1}
               attendance_rate:
+                nullable: true
                 type: number
                 format: float
                 minimum: 0
                 maximum: 1
                 description: 'Tỷ lệ present_count / (present_count + absent_count), làm tròn 4 chữ số,
-                  trả 0 nếu chưa có kết quả.
+                  trả null khi chưa có kết quả theo ca, hoặc 0 với lịch tuần cũ.
 
                   '
                 example: 0.8333
@@ -2335,6 +2359,18 @@ components:
       - full_name
       - role
   parameters:
+    RestoreMode:
+      name: mode
+      in: query
+      required: false
+      description: >-
+        Mặc định strict. Nếu có bản ghi ngoài bản sao lưu, strict trả 422 và không thay đổi dữ liệu.
+        Chọn merge để giữ các bản ghi này và khôi phục các bản ghi trong tệp theo khóa chính.
+        Không chế độ nào xóa lịch sử phát sinh. Hỗ trợ bản sao lưu cũ 7 bảng có checksum.
+      schema:
+        type: string
+        enum: [strict, merge]
+        default: strict
     Limit:
       name: limit
       in: query
@@ -2672,6 +2708,58 @@ paths:
                   enum:
                   - true
               additionalProperties: false
+  /subjects/{subject_id}/attendance-calendar:
+    get:
+      summary: Đọc lịch và phiên bản hiện tại trước khi hợp nhất thay đổi
+      security:
+      - BearerAuth: []
+      parameters:
+      - {name: subject_id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Lịch chuyên cần của đúng môn học
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [course, version, data]
+                properties:
+                  course: {type: string}
+                  version: {type: integer, minimum: 0}
+                  data: {type: object, required: [sessions, ignored, joined, excused]}
+        '403': {description: Không có quyền truy cập môn học}
+    post:
+      summary: Đồng bộ ca bổ sung, buổi bị loại, ngày ghi danh và vắng có phép
+      security:
+      - BearerAuth: []
+      parameters:
+      - {name: subject_id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [course, version, data]
+              properties:
+                course: {type: string, description: UUID môn học}
+                version: {type: integer, minimum: 0}
+                data:
+                  type: object
+                  required: [sessions, ignored, joined, excused]
+                  properties:
+                    sessions: {type: array, items: {type: string}}
+                    ignored: {type: array, items: {type: string}}
+                    joined: {type: object, additionalProperties: {type: string}}
+                    excused: {type: object, additionalProperties: {type: array, items: {type: string}}}
+      responses:
+        '200':
+          description: Đã lưu
+          content:
+            application/json:
+              schema: {type: object, properties: {version: {type: integer}}}
+        '409': {description: Môn hoặc phiên bản đã thay đổi}
+        '422': {description: Lịch không hợp lệ}
   /subjects/{subject_id}/students/{student_id}/join-date:
     parameters:
     - name: subject_id
@@ -3873,6 +3961,148 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /email/account-notification:
+    post:
+      summary: Gửi thông báo đến tài khoản đã đồng bộ
+      description: Chỉ SUPER_ADMIN được thông báo thay đổi tài khoản khác. Với profile_updated, máy chủ luôn lấy email từ phiên đăng nhập.
+      x-status: implemented
+      security: [{BearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event, name]
+              properties:
+                event: {type: string, enum: [account_created, account_updated, account_deleted, student_account_created, profile_updated]}
+                name: {type: string, minLength: 1, maxLength: 200}
+                recipient: {type: string, format: email, description: Bắt buộc trừ profile_updated.}
+                details: {type: string, maxLength: 1000}
+      responses:
+        '200':
+          description: Máy chủ SMTP đã tiếp nhận thông báo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sent]
+                properties:
+                  sent: {type: boolean}
+        '400': {description: JSON không hợp lệ}
+        '401': {description: Phiên đăng nhập không hợp lệ}
+        '403': {description: Không đủ quyền}
+        '409': {description: Tài khoản chưa đồng bộ}
+        '422': {description: Dữ liệu không hợp lệ}
+        '503': {description: Dịch vụ email hoặc xác thực không khả dụng}
+  /auth/password-reset/request:
+    post:
+      tags:
+      - Authentication
+      summary: Yêu cầu mã đặt lại mật khẩu trên Android
+      description: Gửi liên kết đặt lại mật khẩu qua email, token hiệu lực 120 giây. Nếu xử lý thành công, trả cùng
+        thông báo dù email có tồn tại hay không. Lỗi xử lý trả 503.
+      x-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: lecturer@hkdn.edu.vn
+      responses:
+        '200':
+          description: Đã nhận yêu cầu
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Nếu email tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu sẽ được gửi.
+                required:
+                - message
+        '422':
+          description: 'Mã lỗi: VALIDATION_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: 'Mã lỗi: INVALID_JSON.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'Mã lỗi: RESET_REQUEST_FAILED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security: []
+  /auth/password-reset/confirm:
+    post:
+      tags:
+      - Authentication
+      summary: Đặt lại mật khẩu trên Android bằng mã nhận qua email
+      x-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, password]
+              properties:
+                email: {type: string, format: email}
+                code: {type: string, minLength: 1}
+                password: {type: string, format: password, minLength: 6}
+      responses:
+        '200':
+          description: Đổi mật khẩu thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.
+                required:
+                - message
+        '400':
+          description: 'Mã lỗi: INVALID_JSON, INVALID_RESET_TOKEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_RESET_TOKEN
+                  message: Mã đặt lại mật khẩu không đúng hoặc đã hết hạn.
+        '422':
+          description: 'Mã lỗi: INVALID_PASSWORD, PASSWORD_MISMATCH, VALIDATION_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 'Mã lỗi: RESET_FAILED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security: []
+      description: Đặt lại mật khẩu bằng token trong email (hiệu lực 120 giây, dùng một lần). Mật khẩu mới tối thiểu
+        6 ký tự, khớp confirm_password.
   /auth/forgot-password:
     post:
       tags:
@@ -5459,7 +5689,7 @@ paths:
       tags:
       - System Backup
       summary: Tạo bản sao lưu dữ liệu hệ thống (JSON snapshot + SHA-256)
-      description: Chỉ `SUPER_ADMIN` được phép thực hiện. Sao lưu toàn bộ các bảng dữ liệu chính kèm mã kiểm tra toàn vẹn `checksum_sha256`.
+      description: Chỉ `SUPER_ADMIN` được phép thực hiện. Bản sao lưu có `format_version=1.0`, `schema_revision=2` và mã kiểm tra `checksum_sha256`. Gồm 21 bảng, bao gồm lịch, ngày ghi danh, điểm danh theo phiên, kiểm tra ngẫu nhiên và các yêu cầu điều chỉnh kèm minh chứng.
       x-status: implemented
       security:
       - BearerAuth: []
@@ -5499,6 +5729,9 @@ paths:
                       format_version:
                         type: string
                         example: '1.0'
+                      schema_revision:
+                        type: integer
+                        example: 2
                       created_at:
                         type: string
                         format: date-time
@@ -5672,6 +5905,8 @@ paths:
       schema:
         type: string
     post:
+      parameters:
+      - $ref: '#/components/parameters/RestoreMode'
       tags:
       - System Backup
       summary: Khôi phục dữ liệu từ bản sao lưu đã lưu trên máy chủ
@@ -5693,7 +5928,7 @@ paths:
                   message:
                     type: string
                   result:
-                    type: object
+                    $ref: '#/components/schemas/BackupRestoreResult'
         '401':
           description: 'Mã lỗi: INVALID_TOKEN, MISSING_TOKEN.'
           content:
@@ -5720,6 +5955,8 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
   /system/restore:
     post:
+      parameters:
+      - $ref: '#/components/parameters/RestoreMode'
       tags:
       - System Backup
       summary: Khôi phục dữ liệu từ tệp sao lưu JSON tải lên
@@ -5758,7 +5995,7 @@ paths:
                   message:
                     type: string
                   result:
-                    type: object
+                    $ref: '#/components/schemas/BackupRestoreResult'
         '400':
           description: 'Mã lỗi: MISSING_FILE, EMPTY_FILE, INVALID_JSON.'
           content:
@@ -6388,7 +6625,9 @@ paths:
         Hỗ trợ lọc tùy chọn theo `date_from` / `date_to` (YYYY-MM-DD).
         Chạy nền qua Redis Queue (RQ): trả `202` kèm `job_id`,
         theo dõi bằng `GET /jobs/{job_id}`.
-        Nếu SMTP lỗi xác thực/timeout, job sẽ chuyển trạng thái `failed`.
+        Thiếu cấu hình hoặc lỗi SMTP khiến tác vụ thất bại.
+        Chỉ xác nhận thành công khi result.smtp_status là sent và sent_count bằng recipient_count.
+        Nếu một số địa chỉ bị từ chối, smtp_status là partial.
 
         Báo cáo CSV lấy dữ liệu từ lịch sử điểm danh của môn học.
         Các lượt điểm danh chưa bị xóa mềm của sinh viên đã hủy ghi danh
@@ -6407,6 +6646,24 @@ paths:
             schema:
               type: object
               properties:
+                expected_recipients:
+                  type: array
+                  items:
+                    type: string
+                    format: email
+                  description: Nếu khác danh sách đã chọn thì trả 409. Worker kiểm tra lại trước khi gửi.
+                session_key:
+                  type: string
+                  description: Ca yyyyMMdd hoặc yyyyMMdd HH:mm, chỉ dùng khi hai ngày lọc cùng ngày.
+                session_boundaries:
+                  type: array
+                  items:
+                    type: string
+                  description: Danh sách các mốc bắt đầu ca bổ sung để đối chiếu với máy chủ.
+                delivery_id:
+                  type: string
+                  format: uuid
+                  description: Mã gửi lại để truy vấn cùng tác vụ khi mất phản hồi trong vòng 24 giờ.
                 date_from:
                   type: string
                   format: date
@@ -6486,7 +6743,9 @@ paths:
         `subject_name` - Cột tùy chọn: `time_slot`, `created_by`, `instructor_id`, `subject_status`, `semester_start_date`,
         `semester_end_date` 3. **Giảng viên / Admin (`type=admin`):** - Cột bắt buộc: `email`, `full_name` (và `admin_id`,
         nếu trống sẽ tự sinh) - Cột tùy chọn: `password`, `phone`, `date_of_birth`, `gender`, `role`, `admin_code`,
-        `description`'
+        `description`. Mỗi dòng được lưu độc lập. Dòng lỗi được bỏ qua và trả về trong `errors`.
+        Không tự khôi phục dữ liệu đã xóa. Môn ghi danh phải tồn tại và chưa bị xóa.
+        Giá trị `photo_path` trống hoặc NULL không thay đổi ảnh sinh viên.'
       requestBody:
         required: true
         content:
@@ -7717,6 +7976,12 @@ paths:
   /student/me/attendance-summary:
     get:
       summary: Get own attendance summary by enrolled course
+      parameters:
+      - in: header
+        name: X-Attendance-Basis
+        required: false
+        schema: {type: string, enum: [recorded]}
+        description: Count actual check-ins and published class shifts, excluding ignored and excused absences.
       description: Includes only active enrollments in non-deleted courses, ordered by subject_id. Counts
         completed scheduled dates for total_sessions in Vietnam time. Present counts immediately, absent only after scheduled end.
         Unscheduled dates ignored. All four metrics are null for an unusable schedule.
@@ -7760,6 +8025,8 @@ paths:
                         absent_count:
                           type: integer
                           nullable: true
+                        excused_count: {type: integer, minimum: 0}
+                        absence_rate: {type: number, nullable: true, minimum: 0, maximum: 1}
                         attendance_rate:
                           type: number
                           minimum: 0

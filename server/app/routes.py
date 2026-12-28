@@ -1557,12 +1557,10 @@ def _handle_attendance_record(is_face_mode: bool = False):
     if is_face_checkin:
         if not checkin_time:
             checkin_time = now_vn.strftime("%H:%M:%S")
-        if not checkin_date:
-            checkin_date = now_vn.strftime("%Y-%m-%d")
         if not uuid_str:
             uuid_str = str(uuid.uuid4())
 
-    if not student_id or not subject_id or not checkin_time or not checkin_date:
+    if not student_id or not subject_id or not checkin_time or (not checkin_date and not is_face_checkin):
         return error_response(
             "VALIDATION_ERROR",
             "Các trường student_id, subject_id, checkin_time và checkin_date là bắt buộc.",
@@ -1601,6 +1599,10 @@ def _handle_attendance_record(is_face_mode: bool = False):
             422,
         )
 
+    if is_face_checkin and not checkin_date:
+        from app.services.group2_attendance_service import class_date
+        checkin_date = class_date(subject, now_vn).isoformat()
+
     # Nếu có điểm danh bằng ảnh, thực hiện xác thực khuôn mặt (Task 13, 14)
     verify_outcome = None
     if is_face_checkin:
@@ -1636,13 +1638,18 @@ def _handle_attendance_record(is_face_mode: bool = False):
             return error_response("VERIFICATION_ERROR", f"Lỗi trong quá trình xác thực khuôn mặt: {str(exc)}", 500)
 
     # Chỉ ghi điểm danh khi tất cả kiểm tra và xác thực đều hợp lệ
-    checkin, is_created = CheckinRepository.record_checkin(
-        student_id=student_id,
-        subject_id=subject_id,
-        checkin_time=checkin_time,
-        checkin_date=checkin_date,
-        uuid_str=uuid_str,
-    )
+    from app.repositories.checkin_repository import CancelledCheckin
+    try:
+        checkin, is_created = CheckinRepository.record_checkin(
+            student_id=student_id,
+            subject_id=subject_id,
+            checkin_time=checkin_time,
+            checkin_date=checkin_date,
+            uuid_str=uuid_str,
+        )
+    except CancelledCheckin:
+        db.session.rollback()
+        return error_response("CHECKIN_CANCELLED", "Lượt điểm danh đã bị hủy hoặc không khớp.", 409)
 
     
     status_code = 201 if is_created else 200
@@ -1709,9 +1716,10 @@ def identify_attendance_face():
             return error_response("STUDENT_NOT_FOUND", "Không tìm thấy sinh viên.", 404)
 
         now = datetime.now(timezone(timedelta(hours=7)))
+        from app.services.group2_attendance_service import class_date
         checkin, created = CheckinRepository.record_identified_checkin(
             student_id=student.student_id, subject_id=subject_id,
-            checkin_time=now.strftime("%H:%M:%S"), checkin_date=now.strftime("%Y-%m-%d"),
+            checkin_time=now.strftime("%H:%M:%S"), checkin_date=class_date(subject, now).isoformat(),
         )
         if checkin is None:
             return error_response("STUDENT_NOT_ENROLLED", "Sinh viên chưa ghi danh môn học.", 422)
@@ -2869,6 +2877,7 @@ def handle_permission_denied(error):
 
 
 @api_bp.route("/auth/forgot-password", methods=["POST"])
+@api_bp.route("/auth/password-reset/request", methods=["POST"])
 def auth_forgot_password():
     data = request.get_json(silent=True)
 
@@ -2920,6 +2929,7 @@ def auth_forgot_password():
 
 
 @api_bp.route("/auth/reset-password", methods=["POST"])
+@api_bp.route("/auth/password-reset/confirm", methods=["POST"])
 def auth_reset_password():
     data = request.get_json(silent=True)
 
@@ -2934,6 +2944,9 @@ def auth_reset_password():
     token = data.get("token")
     new_password = data.get("new_password")
     confirm_password = data.get("confirm_password")
+    if request.path.endswith("/password-reset/confirm"):
+        token = data.get("code")
+        new_password = confirm_password = data.get("password")
 
     if not all(
         isinstance(value, str) and value.strip()
@@ -3271,15 +3284,16 @@ def delete_subject_email_recipient(subject_id: str, email_id: int):
 @api_bp.route("/subjects/<string:subject_id>/send-report", methods=["POST"])
 @require_auth
 def send_subject_attendance_report(subject_id: str):
-    current_admin, _, err = _check_subject_access_for_email(subject_id)
+    current_admin, subject, err = _check_subject_access_for_email(subject_id)
     if err:
         return err
-    selected_count = EmailRecipient.query.filter_by(
+    selected = EmailRecipient.query.filter_by(
         subject_id=subject_id,
         is_selected=True,
         deleted_at=None,
-    ).count()
-    if selected_count == 0:
+    ).all()
+    recipients = sorted({row.email_address.strip() for row in selected if row.email_address and row.email_address.strip()})
+    if not recipients:
         return error_response(
             "NO_RECIPIENTS",
             "Môn học chưa có người nhận báo cáo nào được chọn.",
@@ -3296,6 +3310,11 @@ def send_subject_attendance_report(subject_id: str):
     else:
         data = {}
 
+    expected = data.get("expected_recipients", recipients)
+    if not isinstance(expected, list) or not all(isinstance(addr, str) for addr in expected):
+        return error_response("VALIDATION_ERROR", "Danh sách người nhận không hợp lệ.", 422)
+    if sorted({addr.strip() for addr in expected}) != recipients:
+        return error_response("RECIPIENTS_CHANGED", "Danh sách người nhận đã thay đổi. Hãy kiểm tra lại.", 409)
     date_from = data.get("date_from")
     date_to = data.get("date_to")
 
@@ -3343,22 +3362,43 @@ def send_subject_attendance_report(subject_id: str):
             422,
         )
 
+    session_key = data.get("session_key")
+    if session_key is not None:
+        import re
+        if (not parsed_from or parsed_from != parsed_to or not isinstance(session_key, str)
+                or not re.fullmatch(r"[0-9]{8}(?: (?:[01][0-9]|2[0-3]):[0-5][0-9])?", session_key)
+                or session_key[:8] != parsed_from.strftime("%Y%m%d")):
+            return error_response("VALIDATION_ERROR", "Ca báo cáo không hợp lệ.", 422)
+    boundaries = data.get("session_boundaries")
+    if boundaries is not None and (not session_key or not isinstance(boundaries, list)
+                                   or not all(isinstance(value, str) for value in boundaries)):
+        return error_response("VALIDATION_ERROR", "Danh sách ca không hợp lệ.", 422)
+    delivery = data.get("delivery_id")
+    job_id = None
+    if delivery is not None:
+        import uuid
+        try:
+            delivery = str(uuid.UUID(str(delivery)))
+        except ValueError:
+            return error_response("VALIDATION_ERROR", "Mã gửi không hợp lệ.", 422)
+        job_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"report/{current_admin.admin_id}/{delivery}"))
     try:
+        from contextlib import nullcontext
         conn = _get_redis_conn()
         queue = Queue("default", connection=conn)
-        job = queue.enqueue(
-            send_attendance_report_task,
-            subject_id,
-            date_from,
-            date_to,
-            job_timeout=300,
-            result_ttl=86400,
-            meta={
-                "owner_admin_id": current_admin.admin_id,
-                "subject_id": subject_id,
-                "job_type": "send_report",
-            },
-        )
+        # Reuse the same job on retries after losing a 202 response.
+        with conn.lock("enqueue-report:" + job_id, timeout=30, blocking_timeout=5) if job_id else nullcontext():
+            job = queue.fetch_job(job_id) if job_id else None
+            args = (subject_id, date_from, date_to, recipients, session_key, subject.uuid, boundaries)
+            if job is not None and tuple(job.args) != args:
+                return error_response("DELIVERY_CHANGED", "Yêu cầu gửi đã thay đổi.", 409)
+            if job is None:
+                job = queue.enqueue(
+                    send_attendance_report_task, *args,
+                    job_id=job_id, job_timeout=300, result_ttl=86400,
+                    meta={"owner_admin_id": current_admin.admin_id,
+                          "subject_id": subject_id, "job_type": "send_report"},
+                )
     except Exception as exc:
         return error_response(
             "JOB_QUEUE_UNAVAILABLE",

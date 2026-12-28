@@ -14,7 +14,7 @@ from app.attendance_context import CONTRACT
 from app import db, routes
 from app.auth import decode_jwt_token, extract_bearer_token, require_auth, valid_student_session
 from app.checkins import _parse_attendance_date
-from app.services.group2_attendance_service import parse_time_slot
+from app.services.group2_attendance_service import schedule, class_date
 from app.models import CheckinHistory, Enrollment, Student, StudentAccount, Subject
 from app.routes import error_response, _get_authenticated_admin
 from app.services import face_matching_service as face
@@ -111,7 +111,7 @@ def _body():
 
 def _window(subject, now):
     try:
-        weekday, first, last = parse_time_slot(subject.time_slot)
+        weekdays, first, last = schedule(subject.time_slot)
         begin = _parse_attendance_date(subject.semester_start_date)
         finish = _parse_attendance_date(subject.semester_end_date)
     except ValueError:
@@ -119,10 +119,24 @@ def _window(subject, now):
 
     # Anchor overnight classes and their late window to the scheduled day.
     local = now.astimezone(VN)
-    day = local.date()
-    if day.weekday() != weekday:
-        day -= timedelta(days=1)
-    if first == last or day.weekday() != weekday or not begin <= day <= finish:
+    from app.class_slots import calendar_data, slot, overnight_limit
+    data = calendar_data(subject)
+    day = class_date(subject, local)
+    if not begin <= day <= finish:
+        raise QRFailure("NOT_CLASS_TIME", 409)
+    key = slot(data, day, local.strftime("%H:%M"), subject)
+    if key in data.get("ignored", ()):
+        raise QRFailure("NOT_CLASS_TIME", 409)
+    if len(key) > 8:
+        # Extra shifts only specify a start. Open the first 15 minutes, never infer a late window.
+        start = datetime.strptime(key, "%Y%m%d %H:%M").replace(tzinfo=VN)
+        if key[9:] <= overnight_limit(subject, day):
+            start += timedelta(days=1)
+        boundary = start + timedelta(minutes=15)
+        if not start <= local < boundary:
+            raise QRFailure("NOT_CLASS_TIME", 409)
+        return start, boundary.timestamp()
+    if day.weekday() not in weekdays:
         raise QRFailure("NOT_CLASS_TIME", 409)
     start = datetime.combine(day, first, VN)
     end = datetime.combine(day, last, VN)
@@ -164,11 +178,13 @@ def _subject(subject_id, *, write=False, student=False):
     return subject
 
 
-def _history(subject, day):
-    return CheckinHistory.query.filter(
+def _history(subject, day, now):
+    from app.class_slots import calendar_data, scoped
+    query = CheckinHistory.query.filter(
         CheckinHistory.subject_id == subject.subject_id,
         CheckinHistory.checkin_date.in_([day.isoformat(), day.strftime("%d/%m/%Y")]),
     )
+    return scoped(query, calendar_data(subject), day, now.astimezone(VN).strftime("%H:%M"), subject)
 
 
 def _report(subject, session, start, now, expiry):
@@ -176,12 +192,12 @@ def _report(subject, session, start, now, expiry):
                 .filter(Enrollment.subject_id == subject.subject_id,
                         Enrollment.deleted_at.is_(None), Student.deleted_at.is_(None),
                         Enrollment.enrollment_status == "Enrolled"))
-    present = (_history(subject, start.date()).join(Student)
+    present = (_history(subject, class_date(subject, now.astimezone(VN)), now).join(Student)
                .filter(CheckinHistory.deleted_at.is_(None), Student.deleted_at.is_(None),
                        Student.student_id.in_(enrolled.with_entities(Student.student_id))))
     clock = CheckinHistory.checkin_time
     order = [clock.desc().nulls_last(), CheckinHistory.checkin_id.desc()]
-    if now.astimezone(VN).date() > start.date():
+    if now.astimezone(VN).date() > class_date(subject, now.astimezone(VN)):
         # With a shared class date, 00:01 is newer than 23:59.
         order.insert(0, (clock < start.strftime("%H:%M")).desc().nulls_last())
     recent = (present.with_entities(Student.student_id, Student.full_name,
@@ -237,15 +253,15 @@ def manage(sid=None):
         key = "qr:open:" + hashlib.sha256(pair).hexdigest()
         previous = _read(cache, key)
         session = _session(cache, previous, now) if previous else None
-        if not session or session.get("day") != start.date().isoformat():
-            session = dict(id=uuid4().hex, subject=subject_id, day=start.date().isoformat(), secret=secrets.token_hex(32),
+        if not session or session.get("start") != start.isoformat():
+            session = dict(id=uuid4().hex, subject=subject_id, day=class_date(subject, now.astimezone(VN)).isoformat(), start=start.isoformat(), secret=secrets.token_hex(32),
                            expires=min(now.timestamp() + 1800, boundary))
             ttl = max(1, math.ceil(session["expires"] - now.timestamp()))
             with cache.pipeline() as pipe:
                 pipe.set("qr:session:" + session["id"], json.dumps(session), ex=ttl)
                 pipe.set(key, json.dumps(session["id"]), ex=ttl)
                 pipe.execute()
-    if session.get("day") != start.date().isoformat():
+    if session.get("start") != start.isoformat():
         raise QRFailure("QR_CLOSED", 404)
     expiry = min(session["expires"], boundary)
     return _report(subject, session, start, now, expiry), 200 if sid else 201
@@ -335,8 +351,8 @@ def attend(scan):
     else:
         _ticket(cache, data.get("ticket"), student_id, now)
     start, _ = _window(subject, now)
-    day = start.date()
-    if session.get("day") != day.isoformat():
+    day = class_date(subject, now.astimezone(VN))
+    if session.get("start") != start.isoformat():
         raise QRFailure(expired, 410)
     stored, model, error = face.extract_student_stored_vector_and_model_512(student)
     if error or model != "r50":
@@ -347,7 +363,7 @@ def attend(scan):
     key = f"qr:failed:{sid}:{student_id}"
     if int(cache.get(key) or 0) >= LIMIT:
         raise QRFailure("TOO_MANY_ATTEMPTS", 429)
-    history = _history(subject, day).filter_by(student_id=student_id)
+    history = _history(subject, day, now).filter_by(student_id=student_id)
     info = dict(subject_id=subject.subject_id, subject_name=subject.subject_name)
     if scan:
         token = secrets.token_hex(32)
@@ -362,7 +378,8 @@ def attend(scan):
     _ticket(cache, data.get("ticket"), student_id, now)
     if not _session(cache, sid, now):
         raise QRFailure("TICKET_EXPIRED", 410)
-    _window(subject, now)
+    if _window(subject, now)[0] != start:
+        raise QRFailure("TICKET_EXPIRED", 410)
     if row and row.deleted_at is not None:
         raise QRFailure("CHECKIN_CANCELLED", 409)
     if not _matches(stored):
@@ -377,7 +394,8 @@ def attend(scan):
     _ticket(cache, data.get("ticket"), student_id, now)
     if not _session(cache, sid, now):
         raise QRFailure("TICKET_EXPIRED", 410)
-    _window(subject, now)
+    if _window(subject, now)[0] != start:
+        raise QRFailure("TICKET_EXPIRED", 410)
     row, created = CheckinRepository.record_identified_checkin(
         student_id=student_id, subject_id=subject.subject_id,
         checkin_date=day.isoformat(), checkin_time=now.astimezone(VN).strftime("%H:%M:%S"),

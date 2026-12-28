@@ -225,6 +225,23 @@ def test_summary_uses_only_own_scheduled_checkins(client, student):
     ]
 
 
+def test_recorded_calendar_handles_excused_absence(client, student, app):
+    from app import db
+    from app.models import Subject
+    from app.class_slots import ClassSlots
+    with app.app_context():
+        subject = db.session.get(Subject, "shared")
+        data = dict(sessions=["20240108", "20240108 13:00"], ignored=[],
+                    joined={}, excused={"A": ["20240108 13:00"]})
+        db.session.add(ClassSlots(course=subject.uuid, data=data, version=1))
+        db.session.commit()
+    headers = {**student, "X-Attendance-Basis": "recorded"}
+    response = success(client.get(ME + "/attendance-summary", headers=headers))
+    item = next(row for row in response["items"] if row["subject_id"] == "shared")
+    assert item["total_sessions"] >= 2
+    assert item["absent_count"] == item["total_sessions"] - item["present_count"] - 1
+
+
 def test_contact_update_reaches_incremental_staff_sync(client, admin, student):
     pull = API + "/sync/pull"
     before = success(client.get(pull, headers=admin))["latest_seq"]

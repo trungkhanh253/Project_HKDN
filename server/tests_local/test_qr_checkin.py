@@ -384,3 +384,23 @@ def test_unavailable_redis_fails_closed(client, student, qr, ticket, monkeypatch
     monkeypatch.setattr(routes, "_get_redis_conn", unavailable)
     result(scan(client, student, qr["code"]), 503)
     result(submit(client, student, ticket), 503)
+
+
+def test_second_shift_qr_uses_separate_receipt(app, client, lecturer, student, qr, clock):
+    from app import db
+    from app.models import Subject
+    with app.app_context():
+        course = db.session.get(Subject, "shared").uuid
+    ticket = result(scan(client, student, qr["code"]))["ticket"]
+    result(submit(client, student, ticket), 201)
+    clock[0] += timedelta(hours=4)
+    payload = dict(course=course, version=0, data=dict(
+        sessions=["20240108", "20240108 13:00"], joined={}, excused={"A": ["20240101"]}, ignored=[]))
+    assert client.post(API + "/subjects/shared/attendance-calendar", headers=lecturer, json=payload).status_code == 200
+    extra = result(client.post(SESSIONS, headers=lecturer, json={"subject_id":"shared"}), 201)
+    assert extra["checked_in"] == 0
+    second = result(scan(client, student, extra["code"]))
+    assert not second["already_checked_in"]
+    result(submit(client, student, second["ticket"]), 201)
+    summary = client.get(ME + "/attendance-summary", headers=student).json
+    assert next(row for row in summary["items"] if row["subject_id"] == "shared")["present_count"] == 4

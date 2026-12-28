@@ -5,6 +5,10 @@ from app.repositories.base_repository import BaseRepository
 import sqlalchemy as sa
 from datetime import datetime
 
+class CancelledCheckin(Exception):
+    pass
+
+
 class CheckinRepository(BaseRepository):
     
     @staticmethod
@@ -38,6 +42,9 @@ class CheckinRepository(BaseRepository):
             except (ValueError, TypeError):
                 pass
 
+        from app.class_slots import calendar_data, scoped, slot
+        subject = db.session.get(Subject, subject_id)
+        data = calendar_data(subject)
         def find_existing():
             # Giữ nguyên cơ chế chống trùng UUID
             existing = CheckinHistory.query.filter_by(
@@ -45,14 +52,23 @@ class CheckinRepository(BaseRepository):
             ).first()
 
             if existing:
+                if (existing.deleted_at is not None or existing.student_id != student_id
+                        or existing.subject_id != subject_id or existing.checkin_date not in dates):
+                    raise CancelledCheckin()
+                if data and len(dates) == 2 and (
+                        slot(data, parsed, existing.checkin_time, subject) != slot(data, parsed, checkin_time, subject)):
+                    raise CancelledCheckin()
                 return existing
 
             # Chống trùng theo sinh viên, môn học và ngày
-            return CheckinHistory.query.filter_by(
+            query = CheckinHistory.query.filter_by(
                 student_id=student_id,
                 subject_id=subject_id,
                 deleted_at=None,
-            ).filter(CheckinHistory.checkin_date.in_(dates)).order_by(
+            ).filter(CheckinHistory.checkin_date.in_(dates))
+            if data and len(dates) == 2:
+                query = scoped(query, data, parsed, checkin_time, subject)
+            return query.order_by(
                 CheckinHistory.checkin_id.asc()
             ).first()
 
@@ -83,6 +99,9 @@ class CheckinRepository(BaseRepository):
             existing = find_existing()
 
             if existing:
+                if (existing.deleted_at is not None or existing.student_id != student_id
+                        or existing.subject_id != subject_id or existing.checkin_date not in dates):
+                    raise CancelledCheckin()
                 return existing, False
 
             raise
@@ -109,18 +128,6 @@ class CheckinRepository(BaseRepository):
         if enrollment is None:
             db.session.rollback()
             return None, False
-
-        # Hỗ trợ cả dữ liệu cũ định dạng dd/mm/yyyy.
-        legacy_date = date.fromisoformat(checkin_date).strftime("%d/%m/%Y")
-        existing = (CheckinHistory.query.filter(
-            CheckinHistory.student_id == student_id,
-            CheckinHistory.subject_id == subject_id,
-            CheckinHistory.deleted_at.is_(None),
-            CheckinHistory.checkin_date.in_((checkin_date, legacy_date)),
-        ).order_by(CheckinHistory.checkin_time.asc(), CheckinHistory.checkin_id.asc()).first())
-        if existing is not None:
-            db.session.commit()  # Giải phóng khóa; giữ nguyên giờ điểm danh cũ.
-            return existing, False
 
         return CheckinRepository.record_checkin(
             student_id=student_id, subject_id=subject_id,
