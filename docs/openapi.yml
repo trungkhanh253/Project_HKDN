@@ -70,6 +70,8 @@ servers:
   description: Máy chủ test dùng chung trong mạng LAN (IP có thể đổi, Nhóm 1 sẽ báo khi đổi)
 tags:
 - name: System
+- name: Audit
+  description: Nhật ký thao tác, chỉ SUPER_ADMIN được truy vấn.
 - name: Authentication
   description: Đăng nhập, làm mới token, quên và đổi mật khẩu.
 - name: Students
@@ -617,6 +619,54 @@ components:
           readOnly: true
           example: 1
       description: Thông tin tài khoản dành cho Web (không có mật khẩu, token, vector khuôn mặt).
+    AuditEvent:
+      type: object
+      required: [event_id, request_id, actor_type, actor_id, action, target_type, target_id, result, occurred_at]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        request_id:
+          type: string
+          format: uuid
+        actor_type:
+          type: string
+          example: ADMIN
+        actor_id:
+          type: string
+          example: GV1
+        action:
+          type: string
+          example: STUDENT_UPDATE
+        target_type:
+          type: string
+          example: STUDENT
+        target_id:
+          type: string
+          example: sv001
+        result:
+          type: string
+          example: SUCCESS
+        occurred_at:
+          type: string
+          format: date-time
+          description: Thời điểm ghi nhật ký (UTC).
+    AuditEventList:
+      type: object
+      required: [items, total, count, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        total:
+          type: integer
+        count:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
     StudentPublic:
       type: object
       required:
@@ -646,6 +696,10 @@ components:
         photo_path:
           type: string
           nullable: true
+        has_photo:
+          type: boolean
+          readOnly: true
+          description: Có photo_path không rỗng trong database (không kiểm tra tồn tại của file).
         uuid:
           type: string
           format: uuid
@@ -4406,6 +4460,95 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CombinedErrorResponse'
+  /audit-events:
+    get:
+      tags: [Audit]
+      summary: Lấy nhật ký thao tác toàn hệ thống (SUPER_ADMIN)
+      description: Các sự kiện đã ghi; sắp xếp thời gian giảm dần. Không hồi tố thao tác trước khi có audit.
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: actor_type
+        in: query
+        schema:
+          type: string
+          enum: [ADMIN, STUDENT, SYSTEM]
+      - name: actor_id
+        in: query
+        schema:
+          type: string
+          maxLength: 255
+      - name: action
+        in: query
+        schema:
+          type: string
+          maxLength: 64
+      - name: target_type
+        in: query
+        schema:
+          type: string
+          maxLength: 32
+      - name: target_id
+        in: query
+        schema:
+          type: string
+          maxLength: 255
+      - name: result
+        in: query
+        schema:
+          type: string
+          enum: [SUCCESS, FAILURE]
+      - name: date_from
+        in: query
+        description: Từ ngày UTC, bao gồm ngày này.
+        schema:
+          type: string
+          format: date
+      - name: date_to
+        in: query
+        description: Đến ngày UTC, bao gồm ngày này.
+        schema:
+          type: string
+          format: date
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 100
+          minimum: 1
+          maximum: 500
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          default: 0
+          minimum: 0
+      responses:
+        '200':
+          description: Danh sách sự kiện.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventList'
+        '401':
+          description: Token thiếu hoặc không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '403':
+          description: Không có quyền SUPER_ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+        '422':
+          description: Bộ lọc hoặc phân trang không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-status: implemented
   /students:
     get:
       tags:
@@ -4424,6 +4567,12 @@ paths:
         schema:
           type: string
         description: Lọc gần đúng theo tên lớp sinh viên (vd 22DTHD1)
+      - name: has_photo
+        in: query
+        required: false
+        schema:
+          type: boolean
+        description: true - đã có ảnh; false - chưa có ảnh; bỏ qua để lấy tất cả. Dựa vào photo_path trong DB.
       - name: sort
         in: query
         required: false

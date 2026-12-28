@@ -228,6 +228,7 @@ class Student(db.Model, SyncMetadataMixin):
         data.pop("face_embedding", None)
         data.pop("face_embedding_512", None)
         data.pop("face_embedding_512_model", None)
+        data["has_photo"] = bool((self.photo_path or "").strip(" \t\r\n"))
 
         return data
 

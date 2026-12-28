@@ -848,6 +848,8 @@ def _get_authenticated_admin():
             401,
         )
 
+    # Audit legacy routes only after successful authentication.
+    g.audit_actor_id = admin.admin_id
     return admin, None
 
 
@@ -868,6 +870,17 @@ def list_students():
 
     query = Student.query.filter(Student.deleted_at.is_(None))
     query = filter_accessible(query, Student)
+
+    has_photo = request.args.get("has_photo")
+    if has_photo is not None:
+        if has_photo.lower() not in ("true", "false"):
+            return error_response("VALIDATION_ERROR", "has_photo phải là true hoặc false.", 422)
+        # Same definition as Student.to_public_dict; evaluate before count/pagination.
+        photo = db.func.coalesce(Student.photo_path, "")
+        for whitespace in ("\t", "\r", "\n"):
+            photo = db.func.replace(photo, whitespace, "")
+        present = db.func.length(db.func.trim(photo)) > 0
+        query = query.filter(present if has_photo.lower() == "true" else ~present)
 
     if class_name and class_name.strip():
         query = query.filter(Student.class_name.ilike(f"%{class_name.strip()}%"))
