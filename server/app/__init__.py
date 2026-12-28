@@ -288,6 +288,10 @@ def create_app():
     app.register_blueprint(api_bp, url_prefix="/api/v1")
     app.register_blueprint(api_bp, name="api_root", url_prefix="")
 
+    from app.audit_routes import audit_bp, record_legacy_audit
+    app.register_blueprint(audit_bp, url_prefix="/api/v1")
+    app.after_request(record_legacy_audit)
+
     from app.checkins import bp as checkins_bp
     app.register_blueprint(checkins_bp, url_prefix="/api/v1")
     app.register_blueprint(checkins_bp, name="checkins_root", url_prefix="")
