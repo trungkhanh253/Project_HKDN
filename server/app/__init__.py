@@ -1,9 +1,10 @@
-import fnmatch
 import logging
 import os
 import re
 import sys
 from pathlib import Path
+from typing import List, Optional, Tuple
+from urllib.parse import urlparse
 import yaml
 from flask import Flask, Response, jsonify, request
 try:
@@ -30,28 +31,125 @@ def _load_openapi_text() -> str:
     raise FileNotFoundError("Không tìm thấy tệp đặc tả openapi.yml.")
 
 
-def _is_origin_allowed(req_origin: str, cors_origins: list[str]) -> bool:
-    if not req_origin:
+DEFAULT_CORS_ORIGINS: List[str] = [
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:5173",
+]
+
+_HOSTNAME_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def _parse_origin_parts(origin: str) -> Optional[Tuple[str, str, Optional[int]]]:
+    """Phân tích Origin hợp lệ thành (scheme, hostname, port). Từ chối đường dẫn/query/user@host."""
+    if not isinstance(origin, str):
+        return None
+    cleaned = origin.strip().rstrip("/")
+    if not cleaned:
+        return None
+    try:
+        parsed = urlparse(cleaned)
+    except ValueError:
+        return None
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
+        return None
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    return scheme, hostname, port
+
+
+def _is_valid_cors_pattern(pattern: str) -> bool:
+    """Chặn wildcard quá rộng như '*', 'https://*', 'https://*.com' để tránh BUG-SEC-01."""
+    if not isinstance(pattern, str):
         return False
-    if "*" in cors_origins:
+    cleaned = pattern.strip().rstrip("/")
+    if not cleaned or cleaned == "*":
+        return False
+    parts = _parse_origin_parts(cleaned)
+    if parts is None:
+        return False
+    _, hostname, _ = parts
+    if "*" not in hostname:
         return True
+    # Chỉ chấp nhận wildcard subdomain dạng '*.domain.tld' (base domain phải có ít nhất 1 dấu chấm)
+    if not hostname.startswith("*."):
+        return False
+    base = hostname[2:]
+    if not base or "*" in base or "." not in base:
+        return False
+    return all(_HOSTNAME_LABEL_RE.match(lbl) for lbl in base.split("."))
+
+
+def _parse_cors_origins(raw_cors: str) -> List[str]:
+    """Đọc danh sách CORS_ORIGINS an toàn; tự loại bỏ wildcard '*' mở toàn cục."""
+    if raw_cors:
+        parsed = [
+            origin.strip().rstrip("/")
+            for origin in raw_cors.split(",")
+            if _is_valid_cors_pattern(origin)
+        ]
+        if parsed:
+            return parsed
+    return list(DEFAULT_CORS_ORIGINS)
+
+
+def _is_origin_allowed(req_origin: Optional[str], cors_origins: List[str]) -> bool:
+    req_parts = _parse_origin_parts(req_origin or "")
+    if req_parts is None:
+        return False
+    req_scheme, req_host, req_port = req_parts
     for pattern in cors_origins:
-        if req_origin == pattern:
-            return True
-        if "*" in pattern and fnmatch.fnmatch(req_origin, pattern):
-            return True
+        if not _is_valid_cors_pattern(pattern):
+            continue
+        pat_parts = _parse_origin_parts(pattern)
+        if pat_parts is None:
+            continue
+        pat_scheme, pat_host, pat_port = pat_parts
+        if req_scheme != pat_scheme or req_port != pat_port:
+            continue
+        if "*" not in pat_host:
+            if req_host == pat_host:
+                return True
+        elif pat_host.startswith("*."):
+            base = pat_host[2:]
+            suffix = "." + base
+            if req_host.endswith(suffix):
+                sub = req_host[: -len(suffix)]
+                if sub and all(_HOSTNAME_LABEL_RE.match(lbl) for lbl in sub.split(".")):
+                    return True
     return False
 
 
-def _to_flask_cors_origins(cors_origins: list[str]):
-    if "*" in cors_origins:
-        return "*"
+def _to_flask_cors_origins(cors_origins: List[str]):
     converted = []
     for pattern in cors_origins:
-        if "*" in pattern:
-            converted.append(re.compile("^" + fnmatch.translate(pattern)))
-        else:
-            converted.append(pattern)
+        if not _is_valid_cors_pattern(pattern):
+            continue
+        pat_parts = _parse_origin_parts(pattern)
+        if pat_parts is None:
+            continue
+        pat_scheme, pat_host, pat_port = pat_parts
+        port_part = f":{pat_port}" if pat_port is not None else ""
+        if "*" not in pat_host:
+            converted.append(f"{pat_scheme}://{pat_host}{port_part}")
+        elif pat_host.startswith("*."):
+            base_escaped = re.escape(pat_host[2:])
+            converted.append(
+                re.compile(
+                    rf"^{re.escape(pat_scheme)}://(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{{0,61}}[a-zA-Z0-9])?\.)+{base_escaped}{re.escape(port_part)}$"
+                )
+            )
     return converted
 
 
@@ -209,13 +307,9 @@ def create_app():
 
     app.config["SECRET_KEY"] = secret_key
 
-    # CORS - Cấu hình an toàn qua Flask-CORS (hỗ trợ cả wildcard tên miền Cloudflare)
+    # CORS - Cấu hình an toàn theo whitelist (chặn wildcard '*' mở toàn cục theo BUG-SEC-01)
     raw_cors = os.getenv("CORS_ORIGINS", "")
-    if raw_cors:
-        cors_origins = [origin.strip() for origin in raw_cors.split(",") if origin.strip()]
-    else:
-        # Nếu chưa cấu hình biến môi trường, mặc định cho phép các cổng local phát triển thông dụng
-        cors_origins = ["http://localhost:3000", "http://localhost:5173", "http://127.0.0.1:3000", "http://127.0.0.1:5173"]
+    cors_origins = _parse_cors_origins(raw_cors)
 
     if CORS is not None:
         CORS(
@@ -240,6 +334,7 @@ def create_app():
                 resp.headers["Access-Control-Allow-Origin"] = req_origin
                 resp.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization,X-Requested-With"
                 resp.headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,PATCH,OPTIONS"
+                resp.headers.add("Vary", "Origin")
             return resp
 
     @app.after_request
@@ -249,6 +344,10 @@ def create_app():
             response.headers["Access-Control-Allow-Origin"] = req_origin
             response.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization,X-Requested-With"
             response.headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,PATCH,OPTIONS"
+            if "Origin" not in response.headers.get("Vary", ""):
+                response.headers.add("Vary", "Origin")
+        else:
+            response.headers.pop("Access-Control-Allow-Origin", None)
         _log_students_response(response)
 
         # Ghi log API điểm danh khuôn mặt

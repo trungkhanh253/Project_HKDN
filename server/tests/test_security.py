@@ -262,7 +262,7 @@ def test_sync_serialization_does_not_expose_sensitive_fields():
         assert field not in other_result
 
     # Bảng students: cho phép vector và hash điểm danh
-    student = Student.__new__(Student)
+    student = Student(student_id="SV001", full_name="Test Student")
     student.to_dict = lambda: FakeRow().to_dict()
 
     student_result = SyncRepository._to_safe_dict(student)
