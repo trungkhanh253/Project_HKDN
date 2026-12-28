@@ -306,6 +306,8 @@ def create_app():
 
     from app.mobile_routes import mobile
     app.register_blueprint(mobile, url_prefix="/api/v1")
+    from app.account_notifications import notifications
+    app.register_blueprint(notifications, url_prefix="/api/v1")
 
     from app.admin_face_routes import admin_face_bp
     app.register_blueprint(admin_face_bp, url_prefix="/api/v1")

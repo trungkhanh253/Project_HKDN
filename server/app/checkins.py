@@ -281,73 +281,8 @@ def _get_scheduled_session_dates(
             "Ngày bắt đầu học kỳ lớn hơn ngày kết thúc."
         )
 
-    slot = (subject.time_slot or "").strip()
-
-    # Chuẩn hóa các định dạng lịch học
-    patterns = (
-        # Thứ 3 - 09:30 đến 11:30
-        # Thứ 3 - 09:30 - 11:30
-        r"(Thứ\s*[2-7]|Chủ\s*nhật|CN)"
-        r"\s*[-–]\s*"
-        r"(\d{1,2}:\d{2})"
-        r"\s*(?:đến|-|–)\s*"
-        r"(\d{1,2}:\d{2})",
-
-        # Thứ 3 (09:30 - 11:30)
-        # Thứ 3 (09:30 đến 11:30)
-        r"(Thứ\s*[2-7]|Chủ\s*nhật|CN)"
-        r"\s*\(\s*"
-        r"(\d{1,2}:\d{2})"
-        r"\s*(?:đến|-|–)\s*"
-        r"(\d{1,2}:\d{2})"
-        r"\s*\)",
-    )
-
-    match = None
-
-    for pattern in patterns:
-        match = re.fullmatch(
-            pattern,
-            slot,
-            re.IGNORECASE,
-        )
-
-        if match:
-            break
-
-    if not match:
-        raise ValueError(
-            f"Lịch học không hợp lệ: {slot}"
-        )
-
-    weekday_text = match.group(1).lower()
-    weekday_text = re.sub(r"\s+", "", weekday_text)
-
-    weekday_map = {
-        "thứ2": 0,
-        "thứ3": 1,
-        "thứ4": 2,
-        "thứ5": 3,
-        "thứ6": 4,
-        "thứ7": 5,
-        "chủnhật": 6,
-        "cn": 6,
-    }
-
-    weekday = weekday_map[weekday_text]
-
-    start_time = datetime.strptime(
-        match.group(2), "%H:%M"
-    ).time()
-
-    end_time = datetime.strptime(
-        match.group(3), "%H:%M"
-    ).time()
-
-    if end_time <= start_time:
-        raise ValueError(
-            "Giờ kết thúc phải lớn hơn giờ bắt đầu."
-        )
+    from app.services.group2_attendance_service import schedule
+    weekdays, start_time, end_time = schedule(subject.time_slot)
 
     start_date = semester_start
 
@@ -371,28 +306,16 @@ def _get_scheduled_session_dates(
     if start_date > end_date:
         return set()
 
-    days_until_session = (
-        weekday - start_date.weekday()
-    ) % 7
-
-    current_date = (
-        start_date
-        + timedelta(days=days_until_session)
-    )
-
     session_dates = set()
-
-    while current_date <= end_date:
-        session_end = datetime.combine(
-            current_date,
-            end_time,
-            tzinfo=vn_timezone,
-        )
-
-        if include_ongoing or session_end <= now:
-            session_dates.add(current_date)
-
-        current_date += timedelta(days=7)
+    for weekday in weekdays:
+        current_date = start_date + timedelta(days=(weekday - start_date.weekday()) % 7)
+        while current_date <= end_date:
+            session_end = datetime.combine(current_date, end_time, tzinfo=vn_timezone)
+            if end_time < start_time:
+                session_end += timedelta(days=1)
+            if include_ongoing or session_end <= now:
+                session_dates.add(current_date)
+            current_date += timedelta(days=7)
 
     return session_dates
 
@@ -419,20 +342,32 @@ def attendance_summary(subject_id):
     
     # 1. Xác định các buổi học đã kết thúc và các buổi hợp lệ (kể cả buổi hôm nay chưa kết thúc).
     now = datetime.now(timezone(timedelta(hours=7)))
+    from app.class_slots import calendar_data, totals, join_dates
+    data = calendar_data(subject)
+    # A join date alone does not replace the weekly schedule.
+    if not any(data.get(k) for k in ("sessions", "ignored", "excused")):
+        data = {}
+    if not data and request.headers.get("X-Attendance-Basis") == "recorded":
+        data = dict(sessions=[], ignored=[], joined={}, excused={})
     try:
-        finished_dates = _get_scheduled_session_dates(
-            subject,
-            date_from=d_from,
-            date_to=d_to,
-            now=now,
-        )
-        valid_session_dates = _get_scheduled_session_dates(
-            subject,
-            date_from=d_from,
-            date_to=d_to,
-            now=now,
-            include_ongoing=True,
-        )
+        projection = totals(subject, data, d_from, d_to) if data else None
+        joins = {} if projection else join_dates(subject)
+        if projection:
+            finished_dates = valid_session_dates = set()
+        else:
+            finished_dates = _get_scheduled_session_dates(
+                subject,
+                date_from=d_from,
+                date_to=d_to,
+                now=now,
+            )
+            valid_session_dates = _get_scheduled_session_dates(
+                subject,
+                date_from=d_from,
+                date_to=d_to,
+                now=now,
+                include_ongoing=True,
+            )
     except ValueError as exc:
         return api_error(
             422,
@@ -497,23 +432,31 @@ def attendance_summary(subject_id):
     # 5. Tính thống kê.
     items = []
 
+    if projection:
+        total_sessions = projection(None)[0]
     for student_id, full_name in students:
         student_present_dates = present_dates.get(
             student_id, set()
         )
+        joined = joins.get(student_id)
+        eligible = finished_dates
+        if joined:
+            eligible = {d for d in eligible if d >= joined}
+            student_present_dates = {d for d in student_present_dates if d >= joined}
         present_count = len(student_present_dates)
-
-        # Chỉ tính vắng trên các buổi học đã kết thúc.
-        absent_count = len(finished_dates - student_present_dates)
-
+        absent_count = len(eligible - student_present_dates)
+        if projection:
+            total, present_count, absent_count = projection(student_id)
         denom = present_count + absent_count
         attendance_rate = (
             round(present_count / denom, 4)
             if denom
-            else 0.0
+            else (None if projection else 0.0)
         )
 
         items.append({
+            **(dict(total_sessions=total, excused_count=total-denom,
+                    absence_rate=round(absent_count / total, 4) if total else None) if projection else {}),
             "student_id": student_id,
             "full_name": full_name,
             "present_count": present_count,

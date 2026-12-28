@@ -787,18 +787,33 @@ def student_attendance_summary():
             "attendance_rate": None,
         }
 
+        from app.class_slots import calendar_data, totals, join_dates
+        data = calendar_data(subject)
+        # A join date alone does not replace the weekly schedule.
+        if not any(data.get(k) for k in ("sessions", "ignored", "excused")):
+            data = {}
         try:
-            sessions = _get_scheduled_session_dates(subject, now=now, include_ongoing=True)
-            completed = _get_scheduled_session_dates(subject, now=now)
+            if data or request.headers.get("X-Attendance-Basis") == "recorded":
+                # Android uses recorded sessions, including extra shifts without a weekly schedule.
+                calendar = data or dict(sessions=[], ignored=[], joined={}, excused={})
+                total, attended, absent = totals(subject, calendar)(student_id)
+                classified = attended + absent
+                item["excused_count"] = total - classified
+                item["absence_rate"] = round(absent / total, 4) if total else None
+            else:
+                sessions = _get_scheduled_session_dates(subject, now=now, include_ongoing=True)
+                completed = _get_scheduled_session_dates(subject, now=now)
+                joined = join_dates(subject).get(student_id)
+                if joined:
+                    sessions = {d for d in sessions if d >= joined}
+                    completed = {d for d in completed if d >= joined}
+                total = len(completed)
+                attended, absent, classified = _attendance_counts(
+                    present.get(subject.subject_id, set()), sessions, completed,
+                )
         except (ValueError, TypeError, AttributeError):
-            # Môn thiếu hoặc sai lịch học: chưa tính được, không trả số 0 gây hiểu nhầm.
             items.append(item)
             continue
-
-        total = len(completed)
-        attended, absent, classified = _attendance_counts(
-            present.get(subject.subject_id, set()), sessions, completed,
-        )
 
         item.update(
             total_sessions=total,

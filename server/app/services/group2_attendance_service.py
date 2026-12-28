@@ -81,3 +81,27 @@ def _attendance_counts(present_dates, valid_dates, finished_dates):
     present_count = len(present_dates)
     absent_count = len(finished_dates - present_dates)
     return present_count, absent_count, present_count + absent_count
+
+
+def schedule(value):
+    """Accept shared hours across multiple weekdays, including Android overnight classes."""
+    parts = (value or "").split(",")
+    weekday, start, end = parse_time_slot(parts.pop())
+    days = {weekday}
+    for part in parts:
+        days.add(parse_time_slot(part.strip() + " - 00:00 đến 01:00")[0])
+    if end == start or (end < start and (start.hour < 18 or end.strftime("%H:%M") > "06:00")):
+        raise ValueError("Giờ kết thúc không hợp lệ.")
+    return days, start, end
+
+
+def class_date(subject, now):
+    from datetime import timedelta
+    try:
+        days, start, end = schedule(subject.time_slot)
+    except ValueError:
+        return now.date()
+    yesterday = now.date() - timedelta(days=1)
+    if end < start and yesterday.weekday() in days and now <= datetime.combine(yesterday + timedelta(days=1), end, now.tzinfo) + timedelta(minutes=15):
+        return yesterday
+    return now.date()

@@ -125,3 +125,61 @@ def test_onboarding_is_per_account_and_role(client, teacher):
         for _ in range(2):
             assert client.put(url,headers=who,json={"completed":True}).status_code == 200
         assert client.get(url,headers=who).json == {"completed":True}
+
+
+def test_multiple_shifts_and_tombstone(app, client, teacher):
+    from app import db
+    from app.models import Subject
+    from app.repositories.checkin_repository import CheckinRepository, CancelledCheckin
+    with app.app_context():
+        course = db.session.get(Subject, "shared").uuid
+    data = dict(sessions=["20240108", "20240108 13:00"], joined={}, excused={}, ignored=[])
+    payload = dict(course=course, version=0, data=data)
+    url = CLASS + "/attendance-calendar"
+    assert client.post(url, headers=teacher, json=payload).status_code == 200
+    assert client.post(url, headers=teacher, json=payload).json["version"] == 1
+    with app.app_context():
+        from datetime import datetime
+        write = CheckinRepository.record_checkin
+        uid = str(uuid4())
+        first, _ = write("A", "shared", "09:00:00", "2024-01-08")
+        second, created = write("A", "shared", "13:05:00", "2024-01-08", uid)
+        assert created and first.checkin_id != second.checkin_id
+        assert not write("A", "shared", "14:00:00", "2024-01-08")[1]
+        second.deleted_at = datetime.utcnow()
+        db.session.commit()
+        with pytest.raises(CancelledCheckin):
+            write("A", "shared", "13:05:00", "2024-01-08", uid)
+
+
+def test_overnight_multiple_weekdays(app):
+    from app.checkins import _get_scheduled_session_dates
+    from app.services.group2_attendance_service import class_date
+    from types import SimpleNamespace
+    from datetime import date, datetime, timedelta, timezone
+    now = datetime(2024, 1, 9, 0, 15, tzinfo=timezone(timedelta(hours=7)))
+    subject = SimpleNamespace(time_slot="Thứ 2, Thứ 4 - 22:00 đến 01:00",
+                              semester_start_date="2024-01-01", semester_end_date="2024-01-30")
+    assert class_date(subject, now) == date(2024, 1, 8)
+    assert _get_scheduled_session_dates(subject, now=now) == {date(2024, 1, 1), date(2024, 1, 3)}
+
+
+def test_calendar_read_conflict_and_join_date_round_trip(client, teacher):
+    url = CLASS + "/attendance-calendar"
+    initial = client.get(url, headers=teacher).json
+    assert initial["version"] == 0
+    initial["data"]["sessions"] = ["20240108", "20240109"]
+    initial["data"]["joined"]["A"] = "20240109"
+    initial["data"]["excused"]["A"] = ["20240109"]
+    assert client.post(url, headers=teacher, json=initial).json["version"] == 1
+    joined = client.get(JOIN, headers=teacher).json
+    assert joined["joined_on"] == "2024-01-09"
+    report = client.get(CLASS + "/attendance-summary", headers=teacher).json
+    row = next(r for r in report["items"] if r["student_id"] == "A")
+    assert row["total_sessions"] == row["excused_count"] == 1
+    assert row["attendance_rate"] is None and row["absence_rate"] == 0
+    assert client.put(JOIN, headers=teacher, json=dict(joined_on="2024-01-08",
+        expected_version=joined["version"], enrollment_uuid=joined["enrollment_uuid"])).status_code == 200
+    assert client.post(url, headers=teacher, json=initial).status_code == 409
+    latest = client.get(url, headers=teacher).json
+    assert latest["version"] == 2 and latest["data"]["joined"]["A"] == "20240108"
