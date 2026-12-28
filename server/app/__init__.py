@@ -304,6 +304,9 @@ def create_app():
     from app.collaboration_routes import collaboration_bp
     app.register_blueprint(collaboration_bp, url_prefix="/api/v1",)
 
+    from app.mobile_routes import mobile
+    app.register_blueprint(mobile, url_prefix="/api/v1")
+
     from app.admin_face_routes import admin_face_bp
     app.register_blueprint(admin_face_bp, url_prefix="/api/v1")
     app.register_blueprint(admin_face_bp, name="admin_face_root", url_prefix="")

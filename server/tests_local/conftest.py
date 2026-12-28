@@ -26,8 +26,12 @@ def app():
         try:
             uri = cluster.get_uri()
             url = make_url(uri)
-            if url.host != "127.0.0.1" or not url.port or url.query:
-                raise RuntimeError("Expected pgserver's loopback PostgreSQL URL")
+            loopback = url.host == "127.0.0.1" and url.port and not url.query
+            # pgserver on Unix disables TCP and binds inside the temporary cluster.
+            unix = (not url.host and set(url.query) == {"host"}
+                    and Path(url.query["host"]).resolve() == Path(tmp).resolve())
+            if not (loopback or unix):
+                raise RuntimeError("Expected a private pgserver test cluster")
             patch.setenv("DATABASE_URL", uri)
             patch.setenv("SECRET_KEY", secrets.token_hex(32))
             patch.setenv("REQUIRE_ADMIN_FACE_ENROLLED", "false")

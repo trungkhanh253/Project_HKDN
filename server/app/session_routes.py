@@ -433,13 +433,16 @@ def set_session_state(subject_id, session_id):
                 409,
             )
 
+        from app.mobile_routes import JoinDate
+
+        students_query = Student.query.join(Enrollment, Enrollment.student_id == Student.student_id)
+        # Existing deployments may start serving before the additive migration finishes.
+        if sa.inspect(db.session.connection()).has_table(JoinDate.__tablename__):
+            students_query = students_query.outerjoin(
+                JoinDate, JoinDate.enrollment_uuid == Enrollment.uuid
+            ).filter(sa.or_(JoinDate.joined_on.is_(None), JoinDate.joined_on <= local_date))
         students = (
-            Student.query
-            .join(
-                Enrollment,
-                Enrollment.student_id == Student.student_id,
-            )
-            .filter(
+            students_query.filter(
                 Enrollment.subject_id == subject_id,
                 Enrollment.deleted_at.is_(None),
                 Enrollment.enrollment_status == "Enrolled",
@@ -456,6 +459,9 @@ def set_session_state(subject_id, session_id):
         ).order_by(
             Enrollment.student_id
         ).populate_existing().with_for_update().all()
+
+        if not students:
+            raise SessionError("EMPTY_ROSTER", "Không có sinh viên đủ điều kiện trong ca này.", 409)
 
         db.session.add_all([
             SessionRoster(
