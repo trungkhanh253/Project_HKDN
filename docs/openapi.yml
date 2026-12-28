@@ -2572,6 +2572,10 @@ paths:
           $ref: '#/components/responses/QrUnavailable'
     post:
       summary: SUPER_ADMIN · Cấp tài khoản, trả mật khẩu tạm duy nhất một lần
+      description: >-
+        Tự động gửi thông tin đăng nhập và mật khẩu tạm thời đến email
+        của từng sinh viên sau khi cấp tài khoản thành công.
+        Nếu gửi email thất bại, tài khoản vẫn được tạo thành công.
       security:
       - BearerAuth: []
       requestBody:
@@ -2612,6 +2616,7 @@ paths:
                       - full_name
                       - email
                       - temporary_password
+                      - email_status
                       properties:
                         student_id:
                           type: string
@@ -2619,10 +2624,18 @@ paths:
                           type: string
                         email:
                           type: string
+                        
                         temporary_password:
                           type: string
                           minLength: 10
                           maxLength: 10
+                        email_status:
+                          type: string
+                          enum:
+                          - sent
+                          - failed
+                          description: sent là SMTP đã tiếp nhận email, failed là gửi email thất bại.
+                          example: sent
                   skipped:
                     type: array
                     items:
@@ -7703,8 +7716,11 @@ paths:
         description: Server sau khi triển khai và migration
     post:
       summary: Provision an online Student account (Super Admin only)
-      description: Does not overwrite or reactivate an existing account, change contact details, or send credentials
-        by email. Staff login identifiers and existing Student emails are reserved.
+      description: >-
+        Does not overwrite or reactivate an existing account or change contact details.
+        Staff login identifiers and existing Student emails are reserved.
+        After successful account creation, login credentials are automatically sent
+        to the student's email. If email delivery fails, the account remains created.
       security:
       - BearerAuth: []
       requestBody:
@@ -7729,7 +7745,39 @@ paths:
                   maxLength: 128
       responses:
         '201':
-          description: Account projection containing student_id, email and ACTIVE status
+          description: Tạo tài khoản thành công và trả về trạng thái gửi email.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - account
+                properties:
+                  account:
+                    type: object
+                    required:
+                    - student_id
+                    - email
+                    - status
+                    - email_status
+                    properties:
+                      student_id:
+                        type: string
+                      email:
+                        type: string
+                        format: email
+                      status:
+                        type: string
+                        enum:
+                        - ACTIVE
+                      email_status:
+                        type: string
+                        enum:
+                        - sent
+                        - failed
+                        description: sent là SMTP đã tiếp nhận email, failed là gửi email thất bại.
+                        example: sent
+
         '400':
           description: Body must be a JSON object
           content:
