@@ -31,6 +31,7 @@ from app.models import (
 )
 
 from app.routes import error_response
+from app.services.email_service import send_student_account_email
 
 
 student_bp = Blueprint(
@@ -419,6 +420,7 @@ def _provision_account(student_id, *, data=None, subject_id=None):
     else:
         password = data["password"]
 
+    full_name = student.full_name
     account = StudentAccount(
         student_id=student_id,
         email=email,
@@ -444,11 +446,26 @@ def _provision_account(student_id, *, data=None, subject_id=None):
              email=email, temporary_password=password)
         if bulk else _account_projection(student_id, account)
     )
+    
     try:
         db.session.commit()
     except IntegrityError:
         return skip("EMAIL_TAKEN")
+
+    # Gửi thông tin tài khoản sau khi lưu thành công.
+    try:
+        send_student_account_email(
+            email,
+            full_name,
+            password,
+        )
+    except Exception:
+        result["email_status"] = "failed"
+    else:
+        result["email_status"] = "sent"
+
     return result, None
+
 
 
 @student_bp.get("/subjects/<subject_id>/student-accounts")

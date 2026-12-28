@@ -1,6 +1,7 @@
 
 import os
 import smtplib
+import ssl
 from email.message import EmailMessage
 from html import escape
 from urllib.parse import urlencode
@@ -54,4 +55,42 @@ def send_password_reset_email(recipient_email: str, token: str) -> None:
     with smtplib.SMTP(host, port, timeout=15) as smtp:
         smtp.starttls()
         smtp.login(username, password)
+        smtp.send_message(message)
+
+
+
+def send_student_account_email(
+    recipient_email: str,
+    full_name: str,
+    password: str,
+) -> None:
+    """Send initial credentials directly."""
+
+    host = os.getenv("SMTP_HOST", "smtp-relay.brevo.com")
+    port = int(os.getenv("SMTP_PORT", "587"))
+    username = os.getenv("SMTP_USERNAME")
+    smtp_password = os.getenv("SMTP_PASSWORD")
+    sender = os.getenv("MAIL_FROM")
+
+    if not all((username, smtp_password, sender)):
+        raise RuntimeError("SMTP is not configured.")
+
+    message = EmailMessage()
+    message["Subject"] = "IriAegis | Tài khoản sinh viên đã được tạo"
+    message["From"] = sender
+    message["To"] = recipient_email
+
+    message.set_content(
+        f"Xin chào {full_name},\n\n"
+        "Tài khoản sinh viên của bạn đã được tạo.\n\n"
+        f"Email đăng nhập: {recipient_email}\n"
+        f"Mật khẩu ban đầu: {password}\n\n"
+        "Vui lòng đổi mật khẩu sau khi đăng nhập.\n\n"
+        "Trân trọng,\n"
+        "IriAegis"
+    )
+
+    with smtplib.SMTP(host, port, timeout=15) as smtp:
+        smtp.starttls(context=ssl.create_default_context())
+        smtp.login(username, smtp_password)
         smtp.send_message(message)
