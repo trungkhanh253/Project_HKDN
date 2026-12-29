@@ -20,6 +20,49 @@ db = SQLAlchemy()
 migrate = Migrate()
 
 
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "testserver", "api", "hkdn_api"}
+
+
+def _is_local_host(host: str) -> bool:
+    hostname = (host or "").split(":")[0].strip().lower()
+    if not hostname:
+        return True
+    if hostname in _LOCAL_HOSTS or hostname.endswith(".local"):
+        return True
+    if hostname.startswith(("127.", "10.", "192.168.")):
+        return True
+    if hostname.startswith("172."):
+        parts = hostname.split(".")
+        if len(parts) == 4 and parts[1].isdigit() and 16 <= int(parts[1]) <= 31:
+            return True
+    return False
+
+
+def _is_plain_http_public_request() -> bool:
+    """Phát hiện request HTTP không mã hóa trên tên miền công khai (BUG-SEC-02)."""
+    mode = os.getenv("ENFORCE_HTTPS", "auto").strip().lower()
+    if mode in ("0", "false", "off", "no"):
+        return False
+    if _is_local_host(request.host):
+        return False
+
+    forwarded_proto = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+    cf_visitor = (request.headers.get("CF-Visitor") or "").replace(" ", "").lower()
+
+    if forwarded_proto == "http" or '"scheme":"http"' in cf_visitor:
+        return True
+    if mode in ("1", "true", "on", "yes") and not request.is_secure and forwarded_proto != "https":
+        return True
+    return False
+
+
+def _https_redirect_url() -> str:
+    full_path = request.full_path or request.path or "/"
+    if full_path.endswith("?"):
+        full_path = full_path[:-1]
+    return f"https://{request.host}{full_path}"
+
+
 def _load_openapi_text() -> str:
     candidates = [
         Path("/docs/openapi.yml"),
@@ -326,6 +369,29 @@ def create_app():
 
 
     @app.before_request
+    def enforce_https_on_public_proxy():
+        if not _is_plain_http_public_request():
+            return None
+        https_url = _https_redirect_url()
+        if request.method in ("GET", "HEAD"):
+            resp = Response("", status=301)
+            resp.headers["Location"] = https_url
+            return resp
+        resp = jsonify(
+            {
+                "error": {
+                    "code": "HTTPS_REQUIRED",
+                    "message": "Kết nối HTTP không được phép. Vui lòng sử dụng HTTPS.",
+                }
+            }
+        )
+        resp.status_code = 426
+        resp.headers["Upgrade"] = "TLS/1.2"
+        resp.headers["Connection"] = "Upgrade"
+        resp.headers["Location"] = https_url
+        return resp
+
+    @app.before_request
     def handle_options_preflight():
         if request.method == "OPTIONS":
             resp = Response("", status=200)
@@ -348,6 +414,12 @@ def create_app():
                 response.headers.add("Vary", "Origin")
         else:
             response.headers.pop("Access-Control-Allow-Origin", None)
+        forwarded_proto = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        if request.is_secure or forwarded_proto == "https":
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
         _log_students_response(response)
 
         # Ghi log API điểm danh khuôn mặt

@@ -14,8 +14,12 @@ from flask import current_app
 from redis.exceptions import RedisError
 from app.permissions import filter_accessible, can_access_subject
 from app.services.token_revocation_service import (
-    revoke_token,
+    clear_login_failed_attempts,
+    get_login_lockout_config,
+    get_login_lockout_remaining,
     is_token_revoked,
+    record_failed_login_attempt,
+    revoke_token,
 )
 
 from app import db
@@ -393,6 +397,43 @@ def auth_login():
             422,
         )
 
+    # Kiểm tra khóa tạm do nhập sai mật khẩu quá số lần cho phép (BUG-SEC-03).
+    max_login_attempts, _ = get_login_lockout_config()
+    retry_after = get_login_lockout_remaining(identifier)
+    if retry_after > 0:
+        resp, status_code = error_response(
+            "TOO_MANY_LOGIN_ATTEMPTS",
+            f"Bạn đã nhập sai mật khẩu quá {max_login_attempts} lần. Vui lòng thử lại sau {retry_after} giây.",
+            429,
+            details={
+                "max_attempts": max_login_attempts,
+                "retry_after_seconds": retry_after,
+            },
+        )
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp, status_code
+
+    def _invalid_credentials_response():
+        attempts, locked, lock_retry = record_failed_login_attempt(identifier)
+        if locked:
+            resp, status_code = error_response(
+                "TOO_MANY_LOGIN_ATTEMPTS",
+                f"Bạn đã nhập sai mật khẩu quá {max_login_attempts} lần. Tài khoản tạm khóa trong {lock_retry} giây.",
+                429,
+                details={
+                    "attempts": attempts,
+                    "max_attempts": max_login_attempts,
+                    "retry_after_seconds": lock_retry,
+                },
+            )
+            resp.headers["Retry-After"] = str(lock_retry)
+            return resp, status_code
+        return error_response(
+            "INVALID_CREDENTIALS",
+            "Email hoặc mật khẩu không chính xác.",
+            401,
+        )
+
     # 1. Tìm tài khoản Admin trước.
     admin = (
         Admin.query.filter(
@@ -406,11 +447,9 @@ def auth_login():
     # 2. Nếu tồn tại Admin, xử lý đăng nhập Admin.
     if admin is not None:
         if not verify_password(password, admin.password):
-            return error_response(
-                "INVALID_CREDENTIALS",
-                "Email hoặc mật khẩu không chính xác.",
-                401,
-            )
+            return _invalid_credentials_response()
+
+        clear_login_failed_attempts(identifier)
 
         if not admin.is_active:
             return error_response(
@@ -503,11 +542,9 @@ def auth_login():
     if account is None or not verify_password(
         password, account.password
     ):
-        return error_response(
-            "INVALID_CREDENTIALS",
-            "Email hoặc mật khẩu không chính xác.",
-            401,
-        )
+        return _invalid_credentials_response()
+
+    clear_login_failed_attempts(identifier)
 
     # 4. Nâng cấp hash cũ của Student nếu cần.
     if not account.password.startswith("pbkdf2_sha256$"):

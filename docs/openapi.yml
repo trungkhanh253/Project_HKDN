@@ -60,6 +60,8 @@ info:
     Các API mới chỉ có prefix /api/v1. Bản đối chiếu từ OpenAPI gần nhất đã gửi, source nhóm 2 và các đoạn code tích
     hợp; cần đối chiếu lại source nhóm 1 hiện hành trước khi phát hành.'
 servers:
+- url: https://api.hkdnsvnhom1.dpdns.org/api/v1
+  description: Server kiểm thử HTTPS cố định (Cloudflare Tunnel)
 - url: http://localhost:5001/api/v1
   description: Integration test (database attendance_collaboration_test)
 - url: http://localhost:5000/api/v1
@@ -965,7 +967,7 @@ components:
           example: Cập nhật mô tả môn học.
     EnrolledStudent:
       allOf:
-      - $ref: '#/components/schemas/StudentRecord'
+      - $ref: '#/components/schemas/StudentPublic'
       - type: object
         properties:
           enrollment_status:
@@ -5005,8 +5007,7 @@ paths:
       tags:
       - Subjects
       summary: Danh sách sinh viên của một môn
-      description: Sinh viên đã ghi danh, sắp xếp student_id tăng dần. Response hiện có cả dữ liệu sinh trắc học
-        và checkin_password; cần rà soát bảo mật backend.
+      description: Sinh viên đã ghi danh, sắp xếp student_id tăng dần. Không trả về checkin_password hay dữ liệu sinh trắc học (face_embedding, face_embedding_512).
       x-status: implemented
       security:
       - BearerAuth: []
@@ -8263,6 +8264,14 @@ paths:
                         semester_end_date:
                           type: string
                           nullable: true
+                        credits:
+                          type: integer
+                          nullable: true
+                          minimum: 1
+                          maximum: 30
+                        description:
+                          type: string
+                          nullable: true
                   total:
                     type: integer
                   limit:
@@ -8288,6 +8297,8 @@ paths:
       tags:
       - Student self-service
       servers:
+      - url: https://api.hkdnsvnhom1.dpdns.org/api/v1
+        description: Server kiểm thử HTTPS cố định (Cloudflare Tunnel)
       - url: http://localhost:5001/api/v1
         description: Container tích hợp test
       - url: http://localhost:5000/api/v1
