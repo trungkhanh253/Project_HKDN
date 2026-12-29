@@ -110,6 +110,16 @@ class StudentRegistrationService:
                     )
 
                 result[field] = value.strip() or None
+                if field == "email" and result[field] and len(result[field]) > 255:
+                    raise StudentRegistrationError(
+                        "Địa chỉ email không được vượt quá 255 ký tự."
+                    )
+
+        if "date_of_birth" in data and data["date_of_birth"] is not None:
+            if not isinstance(data["date_of_birth"], str):
+                raise StudentRegistrationError(
+                    "Trường date_of_birth không hợp lệ."
+                )
 
         # Kiểm tra và giữ lại hash mật khẩu điểm danh
         # Chuẩn hóa mật khẩu điểm danh

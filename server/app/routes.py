@@ -1237,10 +1237,22 @@ def create_student():
             500
         )
 
+    from app.services.student_invitation_service import (
+        provision_and_invite_student,
+    )
+
+    invitation_status = provision_and_invite_student(
+        student=student,
+        raw_dob=data.get("date_of_birth"),
+        actor_admin_id=admin.admin_id,
+    )
+
     return jsonify({
         "status": "created",
         "message": "Tạo sinh viên thành công.",
-        "student": student.to_public_dict()
+        "student_id": student.student_id,
+        "student": student.to_public_dict(),
+        "invitation_status": invitation_status,
     }), 201
 
 

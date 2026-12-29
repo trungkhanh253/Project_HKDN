@@ -830,6 +830,12 @@ components:
           maxLength: 255
           description: Mật khẩu điểm danh dạng plain-text hoặc hash. Server tự động hash mật khẩu thô bằng PBKDF2-SHA256.
             Không chấp nhận chuỗi rỗng hoặc hash PBKDF2-SHA256 sai cấu trúc.
+        date_of_birth:
+          type: string
+          nullable: true
+          example: 15/08/2004
+          description: Ngày sinh định dạng dd/MM/yyyy hoặc dd-MM-yyyy dùng để tự động cấp tài khoản đăng nhập sinh viên
+            với mật khẩu tạm 8 chữ số ddMMyyyy (tách biệt với checkin_password) và gửi thư mời qua SMTP.
         face_embedding:
           $ref: '#/components/schemas/Vector192'
       required:
@@ -1199,8 +1205,22 @@ components:
           - updated
         message:
           type: string
+        student_id:
+          type: string
+          description: Mã sinh viên vừa thao tác (trả kèm ở cấp ngoài cùng khi tạo mới).
         student:
           $ref: '#/components/schemas/StudentPublic'
+        invitation_status:
+          type: string
+          enum:
+          - sent
+          - mail_failed
+          - invalid_dob
+          - no_email
+          - conflict
+          - not_configured
+          - failed
+          description: Trạng thái tự động cấp tài khoản sinh viên và gửi thư mời trên POST /students.
       required:
       - status
       - message
@@ -1225,6 +1245,13 @@ components:
           type: string
           example: CN2222
           description: Bắt buộc với ADMIN, tùy chọn với SUPER_ADMIN.
+        checkin_password:
+          type: string
+          description: Mật khẩu điểm danh (plain-text hoặc hash PBKDF2-SHA256), độc lập với mật khẩu đăng nhập tài khoản sinh viên.
+        date_of_birth:
+          type: string
+          example: 15/08/2004
+          description: Ngày sinh dd/MM/yyyy hoặc dd-MM-yyyy để tự động cấp tài khoản sinh viên (mật khẩu tạm ddMMyyyy) và gửi email mời.
         photo:
           type: string
           format: binary
@@ -4630,7 +4657,11 @@ paths:
     post:
       tags:
       - Students
-      summary: Đăng ký sinh viên
+      summary: Đăng ký sinh viên (tự động cấp tài khoản và gửi thư mời)
+      description: 'Tạo hồ sơ sinh viên mới (JSON hoặc multipart/form-data kèm ảnh khuôn mặt R50). Khi có đủ `email` và `date_of_birth`
+        (`dd/MM/yyyy` hoặc `dd-MM-yyyy`), hệ thống tự động tạo `StudentAccount` với mật khẩu tạm `ddMMyyyy` (độc lập với `checkin_password`),
+        gửi thư mời qua SMTP/Brevo và trả `invitation_status` ở cấp ngoài cùng (`sent`, `mail_failed`, `not_configured`, `no_email`,
+        `invalid_dob`, `conflict`, `failed`). Nếu bước gửi thư gặp lỗi, hồ sơ và tài khoản đã tạo vẫn được giữ nguyên.'
       security:
       - BearerAuth: []
       requestBody:
