@@ -325,6 +325,10 @@ def extract_bearer_token() -> str:
     return None
 
 
+def _auth_error(code: str, message: str, status: int):
+    return jsonify({"error": {"code": code, "message": message}}), status
+
+
 def require_auth(func):
     @wraps(func)
     def wrapper(*args, **kwargs):
@@ -333,10 +337,11 @@ def require_auth(func):
         token = extract_bearer_token()
 
         if not token:
-            return jsonify({
-                "error": "UNAUTHORIZED",
-                "message": "Thiếu Bearer token."
-            }), 401
+            return _auth_error(
+                "MISSING_TOKEN",
+                "Thiếu Bearer token.",
+                401,
+            )
 
         try:
             payload = decode_jwt_token(
@@ -345,33 +350,37 @@ def require_auth(func):
             )
 
         except (ValueError, TypeError, OverflowError):
-            return jsonify({
-                "error": "INVALID_TOKEN",
-                "message": "Token không hợp lệ, đã hết hạn hoặc đã bị thu hồi."
-            }), 401
+            return _auth_error(
+                "INVALID_TOKEN",
+                "Token không hợp lệ, đã hết hạn hoặc đã bị thu hồi.",
+                401,
+            )
 
         except RedisError:
-            return jsonify({
-                "error": "AUTH_SERVICE_UNAVAILABLE",
-                "message": "Dịch vụ xác thực tạm thời không khả dụng."
-            }), 503
+            return _auth_error(
+                "AUTH_SERVICE_UNAVAILABLE",
+                "Dịch vụ xác thực tạm thời không khả dụng.",
+                503,
+            )
 
         if (
             payload.get("principal_type") not in (None, "admin")
             or payload.get("role") not in ("ADMIN", "SUPER_ADMIN")
         ):
-            return jsonify({
-                "error": "FORBIDDEN",
-                "message": "Yêu cầu tài khoản quản trị viên."
-            }), 403
+            return _auth_error(
+                "FORBIDDEN",
+                "Yêu cầu tài khoản quản trị viên.",
+                403,
+            )
         
         admin_id = payload.get("sub")
 
         if not isinstance(admin_id, str) or not admin_id:
-            return jsonify({
-                "error": "INVALID_TOKEN",
-                "message": "Token thiếu thông tin tài khoản."
-            }), 401
+            return _auth_error(
+                "INVALID_TOKEN",
+                "Token thiếu thông tin tài khoản.",
+                401,
+            )
 
         admin = Admin.query.filter_by(
             admin_id=admin_id,
@@ -379,16 +388,18 @@ def require_auth(func):
         ).first()
 
         if admin is None:
-            return jsonify({
-                "error": "UNAUTHORIZED",
-                "message": "Tài khoản không tồn tại hoặc đã bị xóa."
-            }), 401
+            return _auth_error(
+                "UNAUTHORIZED",
+                "Tài khoản không tồn tại hoặc đã bị xóa.",
+                401,
+            )
 
         if admin.role not in ("ADMIN", "SUPER_ADMIN"):
-            return jsonify({
-                "error": "FORBIDDEN",
-                "message": "Tài khoản không có quyền truy cập."
-            }), 403
+            return _auth_error(
+                "FORBIDDEN",
+                "Tài khoản không có quyền truy cập.",
+                403,
+            )
 
         g.current_admin = admin
         g.current_admin_id = admin.admin_id

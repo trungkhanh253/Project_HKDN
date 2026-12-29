@@ -301,7 +301,7 @@ class SubjectRepository(BaseRepository):
         rows = query.order_by(Student.student_id.asc()).offset(offset).limit(limit).all()
         items = []
         for student, enrollment in rows:
-            s_dict = student.to_dict()
+            s_dict = student.to_public_dict()
             s_dict["enrollment_status"] = enrollment.enrollment_status
             s_dict["enrollment_uuid"] = enrollment.uuid
             items.append(s_dict)

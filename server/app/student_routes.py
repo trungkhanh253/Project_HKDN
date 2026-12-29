@@ -306,6 +306,7 @@ def student_profile():
             "class_name": student.class_name,
             "login_email": account.email,
             "iris_status": "UNAVAILABLE",
+            "must_change_password": bool(account.must_change_password),
         }
     }), 200
 
@@ -423,6 +424,7 @@ def _provision_account(student_id, *, data=None, subject_id=None):
         student_id=student_id,
         email=email,
         password=hash_password(password),
+        must_change_password=True,
     )
 
     db.session.add(account)
@@ -546,6 +548,7 @@ def reset_student_account_password(student_id):
         data["password"]
     )
 
+    account.must_change_password = True
     account.reset_token = None
     account.expire_at = None
 
@@ -704,6 +707,7 @@ def change_student_password():
 
     # Dấu xác thực trong token tính từ mật khẩu, nên đổi xong mọi phiên cũ đều hết hiệu lực.
     account.password = hash_password(new_password)
+    account.must_change_password = False
     account.reset_token = None
     account.expire_at = None
 

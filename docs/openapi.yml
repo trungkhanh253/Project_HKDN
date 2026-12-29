@@ -60,6 +60,8 @@ info:
     Các API mới chỉ có prefix /api/v1. Bản đối chiếu từ OpenAPI gần nhất đã gửi, source nhóm 2 và các đoạn code tích
     hợp; cần đối chiếu lại source nhóm 1 hiện hành trước khi phát hành.'
 servers:
+- url: https://api.hkdnsvnhom1.dpdns.org/api/v1
+  description: Server kiểm thử HTTPS cố định (Cloudflare Tunnel)
 - url: http://localhost:5001/api/v1
   description: Integration test (database attendance_collaboration_test)
 - url: http://localhost:5000/api/v1
@@ -971,7 +973,7 @@ components:
           example: Cập nhật mô tả môn học.
     EnrolledStudent:
       allOf:
-      - $ref: '#/components/schemas/StudentRecord'
+      - $ref: '#/components/schemas/StudentPublic'
       - type: object
         properties:
           enrollment_status:
@@ -2798,19 +2800,22 @@ paths:
       - {name: subject_id, in: path, required: true, schema: {type: string}}
       responses:
         '200':
-          description: Lịch chuyên cần của đúng môn học
+          description: Lịch chuyên cần của đúng môn học (course là UUID môn học, không phải mã subject_id trên URL)
           content:
             application/json:
               schema:
                 type: object
                 required: [course, version, data]
                 properties:
-                  course: {type: string}
+                  course: {type: string, description: UUID môn học lấy từ dữ liệu đồng bộ}
                   version: {type: integer, minimum: 0}
                   data: {type: object, required: [sessions, ignored, joined, excused]}
-        '403': {description: Không có quyền truy cập môn học}
+        '401': {description: Thiếu hoặc sai token xác thực}
+        '403': {description: Không có quyền truy cập môn học (hoặc dùng tài khoản sinh viên)}
+        '404': {description: Không tìm thấy môn học}
+        '503': {description: 'Mã lỗi: MIGRATION_PENDING (chưa nâng cấp bảng mobile_class_slots)'}
     post:
-      summary: Đồng bộ ca bổ sung, buổi bị loại, ngày ghi danh và vắng có phép
+      summary: Đồng bộ ca bổ sung, buổi bị loại, ngày ghi danh và vắng có phép (có kiểm tra version chống ghi đè 2 thiết bị)
       security:
       - BearerAuth: []
       parameters:
@@ -2835,12 +2840,16 @@ paths:
                     excused: {type: object, additionalProperties: {type: array, items: {type: string}}}
       responses:
         '200':
-          description: Đã lưu
+          description: Đã lưu (hoặc phản hồi idempotent khi mất phản hồi sau ghi với cùng dữ liệu)
           content:
             application/json:
-              schema: {type: object, properties: {version: {type: integer}}}
-        '409': {description: Môn hoặc phiên bản đã thay đổi}
-        '422': {description: Lịch không hợp lệ}
+              schema: {type: object, required: [version], properties: {version: {type: integer, minimum: 1}}}
+        '401': {description: Thiếu hoặc sai token xác thực}
+        '403': {description: Không có quyền cập nhật môn học (hoặc dùng tài khoản sinh viên)}
+        '404': {description: Không tìm thấy môn học}
+        '409': {description: 'Mã lỗi: STALE_CALENDAR (phiên bản lịch cũ, Android cần tải lại và thử lại), COURSE_CHANGED (sai UUID môn học), hoặc ENROLLMENT_CHANGED (danh sách lớp đã thay đổi)'}
+        '422': {description: Dữ liệu lịch hoặc phiên bản (version) không hợp lệ}
+        '503': {description: 'Mã lỗi: MIGRATION_PENDING'}
   /subjects/{subject_id}/students/{student_id}/join-date:
     parameters:
     - name: subject_id
@@ -5036,8 +5045,7 @@ paths:
       tags:
       - Subjects
       summary: Danh sách sinh viên của một môn
-      description: Sinh viên đã ghi danh, sắp xếp student_id tăng dần. Response hiện có cả dữ liệu sinh trắc học
-        và checkin_password; cần rà soát bảo mật backend.
+      description: Sinh viên đã ghi danh, sắp xếp student_id tăng dần. Không trả về checkin_password hay dữ liệu sinh trắc học (face_embedding, face_embedding_512).
       x-status: implemented
       security:
       - BearerAuth: []
@@ -8294,6 +8302,14 @@ paths:
                         semester_end_date:
                           type: string
                           nullable: true
+                        credits:
+                          type: integer
+                          nullable: true
+                          minimum: 1
+                          maximum: 30
+                        description:
+                          type: string
+                          nullable: true
                   total:
                     type: integer
                   limit:
@@ -8319,6 +8335,8 @@ paths:
       tags:
       - Student self-service
       servers:
+      - url: https://api.hkdnsvnhom1.dpdns.org/api/v1
+        description: Server kiểm thử HTTPS cố định (Cloudflare Tunnel)
       - url: http://localhost:5001/api/v1
         description: Container tích hợp test
       - url: http://localhost:5000/api/v1

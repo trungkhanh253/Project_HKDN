@@ -74,3 +74,113 @@ def clear_face_verify_attempts(token: str) -> None:
     """Xóa bộ đếm lần thử sai sau khi xác thực khuôn mặt thành công."""
     client = _get_redis_client()
     client.delete(_face_attempt_key(token))
+
+
+# ============================================================================
+# Giới hạn số lần nhập sai mật khẩu khi đăng nhập (BUG-SEC-03)
+# ============================================================================
+
+_MEM_LOGIN_FAILS = {}
+_MEM_LOGIN_LOCKS = {}
+
+
+def get_login_lockout_config():
+    """Đọc ngưỡng khóa tạm khi đăng nhập sai mật khẩu (mặc định: 5 lần -> khóa 300 giây)."""
+    try:
+        max_attempts = max(1, int(os.getenv("LOGIN_MAX_FAILED_ATTEMPTS", "5")))
+    except ValueError:
+        max_attempts = 5
+    try:
+        lockout_seconds = max(10, int(os.getenv("LOGIN_LOCKOUT_SECONDS", "300")))
+    except ValueError:
+        lockout_seconds = 300
+    return max_attempts, lockout_seconds
+
+
+def _normalize_login_id(identifier: str) -> str:
+    return (identifier or "").strip().lower()
+
+
+def _login_fail_key(identifier: str) -> str:
+    ident_hash = hashlib.sha256(_normalize_login_id(identifier).encode("utf-8")).hexdigest()
+    return f"auth:login_fail:{ident_hash}"
+
+
+def _login_lock_key(identifier: str) -> str:
+    ident_hash = hashlib.sha256(_normalize_login_id(identifier).encode("utf-8")).hexdigest()
+    return f"auth:login_lock:{ident_hash}"
+
+
+def get_login_lockout_remaining(identifier: str) -> int:
+    """Trả về số giây khóa còn lại của tài khoản (0 nếu chưa bị khóa)."""
+    norm = _normalize_login_id(identifier)
+    if not norm:
+        return 0
+    lock_key = _login_lock_key(norm)
+    try:
+        client = _get_redis_client()
+        ttl = int(client.ttl(lock_key))
+        return max(0, ttl)
+    except Exception:
+        expires_at = _MEM_LOGIN_LOCKS.get(lock_key, 0.0)
+        rem = int(expires_at - time.time())
+        if rem <= 0:
+            _MEM_LOGIN_LOCKS.pop(lock_key, None)
+            return 0
+        return rem
+
+
+def record_failed_login_attempt(
+    identifier: str,
+    max_attempts: int = None,
+    lockout_seconds: int = None,
+):
+    """Ghi nhận 1 lần đăng nhập sai mật khẩu; trả về (attempts, locked, retry_after_seconds)."""
+    default_max, default_lock = get_login_lockout_config()
+    limit = default_max if max_attempts is None else max(1, int(max_attempts))
+    lock_ttl = default_lock if lockout_seconds is None else max(10, int(lockout_seconds))
+
+    norm = _normalize_login_id(identifier)
+    if not norm:
+        return 0, False, 0
+
+    fail_key = _login_fail_key(norm)
+    lock_key = _login_lock_key(norm)
+
+    try:
+        client = _get_redis_client()
+        attempts = int(client.incr(fail_key))
+        client.expire(fail_key, lock_ttl)
+        if attempts >= limit:
+            client.set(lock_key, "1", ex=lock_ttl)
+            client.delete(fail_key)
+            return attempts, True, lock_ttl
+        return attempts, False, 0
+    except Exception:
+        now = time.time()
+        count, expires_at = _MEM_LOGIN_FAILS.get(fail_key, (0, 0.0))
+        if expires_at <= now:
+            count = 0
+        count += 1
+        if count >= limit:
+            _MEM_LOGIN_LOCKS[lock_key] = now + lock_ttl
+            _MEM_LOGIN_FAILS.pop(fail_key, None)
+            return count, True, lock_ttl
+        _MEM_LOGIN_FAILS[fail_key] = (count, now + lock_ttl)
+        return count, False, 0
+
+
+def clear_login_failed_attempts(identifier: str) -> None:
+    """Xóa bộ đếm sai mật khẩu & khóa tạm sau khi đăng nhập thành công."""
+    norm = _normalize_login_id(identifier)
+    if not norm:
+        return
+    fail_key = _login_fail_key(norm)
+    lock_key = _login_lock_key(norm)
+    _MEM_LOGIN_FAILS.pop(fail_key, None)
+    _MEM_LOGIN_LOCKS.pop(lock_key, None)
+    try:
+        client = _get_redis_client()
+        client.delete(fail_key, lock_key)
+    except Exception:
+        pass

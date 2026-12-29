@@ -275,6 +275,13 @@ class StudentAccount(db.Model):
         nullable=True,
     )
 
+    must_change_password = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False,
+        server_default=db.false(),
+    )
+
     deleted_at = db.Column(
         db.DateTime,
         nullable=True,
@@ -292,6 +299,7 @@ class StudentAccount(db.Model):
             "email": self.email,
             "full_name": self.student.full_name,
             "role": "STUDENT",
+            "must_change_password": bool(self.must_change_password),
         }
 
 

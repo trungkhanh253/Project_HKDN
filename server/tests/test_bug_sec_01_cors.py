@@ -1,3 +1,4 @@
+
 """
 Kiểm thử hồi quy bảo mật BUG-SEC-01:
 Chặn CORS cho tên miền lạ (không trả Access-Control-Allow-Origin),
