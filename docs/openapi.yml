@@ -86,6 +86,8 @@ tags:
   description: Tài khoản quản trị viên / giảng viên.
 - name: Email Reports
   description: Danh sách người nhận và gửi báo cáo điểm danh (ưu tiên thấp).
+- name: Email Notifications
+  description: Gửi email thông báo liên quan đến tài khoản quản trị.
 - name: CSV Import & Background Jobs
 - name: Synchronization
 - name: Student accounts
@@ -1227,6 +1229,31 @@ components:
       - status
       - message
       - student
+    StudentCreateResponse:
+      allOf:
+      - $ref: '#/components/schemas/StudentMutationResponse'
+      - type: object
+        required:
+        - invitation_status
+        properties:
+          invitation_status:
+            type: string
+            enum:
+            - sent
+            - no_email
+            - conflict
+            - failed
+            - mail_failed
+            - not_configured
+            description: |
+              Trạng thái cấp tài khoản và gửi email mời sinh viên.
+              sent: SMTP đã tiếp nhận email.
+              no_email: Sinh viên chưa có email.
+              conflict: Xung đột khi cấp tài khoản.
+              failed: Cấp tài khoản thất bại.
+              mail_failed: Đã cấp tài khoản nhưng gửi email thất bại.
+              not_configured: Dịch vụ email chưa được cấu hình.
+            example: sent
     StudentPhotoCreate:
       type: object
       properties:
@@ -2566,696 +2593,6 @@ components:
               code: VALIDATION_ERROR
               message: Dữ liệu đầu vào không hợp lệ.
 paths:
-  /dashboard/session-summary:
-    get:
-      summary: Thống kê theo danh sách chốt lần mở đầu. ADMIN chỉ thấy môn phụ trách.
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - scope
-                - actor_id
-                - total_sessions
-                - opened_sessions
-                - states
-                - denominator
-                - eligible_entries
-                - present_entries
-                - present_percent
-                - counts
-                properties:
-                  scope:
-                    type: string
-                    enum:
-                    - GLOBAL
-                    - OWNED
-                  actor_id:
-                    type: string
-                  total_sessions:
-                    type: integer
-                    minimum: 0
-                  opened_sessions:
-                    type: integer
-                    minimum: 0
-                  states:
-                    type: object
-                    required:
-                    - DRAFT
-                    - OPEN
-                    - CLOSED
-                    properties:
-                      DRAFT:
-                        type: integer
-                        minimum: 0
-                      OPEN:
-                        type: integer
-                        minimum: 0
-                      CLOSED:
-                        type: integer
-                        minimum: 0
-                    additionalProperties: false
-                  denominator:
-                    type: string
-                    enum:
-                    - FIRST_OPEN_ROSTER_ALL_STATUSES
-                  eligible_entries:
-                    type: integer
-                    minimum: 0
-                  present_entries:
-                    type: integer
-                    minimum: 0
-                  present_percent:
-                    type: number
-                    nullable: true
-                  counts:
-                    type: object
-                    required:
-                    - ON_TIME
-                    - LATE
-                    - ABSENT
-                    - EXCUSED
-                    - UNRECORDED
-                    properties:
-                      ON_TIME:
-                        type: integer
-                        minimum: 0
-                      LATE:
-                        type: integer
-                        minimum: 0
-                      ABSENT:
-                        type: integer
-                        minimum: 0
-                      EXCUSED:
-                        type: integer
-                        minimum: 0
-                      UNRECORDED:
-                        type: integer
-                        minimum: 0
-                    additionalProperties: false
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-  /auth/me/onboarding:
-    get:
-      summary: Trạng thái hướng dẫn theo tài khoản và vai trò
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - completed
-                properties:
-                  completed:
-                    type: boolean
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-    put:
-      summary: Đánh dấu đã xem hoặc bỏ qua hướng dẫn
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - completed
-                properties:
-                  completed:
-                    type: boolean
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-        '409':
-          description: Dữ liệu đã thay đổi hoặc ca không còn mở
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - completed
-              properties:
-                completed:
-                  type: boolean
-                  enum:
-                  - true
-              additionalProperties: false
-  /student/me/onboarding:
-    get:
-      summary: Trạng thái hướng dẫn theo tài khoản và vai trò
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - completed
-                properties:
-                  completed:
-                    type: boolean
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-    put:
-      summary: Đánh dấu đã xem hoặc bỏ qua hướng dẫn
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - completed
-                properties:
-                  completed:
-                    type: boolean
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-        '409':
-          description: Dữ liệu đã thay đổi hoặc ca không còn mở
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - completed
-              properties:
-                completed:
-                  type: boolean
-                  enum:
-                  - true
-              additionalProperties: false
-  /subjects/{subject_id}/attendance-calendar:
-    get:
-      summary: Đọc lịch và phiên bản hiện tại trước khi hợp nhất thay đổi
-      security:
-      - BearerAuth: []
-      parameters:
-      - {name: subject_id, in: path, required: true, schema: {type: string}}
-      responses:
-        '200':
-          description: Lịch chuyên cần của đúng môn học (course là UUID môn học, không phải mã subject_id trên URL)
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [course, version, data]
-                properties:
-                  course: {type: string, description: UUID môn học lấy từ dữ liệu đồng bộ}
-                  version: {type: integer, minimum: 0}
-                  data: {type: object, required: [sessions, ignored, joined, excused]}
-        '401': {description: Thiếu hoặc sai token xác thực}
-        '403': {description: Không có quyền truy cập môn học (hoặc dùng tài khoản sinh viên)}
-        '404': {description: Không tìm thấy môn học}
-        '503': {description: 'Mã lỗi: MIGRATION_PENDING (chưa nâng cấp bảng mobile_class_slots)'}
-    post:
-      summary: Đồng bộ ca bổ sung, buổi bị loại, ngày ghi danh và vắng có phép (có kiểm tra version chống ghi đè 2 thiết bị)
-      security:
-      - BearerAuth: []
-      parameters:
-      - {name: subject_id, in: path, required: true, schema: {type: string}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [course, version, data]
-              properties:
-                course: {type: string, description: UUID môn học}
-                version: {type: integer, minimum: 0}
-                data:
-                  type: object
-                  required: [sessions, ignored, joined, excused]
-                  properties:
-                    sessions: {type: array, items: {type: string}}
-                    ignored: {type: array, items: {type: string}}
-                    joined: {type: object, additionalProperties: {type: string}}
-                    excused: {type: object, additionalProperties: {type: array, items: {type: string}}}
-      responses:
-        '200':
-          description: Đã lưu (hoặc phản hồi idempotent khi mất phản hồi sau ghi với cùng dữ liệu)
-          content:
-            application/json:
-              schema: {type: object, required: [version], properties: {version: {type: integer, minimum: 1}}}
-        '401': {description: Thiếu hoặc sai token xác thực}
-        '403': {description: Không có quyền cập nhật môn học (hoặc dùng tài khoản sinh viên)}
-        '404': {description: Không tìm thấy môn học}
-        '409': {description: 'Mã lỗi: STALE_CALENDAR (phiên bản lịch cũ, Android cần tải lại và thử lại), COURSE_CHANGED (sai UUID môn học), hoặc ENROLLMENT_CHANGED (danh sách lớp đã thay đổi)'}
-        '422': {description: Dữ liệu lịch hoặc phiên bản (version) không hợp lệ}
-        '503': {description: 'Mã lỗi: MIGRATION_PENDING'}
-  /subjects/{subject_id}/students/{student_id}/join-date:
-    parameters:
-    - name: subject_id
-      in: path
-      required: true
-      schema:
-        type: string
-    - name: student_id
-      in: path
-      required: true
-      schema:
-        type: string
-    get:
-      summary: Đọc ngày ghi danh và phiên bản
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - student_id
-                - subject_id
-                - enrollment_uuid
-                - joined_on
-                - version
-                properties:
-                  student_id:
-                    type: string
-                  subject_id:
-                    type: string
-                  enrollment_uuid:
-                    type: string
-                  joined_on:
-                    type: string
-                    format: date
-                    nullable: true
-                  version:
-                    type: integer
-                    minimum: 0
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-    put:
-      summary: Ngày ghi danh cho các ca mở lần đầu sau khi lưu. Giá trị null tính cả kỳ.
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - student_id
-                - subject_id
-                - enrollment_uuid
-                - joined_on
-                - version
-                properties:
-                  student_id:
-                    type: string
-                  subject_id:
-                    type: string
-                  enrollment_uuid:
-                    type: string
-                  joined_on:
-                    type: string
-                    format: date
-                    nullable: true
-                  version:
-                    type: integer
-                    minimum: 0
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-        '409':
-          description: Dữ liệu đã thay đổi hoặc ca không còn mở
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - joined_on
-              - expected_version
-              - enrollment_uuid
-              properties:
-                joined_on:
-                  type: string
-                  format: date
-                  nullable: true
-                expected_version:
-                  type: integer
-                  minimum: 0
-                enrollment_uuid:
-                  type: string
-              additionalProperties: false
-  /subjects/{subject_id}/sessions/{session_id}/results/{student_id}:
-    parameters:
-    - name: subject_id
-      in: path
-      required: true
-      schema:
-        type: string
-    - name: session_id
-      in: path
-      required: true
-      schema:
-        type: string
-    - name: student_id
-      in: path
-      required: true
-      schema:
-        type: string
-    put:
-      summary: Điều chỉnh thủ công trong ca đang mở. Dùng lại event_id khi gửi lại cùng thao tác.
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - student_id
-                - session_id
-                - status
-                - method
-                - version
-                - updated_at
-                properties:
-                  student_id:
-                    type: string
-                  session_id:
-                    type: string
-                  status:
-                    type: string
-                    enum:
-                    - ON_TIME
-                    - LATE
-                    - ABSENT
-                    - EXCUSED
-                  method:
-                    type: string
-                    enum:
-                    - MANUAL
-                  version:
-                    type: integer
-                    minimum: 0
-                  updated_at:
-                    type: string
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-        '409':
-          description: Dữ liệu đã thay đổi hoặc ca không còn mở
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - event_id
-              - status
-              - reason
-              - expected_version
-              - expected_session_version
-              properties:
-                event_id:
-                  type: string
-                  format: uuid
-                status:
-                  type: string
-                  enum:
-                  - ON_TIME
-                  - LATE
-                  - ABSENT
-                  - EXCUSED
-                reason:
-                  type: string
-                  minLength: 1
-                  maxLength: 1000
-                expected_version:
-                  type: integer
-                  minimum: 0
-                expected_session_version:
-                  type: integer
-                  minimum: 0
-              additionalProperties: false
-  /subjects/{subject_id}/sessions/{session_id}/spot-checks:
-    parameters:
-    - name: subject_id
-      in: path
-      required: true
-      schema:
-        type: string
-    - name: session_id
-      in: path
-      required: true
-      schema:
-        type: string
-    get:
-      summary: Danh sách kiểm tra đột xuất trong ca
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - items
-                properties:
-                  items:
-                    type: array
-                    items:
-                      type: object
-                      required:
-                      - student_id
-                      - result
-                      - version
-                      properties:
-                        student_id:
-                          type: string
-                        result:
-                          type: string
-                          enum:
-                          - PENDING
-                          - PRESENT
-                          - MISSING
-                        version:
-                          type: integer
-                          minimum: 0
-                      additionalProperties: false
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-    post:
-      summary: Rút ngẫu nhiên trong số sinh viên có mặt chưa được chọn
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - items
-                properties:
-                  items:
-                    type: array
-                    items:
-                      type: object
-                      required:
-                      - student_id
-                      - result
-                      - version
-                      properties:
-                        student_id:
-                          type: string
-                        result:
-                          type: string
-                          enum:
-                          - PENDING
-                          - PRESENT
-                          - MISSING
-                        version:
-                          type: integer
-                          minimum: 0
-                      additionalProperties: false
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-        '409':
-          description: Dữ liệu đã thay đổi hoặc ca không còn mở
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - event_id
-              - count
-              - expected_session_version
-              properties:
-                event_id:
-                  type: string
-                  format: uuid
-                count:
-                  type: integer
-                  minimum: 1
-                  maximum: 10
-                expected_session_version:
-                  type: integer
-                  minimum: 0
-              additionalProperties: false
-  /subjects/{subject_id}/sessions/{session_id}/spot-checks/{student_id}:
-    parameters:
-    - name: subject_id
-      in: path
-      required: true
-      schema:
-        type: string
-    - name: session_id
-      in: path
-      required: true
-      schema:
-        type: string
-    - name: student_id
-      in: path
-      required: true
-      schema:
-        type: string
-    put:
-      summary: Lưu kết quả kiểm tra riêng, giữ nguyên lượt điểm danh
-      security:
-      - BearerAuth: []
-      responses:
-        '200':
-          description: Thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - student_id
-                - result
-                - version
-                properties:
-                  student_id:
-                    type: string
-                  result:
-                    type: string
-                    enum:
-                    - PENDING
-                    - PRESENT
-                    - MISSING
-                  version:
-                    type: integer
-                    minimum: 0
-                additionalProperties: false
-        '401':
-          description: Phiên không hợp lệ
-        '403':
-          description: Không đủ quyền
-        '422':
-          description: Dữ liệu không hợp lệ
-        '409':
-          description: Dữ liệu đã thay đổi hoặc ca không còn mở
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - result
-              - expected_version
-              - expected_session_version
-              properties:
-                result:
-                  type: string
-                  enum:
-                  - PRESENT
-                  - MISSING
-                expected_version:
-                  type: integer
-                  minimum: 0
-                expected_session_version:
-                  type: integer
-                  minimum: 0
-              additionalProperties: false
   /subjects/{subject_id}/student-accounts:
     parameters:
     - name: subject_id
@@ -3327,6 +2664,10 @@ paths:
           $ref: '#/components/responses/QrUnavailable'
     post:
       summary: SUPER_ADMIN · Cấp tài khoản, trả mật khẩu tạm duy nhất một lần
+      description: >-
+        Tự động gửi thông tin đăng nhập và mật khẩu tạm thời đến email
+        của từng sinh viên sau khi cấp tài khoản thành công.
+        Nếu gửi email thất bại, tài khoản vẫn được tạo thành công.
       security:
       - BearerAuth: []
       requestBody:
@@ -3367,6 +2708,7 @@ paths:
                       - full_name
                       - email
                       - temporary_password
+                      - email_status
                       properties:
                         student_id:
                           type: string
@@ -3374,10 +2716,18 @@ paths:
                           type: string
                         email:
                           type: string
+
                         temporary_password:
                           type: string
                           minLength: 10
                           maxLength: 10
+                        email_status:
+                          type: string
+                          enum:
+                          - sent
+                          - failed
+                          description: sent là SMTP đã tiếp nhận email, failed là gửi email thất bại.
+                          example: sent
                   skipped:
                     type: array
                     items:
@@ -4667,12 +4017,33 @@ paths:
       tags:
       - Students
       summary: Đăng ký sinh viên (tự động cấp tài khoản và gửi thư mời)
-      description: 'Tạo hồ sơ sinh viên mới (JSON hoặc multipart/form-data kèm ảnh khuôn mặt R50). Khi có đủ `email` và `date_of_birth`
-        (`dd/MM/yyyy` hoặc `dd-MM-yyyy`), hệ thống tự động tạo `StudentAccount` với mật khẩu tạm `ddMMyyyy` (độc lập với `checkin_password`),
-        gửi thư mời qua SMTP/Brevo và trả `invitation_status` ở cấp ngoài cùng (`sent`, `mail_failed`, `not_configured`, `no_email`,
-        `invalid_dob`, `conflict`, `failed`). Nếu bước gửi thư gặp lỗi, hồ sơ và tài khoản đã tạo vẫn được giữ nguyên.'
+      description: 'Tạo hồ sơ sinh viên mới bằng JSON hoặc multipart/form-data
+        kèm ảnh khuôn mặt R50.
+
+        Multipart nhận photo và sinh hai vector 192, 512.
+        Kiểm tra trùng ảnh SHA-256 và khuôn mặt.
+        JSON hỗ trợ luồng cũ, không trực tiếp gán vector 512.
+
+        ADMIN bắt buộc cung cấp subject_id thuộc môn mình phụ trách.
+        Nếu thiếu, trả 422 SUBJECT_REQUIRED.
+        SUPER_ADMIN không bắt buộc cung cấp subject_id.
+
+        Sau khi tạo hồ sơ thành công, backend tự động cấp
+        StudentAccount nếu sinh viên đáp ứng điều kiện cấp tài khoản.
+        Mật khẩu đăng nhập ban đầu độc lập với checkin_password.
+        Thư mời được gửi qua SMTP/Brevo.
+
+        Nếu gửi email thất bại, hồ sơ và tài khoản đã tạo
+        vẫn được giữ nguyên.
+
+        Response trả invitation_status ở cấp ngoài cùng:
+        sent, mail_failed, not_configured, no_email,
+        invalid_dob, conflict, failed.
+
+        Nếu email đã được sử dụng trong hệ thống,
+        trả 409 EMAIL_TAKEN và không tạo hồ sơ sinh viên.'
       security:
-      - BearerAuth: []
+        - BearerAuth: []
       requestBody:
         required: true
         content:
@@ -4684,11 +4055,11 @@ paths:
               $ref: '#/components/schemas/StudentPhotoCreate'
       responses:
         '201':
-          description: Tạo sinh viên thành công.
+          description: Tạo sinh viên thành công và trả về trạng thái gửi thư mời.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StudentMutationResponse'
+                $ref: '#/components/schemas/StudentCreateResponse'
         '403':
           description: 'Mã lỗi: FORBIDDEN.'
           content:
@@ -4696,18 +4067,34 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: 'Mã lỗi: FACE_ALREADY_REGISTERED, STUDENT_CONFLICT. FACE_ALREADY_REGISTERED: ảnh hoặc khuôn
-            mặt đã đăng ký; details.student_id có thể null nếu ngoài quyền.'
+          description: |
+            Mã lỗi: FACE_ALREADY_REGISTERED, STUDENT_CONFLICT, EMAIL_TAKEN.
+            FACE_ALREADY_REGISTERED: ảnh hoặc khuôn mặt đã đăng ký;
+            details.student_id có thể null nếu ngoài quyền.
+            EMAIL_TAKEN: email đã được sử dụng trong hệ thống.
+            Không tạo hồ sơ sinh viên khi phát hiện email trùng.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error:
-                  code: FACE_ALREADY_REGISTERED
-                  message: Khuôn mặt này đã được đăng ký cho sinh viên khác, vui lòng dùng ảnh của chính sinh viên.
-                  details:
-                    student_id: null
+              examples:
+                faceAlreadyRegistered:
+                  value:
+                    error:
+                      code: FACE_ALREADY_REGISTERED
+                      message: Khuôn mặt này đã được đăng ký cho sinh viên khác, vui lòng dùng ảnh của chính sinh viên.
+                      details:
+                        student_id: null
+                studentConflict:
+                  value:
+                    error:
+                      code: STUDENT_CONFLICT
+                      message: Sinh viên đã tồn tại.
+                emailTaken:
+                  value:
+                    error:
+                      code: EMAIL_TAKEN
+                      message: Email đã được sử dụng trong hệ thống.
         '422':
           description: 'Mã lỗi: INVALID_FACE_IMAGE, REGISTRATION_ERROR, SUBJECT_REQUIRED, VALIDATION_ERROR.'
           content:
@@ -4760,10 +4147,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-status: implemented
-      description: Multipart nhận photo và sinh hai vector 192, 512. Kiểm tra trùng ảnh SHA-256 và khuôn mặt. JSON
-        hỗ trợ luồng cũ, không trực tiếp gán vector 512. ADMIN bắt buộc có subject_id thuộc môn mình phụ trách.
-        SUPER_ADMIN không bắt buộc subject_id. ADMIN bắt buộc cung cấp subject_id thuộc môn mình phụ trách; thiếu
-        trả 422 SUBJECT_REQUIRED. SUPER_ADMIN có thể không cung cấp subject_id.
   /subjects:
     get:
       tags:
@@ -8650,8 +8033,11 @@ paths:
         description: Server sau khi triển khai và migration
     post:
       summary: Provision an online Student account (Super Admin only)
-      description: Does not overwrite or reactivate an existing account, change contact details, or send credentials
-        by email. Staff login identifiers and existing Student emails are reserved.
+      description: >-
+        Does not overwrite or reactivate an existing account or change contact details.
+        Staff login identifiers and existing Student emails are reserved.
+        After successful account creation, login credentials are automatically sent
+        to the student's email. If email delivery fails, the account remains created.
       security:
       - BearerAuth: []
       requestBody:
@@ -8676,7 +8062,39 @@ paths:
                   maxLength: 128
       responses:
         '201':
-          description: Account projection containing student_id, email and ACTIVE status
+          description: Tạo tài khoản thành công và trả về trạng thái gửi email.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - account
+                properties:
+                  account:
+                    type: object
+                    required:
+                    - student_id
+                    - email
+                    - status
+                    - email_status
+                    properties:
+                      student_id:
+                        type: string
+                      email:
+                        type: string
+                        format: email
+                      status:
+                        type: string
+                        enum:
+                        - ACTIVE
+                      email_status:
+                        type: string
+                        enum:
+                        - sent
+                        - failed
+                        description: sent là SMTP đã tiếp nhận email, failed là gửi email thất bại.
+                        example: sent
+
         '400':
           description: Body must be a JSON object
           content:

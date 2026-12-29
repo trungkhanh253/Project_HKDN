@@ -31,6 +31,10 @@ from app.models import (
 )
 
 from app.routes import error_response
+from app.services.email_service import (
+    send_student_account_email,
+    EmailNotConfiguredError,
+)
 
 
 student_bp = Blueprint(
@@ -67,7 +71,7 @@ def require_super_admin(view):
     return wrapped
 
 
-def _locked_account_target(student_id):
+def _locked_account_target(student_id, *, auto_subject_id=None):
     admin_id = g.current_admin.admin_id
 
     db.session.execute(
@@ -82,11 +86,32 @@ def _locked_account_target(student_id):
         .first()
     )
 
+    allowed = (
+        admin is not None
+        and admin.deleted_at is None
+        and admin.role == "SUPER_ADMIN"
+    )
+
     if (
-        admin is None
-        or admin.deleted_at is not None
-        or admin.role != "SUPER_ADMIN"
+        not allowed
+        and admin is not None
+        and admin.deleted_at is None
+        and auto_subject_id is not None
     ):
+        subject = Subject.query.filter_by(
+            subject_id=auto_subject_id,
+            instructor_id=admin.admin_id,
+            deleted_at=None,
+        ).with_for_update().first()
+
+        allowed = (
+            subject is not None
+            and _enrolled(auto_subject_id)
+            .filter(Student.student_id == student_id)
+            .first() is not None
+        )
+
+    if not allowed:
         db.session.rollback()
 
         return None, None, error_response(
@@ -374,7 +399,13 @@ def _enrolled(subject_id):
     )
 
 
-def _provision_account(student_id, *, data=None, subject_id=None):
+def _provision_account(
+    student_id,
+    *,
+    data=None,
+    subject_id=None,
+    auto_subject_id=None,
+):
     """One transaction per student. Only bulk callers receive a generated password."""
     bulk = subject_id is not None
 
@@ -389,7 +420,10 @@ def _provision_account(student_id, *, data=None, subject_id=None):
             409,
         )
 
-    student, account, error = _locked_account_target(student_id)
+    student, account, error = _locked_account_target(
+        student_id,
+        auto_subject_id=auto_subject_id,
+    )
     if error is not None:
         if bulk:
             return skip("FORBIDDEN" if error[1] == 403 else "NOT_ENROLLED")
@@ -420,6 +454,7 @@ def _provision_account(student_id, *, data=None, subject_id=None):
     else:
         password = data["password"]
 
+    full_name = student.full_name
     account = StudentAccount(
         student_id=student_id,
         email=email,
@@ -446,11 +481,32 @@ def _provision_account(student_id, *, data=None, subject_id=None):
              email=email, temporary_password=password)
         if bulk else _account_projection(student_id, account)
     )
+    
     try:
         db.session.commit()
     except IntegrityError:
         return skip("EMAIL_TAKEN")
+
+    # Gửi thông tin tài khoản sau khi lưu thành công.
+    try:
+        send_student_account_email(
+            email,
+            full_name,
+            password,
+        )
+    except EmailNotConfiguredError:
+        result["email_status"] = "failed"
+        if auto_subject_id is not None or data and data.get("automatic"):
+            result["email_status"] = "not_configured"
+
+    except Exception:
+        result["email_status"] = "failed"
+
+    else:
+        result["email_status"] = "sent"
+
     return result, None
+
 
 
 @student_bp.get("/subjects/<subject_id>/student-accounts")

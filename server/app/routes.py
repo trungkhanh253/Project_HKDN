@@ -21,6 +21,11 @@ from app.services.token_revocation_service import (
     record_failed_login_attempt,
     revoke_token,
 )
+import hashlib
+from app.services.email_service import (
+    send_account_notification_email,
+    EmailNotConfiguredError,
+)
 
 from app import db
 from app.models import (
@@ -163,6 +168,226 @@ def _get_redis_conn():
     redis_url = os.getenv("REDIS_URL", "redis://redis:6379/0")
     return redis.from_url(redis_url)
 
+
+@api_bp.route("/email/account-notification", methods=["POST"])
+def account_notification():
+    admin, err = _get_authenticated_admin()
+
+    if err:
+        return err
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return error_response(
+            "INVALID_JSON",
+            "Body phải là JSON hợp lệ.",
+            400,
+        )
+
+    event = data.get("event")
+    recipient = data.get("recipient")
+
+    allowed_events = (
+        "account_created",
+        "account_updated",
+        "account_deleted",
+        "profile_updated",
+    )
+
+    # Kiem tra event
+    if event not in allowed_events:
+        return error_response(
+            "VALIDATION_ERROR",
+            "Loại thông báo không hợp lệ.",
+            422,
+        )
+
+    # Kiem tra email
+    if not isinstance(recipient, str):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Email người nhận không hợp lệ.",
+            422,
+        )
+
+    recipient = recipient.strip().lower()
+
+    if (
+        len(recipient) > 255
+        or not re.fullmatch(
+            r"[^@\s]+@[^@\s]+\.[^@\s]+",
+            recipient,
+        )
+    ):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Email người nhận không hợp lệ.",
+            422,
+        )
+
+    # Kiem tra phan quyen
+    if event == "profile_updated":
+        if admin.email.strip().lower() != recipient:
+            return error_response(
+                "FORBIDDEN",
+                "Chỉ được gửi thông báo cho chính mình.",
+                403,
+            )
+
+        target_admin = admin
+
+    else:
+        if admin.role != "SUPER_ADMIN":
+            return error_response(
+                "FORBIDDEN",
+                "Chỉ Super Admin được gửi thông báo này.",
+                403,
+            )
+
+        query = Admin.query.filter(
+            db.func.lower(Admin.email) == recipient
+        )
+
+        if event == "account_deleted":
+            query = query.filter(
+                Admin.deleted_at.isnot(None)
+            )
+        else:
+            query = query.filter(
+                Admin.deleted_at.is_(None)
+            )
+
+        target_admin = query.first()
+
+        if target_admin is None:
+            return error_response(
+                "ACCOUNT_NOT_SYNCED",
+                "Không tìm thấy tài khoản phù hợp.",
+                409,
+            )
+
+    # Tao khoa chong gui trung
+    fingerprint = hashlib.sha256(
+        (
+            f"{event}:"
+            f"{target_admin.admin_id}:"
+            f"{recipient}:"
+            f"{target_admin.seq}"
+        ).encode("utf-8")
+    ).hexdigest()
+
+    dedup_key = f"account_notification:{fingerprint}"
+    lock_token = str(uuid.uuid4())
+
+    # Kiem tra Redis va dat khoa
+    try:
+        redis_conn = _get_redis_conn()
+
+        # Rate limiting: 10 requests / 60 seconds / admin
+        rate_limit_key = (
+            f"account_notification:rate_limit:{admin.admin_id}"
+        )
+
+        request_count = redis_conn.eval(
+            """
+            local count = redis.call('INCR', KEYS[1])
+
+            if count == 1 then
+                redis.call('EXPIRE', KEYS[1], ARGV[1])
+            end
+
+            return count
+            """,
+            1,
+            rate_limit_key,
+            60,
+        )
+
+        if request_count > 10:
+            return error_response(
+                "RATE_LIMIT_EXCEEDED",
+                "Bạn đã gửi quá nhiều yêu cầu. "
+                "Vui lòng thử lại sau.",
+                429,
+            )
+
+        # Khoa chong gui trung trong 5 phut
+        acquired = redis_conn.set(
+            dedup_key,
+            lock_token,
+            nx=True,
+            ex=300,
+        )
+
+        if not acquired:
+            return jsonify({
+                "sent": False,
+                "duplicate": True,
+                "message": (
+                    "Thông báo đã được xử lý "
+                    "hoặc đang được gửi."
+                ),
+            }), 200
+
+    except RedisError:
+        return error_response(
+            "NOTIFICATION_SERVICE_UNAVAILABLE",
+            "Dịch vụ thông báo tạm thời không khả dụng.",
+            503,
+        )
+
+    # Gui email
+    try:
+        send_account_notification_email(
+            recipient_email=target_admin.email,
+            full_name=target_admin.full_name,
+            event=event,
+        )
+
+    except EmailNotConfiguredError:
+        # Chua gui SMTP, co the cho phep thu lai
+        try:
+            redis_conn.eval(
+                """
+                if redis.call('get', KEYS[1]) == ARGV[1]
+                then
+                    return redis.call('del', KEYS[1])
+                end
+                return 0
+                """,
+                1,
+                dedup_key,
+                lock_token,
+            )
+        except RedisError:
+            pass
+
+        return error_response(
+            "EMAIL_NOT_CONFIGURED",
+            "Dịch vụ email chưa được cấu hình.",
+            503,
+        )
+
+    except Exception as exc:
+        # Giu khoa de tranh gui trung neu SMTP
+        # da nhan thu nhung mat ket noi.
+        current_app.logger.warning(
+            "Account notification failed: %s",
+            type(exc).__name__,
+        )
+
+        return error_response(
+            "EMAIL_SEND_FAILED",
+            "Không thể gửi email thông báo.",
+            503,
+        )
+
+    return jsonify({
+        "sent": True,
+        "duplicate": False,
+        "message": "Gửi email thông báo thành công.",
+    }), 200
 
 @api_bp.route("/health", methods=["GET"])
 def health_check():
@@ -1153,6 +1378,29 @@ def create_student():
             409
         )
 
+    # Kiem tra trung email truoc khi tao sinh vien
+    from app.student_routes import (
+        _login_email,
+        _reserved_emails,
+    )
+
+    email = _login_email(validated.get("email"))
+
+    if email:
+        reserved = _reserved_emails({email})
+
+        existing_student = Student.query.filter(
+            db.func.lower(db.func.trim(Student.email)) == email,
+            Student.deleted_at.is_(None),
+        ).first()
+
+        if email in reserved or existing_student is not None:
+            return error_response(
+                "EMAIL_TAKEN",
+                "Email đã được sử dụng trong hệ thống.",
+                409
+            )
+
     try:
         if is_multipart:
             # Luong dang ky sinh vien co anh
@@ -1274,30 +1522,72 @@ def create_student():
             500
         )
 
-    from app.services.student_invitation_service import (
-        provision_and_invite_student,
-    )
+        # Tự động cấp tài khoản sau khi tạo hồ sơ thành công.
+    from app.student_routes import _provision_account
+    import secrets
 
-    student_payload = student.to_public_dict()
-    resolved_student_id = getattr(student, "student_id", None) or (
-        student_payload.get("student_id")
-        if isinstance(student_payload, dict)
-        else None
-    )
+    student_data = student.to_public_dict()
+    email = _login_email(student.email)
 
-    invitation_status = provision_and_invite_student(
-        student=student,
-        raw_dob=data.get("date_of_birth"),
-        actor_admin_id=admin.admin_id,
-    )
+    invitation_status = "failed"
+
+    if not email:
+        invitation_status = "no_email"
+    else:
+        alphabet = (
+            "ABCDEFGHJKLMNPQRSTUVWXYZ"
+            "abcdefghijkmnpqrstuvwxyz"
+            "23456789"
+        )
+
+        password = "".join(
+            secrets.choice(alphabet)
+            for _ in range(12)
+        )
+
+        g.current_admin = admin
+
+        try:
+            result, error = _provision_account(
+                student_id,
+                data={
+                    "email": email,
+                    "password": password,
+                    "automatic": True,
+                },
+                auto_subject_id=subject_id,
+            )
+
+            if error is not None:
+                if error[1] == 409:
+                    invitation_status = "conflict"
+                else:
+                    invitation_status = "failed"
+
+            elif result.get("email_status") == "sent":
+                invitation_status = "sent"
+
+            elif result.get("email_status") == "not_configured":
+                invitation_status = "not_configured"
+
+            else:
+                invitation_status = "mail_failed"
+
+        except Exception:
+            db.session.rollback()
+            invitation_status = "failed"
+
+            current_app.logger.error(
+                "Automatic student account provisioning failed."
+            )
 
     return jsonify({
-        "status": "created",
-        "message": "Tạo sinh viên thành công.",
-        "student_id": resolved_student_id,
-        "student": student_payload,
-        "invitation_status": invitation_status,
-    }), 201
+            "status": "created",
+            "message": "Tạo sinh viên thành công.",
+            "student_id": student_data.get("student_id"),
+            "student": student_data,
+            "invitation_status": invitation_status,
+        }), 201
 
 
 @api_bp.route("/students/<string:student_id>", methods=["PUT"])
@@ -1626,10 +1916,12 @@ def _handle_attendance_record(is_face_mode: bool = False):
     if is_face_checkin:
         if not checkin_time:
             checkin_time = now_vn.strftime("%H:%M:%S")
+        if not checkin_date:
+            checkin_date = now_vn.strftime("%Y-%m-%d")
         if not uuid_str:
             uuid_str = str(uuid.uuid4())
 
-    if not student_id or not subject_id or not checkin_time or (not checkin_date and not is_face_checkin):
+    if not student_id or not subject_id or not checkin_time or not checkin_date:
         return error_response(
             "VALIDATION_ERROR",
             "Các trường student_id, subject_id, checkin_time và checkin_date là bắt buộc.",
@@ -1668,10 +1960,6 @@ def _handle_attendance_record(is_face_mode: bool = False):
             422,
         )
 
-    if is_face_checkin and not checkin_date:
-        from app.services.group2_attendance_service import class_date
-        checkin_date = class_date(subject, now_vn).isoformat()
-
     # Nếu có điểm danh bằng ảnh, thực hiện xác thực khuôn mặt (Task 13, 14)
     verify_outcome = None
     if is_face_checkin:
@@ -1707,18 +1995,13 @@ def _handle_attendance_record(is_face_mode: bool = False):
             return error_response("VERIFICATION_ERROR", f"Lỗi trong quá trình xác thực khuôn mặt: {str(exc)}", 500)
 
     # Chỉ ghi điểm danh khi tất cả kiểm tra và xác thực đều hợp lệ
-    from app.repositories.checkin_repository import CancelledCheckin
-    try:
-        checkin, is_created = CheckinRepository.record_checkin(
-            student_id=student_id,
-            subject_id=subject_id,
-            checkin_time=checkin_time,
-            checkin_date=checkin_date,
-            uuid_str=uuid_str,
-        )
-    except CancelledCheckin:
-        db.session.rollback()
-        return error_response("CHECKIN_CANCELLED", "Lượt điểm danh đã bị hủy hoặc không khớp.", 409)
+    checkin, is_created = CheckinRepository.record_checkin(
+        student_id=student_id,
+        subject_id=subject_id,
+        checkin_time=checkin_time,
+        checkin_date=checkin_date,
+        uuid_str=uuid_str,
+    )
 
     
     status_code = 201 if is_created else 200
@@ -1785,10 +2068,9 @@ def identify_attendance_face():
             return error_response("STUDENT_NOT_FOUND", "Không tìm thấy sinh viên.", 404)
 
         now = datetime.now(timezone(timedelta(hours=7)))
-        from app.services.group2_attendance_service import class_date
         checkin, created = CheckinRepository.record_identified_checkin(
             student_id=student.student_id, subject_id=subject_id,
-            checkin_time=now.strftime("%H:%M:%S"), checkin_date=class_date(subject, now).isoformat(),
+            checkin_time=now.strftime("%H:%M:%S"), checkin_date=now.strftime("%Y-%m-%d"),
         )
         if checkin is None:
             return error_response("STUDENT_NOT_ENROLLED", "Sinh viên chưa ghi danh môn học.", 422)
@@ -2946,7 +3228,6 @@ def handle_permission_denied(error):
 
 
 @api_bp.route("/auth/forgot-password", methods=["POST"])
-@api_bp.route("/auth/password-reset/request", methods=["POST"])
 def auth_forgot_password():
     data = request.get_json(silent=True)
 
@@ -2998,7 +3279,6 @@ def auth_forgot_password():
 
 
 @api_bp.route("/auth/reset-password", methods=["POST"])
-@api_bp.route("/auth/password-reset/confirm", methods=["POST"])
 def auth_reset_password():
     data = request.get_json(silent=True)
 
@@ -3013,9 +3293,6 @@ def auth_reset_password():
     token = data.get("token")
     new_password = data.get("new_password")
     confirm_password = data.get("confirm_password")
-    if request.path.endswith("/password-reset/confirm"):
-        token = data.get("code")
-        new_password = confirm_password = data.get("password")
 
     if not all(
         isinstance(value, str) and value.strip()
@@ -3353,16 +3630,15 @@ def delete_subject_email_recipient(subject_id: str, email_id: int):
 @api_bp.route("/subjects/<string:subject_id>/send-report", methods=["POST"])
 @require_auth
 def send_subject_attendance_report(subject_id: str):
-    current_admin, subject, err = _check_subject_access_for_email(subject_id)
+    current_admin, _, err = _check_subject_access_for_email(subject_id)
     if err:
         return err
-    selected = EmailRecipient.query.filter_by(
+    selected_count = EmailRecipient.query.filter_by(
         subject_id=subject_id,
         is_selected=True,
         deleted_at=None,
-    ).all()
-    recipients = sorted({row.email_address.strip() for row in selected if row.email_address and row.email_address.strip()})
-    if not recipients:
+    ).count()
+    if selected_count == 0:
         return error_response(
             "NO_RECIPIENTS",
             "Môn học chưa có người nhận báo cáo nào được chọn.",
@@ -3379,11 +3655,6 @@ def send_subject_attendance_report(subject_id: str):
     else:
         data = {}
 
-    expected = data.get("expected_recipients", recipients)
-    if not isinstance(expected, list) or not all(isinstance(addr, str) for addr in expected):
-        return error_response("VALIDATION_ERROR", "Danh sách người nhận không hợp lệ.", 422)
-    if sorted({addr.strip() for addr in expected}) != recipients:
-        return error_response("RECIPIENTS_CHANGED", "Danh sách người nhận đã thay đổi. Hãy kiểm tra lại.", 409)
     date_from = data.get("date_from")
     date_to = data.get("date_to")
 
@@ -3431,43 +3702,22 @@ def send_subject_attendance_report(subject_id: str):
             422,
         )
 
-    session_key = data.get("session_key")
-    if session_key is not None:
-        import re
-        if (not parsed_from or parsed_from != parsed_to or not isinstance(session_key, str)
-                or not re.fullmatch(r"[0-9]{8}(?: (?:[01][0-9]|2[0-3]):[0-5][0-9])?", session_key)
-                or session_key[:8] != parsed_from.strftime("%Y%m%d")):
-            return error_response("VALIDATION_ERROR", "Ca báo cáo không hợp lệ.", 422)
-    boundaries = data.get("session_boundaries")
-    if boundaries is not None and (not session_key or not isinstance(boundaries, list)
-                                   or not all(isinstance(value, str) for value in boundaries)):
-        return error_response("VALIDATION_ERROR", "Danh sách ca không hợp lệ.", 422)
-    delivery = data.get("delivery_id")
-    job_id = None
-    if delivery is not None:
-        import uuid
-        try:
-            delivery = str(uuid.UUID(str(delivery)))
-        except ValueError:
-            return error_response("VALIDATION_ERROR", "Mã gửi không hợp lệ.", 422)
-        job_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"report/{current_admin.admin_id}/{delivery}"))
     try:
-        from contextlib import nullcontext
         conn = _get_redis_conn()
         queue = Queue("default", connection=conn)
-        # Reuse the same job on retries after losing a 202 response.
-        with conn.lock("enqueue-report:" + job_id, timeout=30, blocking_timeout=5) if job_id else nullcontext():
-            job = queue.fetch_job(job_id) if job_id else None
-            args = (subject_id, date_from, date_to, recipients, session_key, subject.uuid, boundaries)
-            if job is not None and tuple(job.args) != args:
-                return error_response("DELIVERY_CHANGED", "Yêu cầu gửi đã thay đổi.", 409)
-            if job is None:
-                job = queue.enqueue(
-                    send_attendance_report_task, *args,
-                    job_id=job_id, job_timeout=300, result_ttl=86400,
-                    meta={"owner_admin_id": current_admin.admin_id,
-                          "subject_id": subject_id, "job_type": "send_report"},
-                )
+        job = queue.enqueue(
+            send_attendance_report_task,
+            subject_id,
+            date_from,
+            date_to,
+            job_timeout=300,
+            result_ttl=86400,
+            meta={
+                "owner_admin_id": current_admin.admin_id,
+                "subject_id": subject_id,
+                "job_type": "send_report",
+            },
+        )
     except Exception as exc:
         return error_response(
             "JOB_QUEUE_UNAVAILABLE",
