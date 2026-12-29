@@ -2773,19 +2773,22 @@ paths:
       - {name: subject_id, in: path, required: true, schema: {type: string}}
       responses:
         '200':
-          description: Lịch chuyên cần của đúng môn học
+          description: Lịch chuyên cần của đúng môn học (course là UUID môn học, không phải mã subject_id trên URL)
           content:
             application/json:
               schema:
                 type: object
                 required: [course, version, data]
                 properties:
-                  course: {type: string}
+                  course: {type: string, description: UUID môn học lấy từ dữ liệu đồng bộ}
                   version: {type: integer, minimum: 0}
                   data: {type: object, required: [sessions, ignored, joined, excused]}
-        '403': {description: Không có quyền truy cập môn học}
+        '401': {description: Thiếu hoặc sai token xác thực}
+        '403': {description: Không có quyền truy cập môn học (hoặc dùng tài khoản sinh viên)}
+        '404': {description: Không tìm thấy môn học}
+        '503': {description: 'Mã lỗi: MIGRATION_PENDING (chưa nâng cấp bảng mobile_class_slots)'}
     post:
-      summary: Đồng bộ ca bổ sung, buổi bị loại, ngày ghi danh và vắng có phép
+      summary: Đồng bộ ca bổ sung, buổi bị loại, ngày ghi danh và vắng có phép (có kiểm tra version chống ghi đè 2 thiết bị)
       security:
       - BearerAuth: []
       parameters:
@@ -2810,12 +2813,16 @@ paths:
                     excused: {type: object, additionalProperties: {type: array, items: {type: string}}}
       responses:
         '200':
-          description: Đã lưu
+          description: Đã lưu (hoặc phản hồi idempotent khi mất phản hồi sau ghi với cùng dữ liệu)
           content:
             application/json:
-              schema: {type: object, properties: {version: {type: integer}}}
-        '409': {description: Môn hoặc phiên bản đã thay đổi}
-        '422': {description: Lịch không hợp lệ}
+              schema: {type: object, required: [version], properties: {version: {type: integer, minimum: 1}}}
+        '401': {description: Thiếu hoặc sai token xác thực}
+        '403': {description: Không có quyền cập nhật môn học (hoặc dùng tài khoản sinh viên)}
+        '404': {description: Không tìm thấy môn học}
+        '409': {description: 'Mã lỗi: STALE_CALENDAR (phiên bản lịch cũ, Android cần tải lại và thử lại), COURSE_CHANGED (sai UUID môn học), hoặc ENROLLMENT_CHANGED (danh sách lớp đã thay đổi)'}
+        '422': {description: Dữ liệu lịch hoặc phiên bản (version) không hợp lệ}
+        '503': {description: 'Mã lỗi: MIGRATION_PENDING'}
   /subjects/{subject_id}/students/{student_id}/join-date:
     parameters:
     - name: subject_id

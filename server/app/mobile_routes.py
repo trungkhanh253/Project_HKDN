@@ -298,11 +298,14 @@ def save_attendance_calendar(subject_id):
     body = _body({"course", "version", "data"})
     if body["course"] != subject.uuid:
         raise SessionError("COURSE_CHANGED", "Môn học đã thay đổi.", 409)
+    version = body["version"]
+    if type(version) is not int or version < 0:
+        raise ValueError("Phiên bản lịch phải là số nguyên không âm.")
     data = body["data"]
     validate(data)
-    if row and current == data:
+    if row and current == data and version <= row.version:
         return jsonify(version=row.version)
-    if type(body["version"]) is not int or body["version"] != (row.version if row else 0):
+    if version != (row.version if row else 0):
         raise SessionError("STALE_CALENDAR", "Lịch trên máy chủ đã thay đổi.", 409)
     changed = {sid for sid in current["joined"].keys() | data["joined"].keys()
                if current["joined"].get(sid) != data["joined"].get(sid)}
