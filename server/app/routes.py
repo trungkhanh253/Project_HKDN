@@ -1,4 +1,4 @@
-import os
+﻿import os
 import redis
 from rq import Queue
 from rq.job import Job
@@ -16,6 +16,11 @@ from app.permissions import filter_accessible, can_access_subject
 from app.services.token_revocation_service import (
     revoke_token,
     is_token_revoked,
+)
+import hashlib
+from app.services.email_service import (
+    send_account_notification_email,
+    EmailNotConfiguredError,
 )
 
 from app import db
@@ -159,6 +164,226 @@ def _get_redis_conn():
     redis_url = os.getenv("REDIS_URL", "redis://redis:6379/0")
     return redis.from_url(redis_url)
 
+
+@api_bp.route("/email/account-notification", methods=["POST"])
+def account_notification():
+    admin, err = _get_authenticated_admin()
+
+    if err:
+        return err
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return error_response(
+            "INVALID_JSON",
+            "Body phải là JSON hợp lệ.",
+            400,
+        )
+
+    event = data.get("event")
+    recipient = data.get("recipient")
+
+    allowed_events = (
+        "account_created",
+        "account_updated",
+        "account_deleted",
+        "profile_updated",
+    )
+
+    # Kiem tra event
+    if event not in allowed_events:
+        return error_response(
+            "VALIDATION_ERROR",
+            "Loại thông báo không hợp lệ.",
+            422,
+        )
+
+    # Kiem tra email
+    if not isinstance(recipient, str):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Email người nhận không hợp lệ.",
+            422,
+        )
+
+    recipient = recipient.strip().lower()
+
+    if (
+        len(recipient) > 255
+        or not re.fullmatch(
+            r"[^@\s]+@[^@\s]+\.[^@\s]+",
+            recipient,
+        )
+    ):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Email người nhận không hợp lệ.",
+            422,
+        )
+
+    # Kiem tra phan quyen
+    if event == "profile_updated":
+        if admin.email.strip().lower() != recipient:
+            return error_response(
+                "FORBIDDEN",
+                "Chỉ được gửi thông báo cho chính mình.",
+                403,
+            )
+
+        target_admin = admin
+
+    else:
+        if admin.role != "SUPER_ADMIN":
+            return error_response(
+                "FORBIDDEN",
+                "Chỉ Super Admin được gửi thông báo này.",
+                403,
+            )
+
+        query = Admin.query.filter(
+            db.func.lower(Admin.email) == recipient
+        )
+
+        if event == "account_deleted":
+            query = query.filter(
+                Admin.deleted_at.isnot(None)
+            )
+        else:
+            query = query.filter(
+                Admin.deleted_at.is_(None)
+            )
+
+        target_admin = query.first()
+
+        if target_admin is None:
+            return error_response(
+                "ACCOUNT_NOT_SYNCED",
+                "Không tìm thấy tài khoản phù hợp.",
+                409,
+            )
+
+    # Tao khoa chong gui trung
+    fingerprint = hashlib.sha256(
+        (
+            f"{event}:"
+            f"{target_admin.admin_id}:"
+            f"{recipient}:"
+            f"{target_admin.seq}"
+        ).encode("utf-8")
+    ).hexdigest()
+
+    dedup_key = f"account_notification:{fingerprint}"
+    lock_token = str(uuid.uuid4())
+
+    # Kiem tra Redis va dat khoa
+    try:
+        redis_conn = _get_redis_conn()
+
+        # Rate limiting: 10 requests / 60 seconds / admin
+        rate_limit_key = (
+            f"account_notification:rate_limit:{admin.admin_id}"
+        )
+
+        request_count = redis_conn.eval(
+            """
+            local count = redis.call('INCR', KEYS[1])
+
+            if count == 1 then
+                redis.call('EXPIRE', KEYS[1], ARGV[1])
+            end
+
+            return count
+            """,
+            1,
+            rate_limit_key,
+            60,
+        )
+
+        if request_count > 10:
+            return error_response(
+                "RATE_LIMIT_EXCEEDED",
+                "Bạn đã gửi quá nhiều yêu cầu. "
+                "Vui lòng thử lại sau.",
+                429,
+            )
+
+        # Khoa chong gui trung trong 5 phut
+        acquired = redis_conn.set(
+            dedup_key,
+            lock_token,
+            nx=True,
+            ex=300,
+        )
+
+        if not acquired:
+            return jsonify({
+                "sent": False,
+                "duplicate": True,
+                "message": (
+                    "Thông báo đã được xử lý "
+                    "hoặc đang được gửi."
+                ),
+            }), 200
+
+    except RedisError:
+        return error_response(
+            "NOTIFICATION_SERVICE_UNAVAILABLE",
+            "Dịch vụ thông báo tạm thời không khả dụng.",
+            503,
+        )
+
+    # Gui email
+    try:
+        send_account_notification_email(
+            recipient_email=target_admin.email,
+            full_name=target_admin.full_name,
+            event=event,
+        )
+
+    except EmailNotConfiguredError:
+        # Chua gui SMTP, co the cho phep thu lai
+        try:
+            redis_conn.eval(
+                """
+                if redis.call('get', KEYS[1]) == ARGV[1]
+                then
+                    return redis.call('del', KEYS[1])
+                end
+                return 0
+                """,
+                1,
+                dedup_key,
+                lock_token,
+            )
+        except RedisError:
+            pass
+
+        return error_response(
+            "EMAIL_NOT_CONFIGURED",
+            "Dịch vụ email chưa được cấu hình.",
+            503,
+        )
+
+    except Exception as exc:
+        # Giu khoa de tranh gui trung neu SMTP
+        # da nhan thu nhung mat ket noi.
+        current_app.logger.warning(
+            "Account notification failed: %s",
+            type(exc).__name__,
+        )
+
+        return error_response(
+            "EMAIL_SEND_FAILED",
+            "Không thể gửi email thông báo.",
+            503,
+        )
+
+    return jsonify({
+        "sent": True,
+        "duplicate": False,
+        "message": "Gửi email thông báo thành công.",
+    }), 200
 
 @api_bp.route("/health", methods=["GET"])
 def health_check():
@@ -1107,7 +1332,7 @@ def create_student():
                 "Giảng viên chỉ được thao tác trên môn học mình phụ trách.",
                 403
             )
-
+        
     # Kiem tra trung ma sinh vien
     if StudentRepository.get_by_id(student_id):
         return error_response(
@@ -1115,6 +1340,29 @@ def create_student():
             f"Sinh viên '{student_id}' đã tồn tại.",
             409
         )
+
+    # Kiem tra trung email truoc khi tao sinh vien
+    from app.student_routes import (
+        _login_email,
+        _reserved_emails,
+    )
+
+    email = _login_email(validated.get("email"))
+
+    if email:
+        reserved = _reserved_emails({email})
+
+        existing_student = Student.query.filter(
+            db.func.lower(db.func.trim(Student.email)) == email,
+            Student.deleted_at.is_(None),
+        ).first()
+
+        if email in reserved or existing_student is not None:
+            return error_response(
+                "EMAIL_TAKEN",
+                "Email đã được sử dụng trong hệ thống.",
+                409
+            )
 
     try:
         if is_multipart:
@@ -1237,10 +1485,70 @@ def create_student():
             500
         )
 
+        # Tự động cấp tài khoản sau khi tạo hồ sơ thành công.
+    from app.student_routes import _provision_account
+    import secrets
+
+    student_data = student.to_public_dict()
+    email = _login_email(student.email)
+
+    invitation_status = "failed"
+
+    if not email:
+        invitation_status = "no_email"
+    else:
+        alphabet = (
+            "ABCDEFGHJKLMNPQRSTUVWXYZ"
+            "abcdefghijkmnpqrstuvwxyz"
+            "23456789"
+        )
+
+        password = "".join(
+            secrets.choice(alphabet)
+            for _ in range(12)
+        )
+
+        g.current_admin = admin
+
+        try:
+            result, error = _provision_account(
+                student_id,
+                data={
+                    "email": email,
+                    "password": password,
+                    "automatic": True,
+                },
+                auto_subject_id=subject_id,
+            )
+
+            if error is not None:
+                if error[1] == 409:
+                    invitation_status = "conflict"
+                else:
+                    invitation_status = "failed"
+
+            elif result.get("email_status") == "sent":
+                invitation_status = "sent"
+
+            elif result.get("email_status") == "not_configured":
+                invitation_status = "not_configured"
+
+            else:
+                invitation_status = "mail_failed"
+
+        except Exception:
+            db.session.rollback()
+            invitation_status = "failed"
+
+            current_app.logger.error(
+                "Automatic student account provisioning failed."
+            )
+
     return jsonify({
         "status": "created",
         "message": "Tạo sinh viên thành công.",
-        "student": student.to_public_dict()
+        "student": student_data,
+        "invitation_status": invitation_status,
     }), 201
 
 

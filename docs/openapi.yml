@@ -84,6 +84,8 @@ tags:
   description: Tài khoản quản trị viên / giảng viên.
 - name: Email Reports
   description: Danh sách người nhận và gửi báo cáo điểm danh (ưu tiên thấp).
+- name: Email Notifications
+  description: Gửi email thông báo liên quan đến tài khoản quản trị.
 - name: CSV Import & Background Jobs
 - name: Synchronization
 - name: Student accounts
@@ -1181,6 +1183,31 @@ components:
       - status
       - message
       - student
+    StudentCreateResponse:
+      allOf:
+      - $ref: '#/components/schemas/StudentMutationResponse'
+      - type: object
+        required:
+        - invitation_status
+        properties:
+          invitation_status:
+            type: string
+            enum:
+            - sent
+            - no_email
+            - conflict
+            - failed
+            - mail_failed
+            - not_configured
+            description: |
+              Trạng thái cấp tài khoản và gửi email mời sinh viên.
+              sent: SMTP đã tiếp nhận email.
+              no_email: Sinh viên chưa có email.
+              conflict: Xung đột khi cấp tài khoản.
+              failed: Cấp tài khoản thất bại.
+              mail_failed: Đã cấp tài khoản nhưng gửi email thất bại.
+              not_configured: Dịch vụ email chưa được cấu hình.
+            example: sent
     StudentPhotoCreate:
       type: object
       properties:
@@ -2501,6 +2528,185 @@ components:
               code: VALIDATION_ERROR
               message: Dữ liệu đầu vào không hợp lệ.
 paths:
+  /email/account-notification:
+    post:
+      tags:
+      - Email Notifications
+      summary: Gửi email thông báo tài khoản
+      operationId: accountNotification
+      x-status: implemented
+      description: |
+        Gửi email thông báo liên quan đến tài khoản quản trị.
+
+        SUPER_ADMIN được gửi các sự kiện account_created,
+        account_updated và account_deleted.
+
+        profile_updated chỉ được gửi cho chính chủ.
+
+        Người nhận được xác minh trong database.
+        Nội dung email được tạo bởi backend.
+
+        Không hỗ trợ student_account_created vì email sinh viên
+        được gửi tự động khi cấp tài khoản.
+
+        Chống gửi trùng trong 300 giây theo sự kiện,
+        tài khoản, email và phiên bản dữ liệu.
+
+        Giới hạn 10 yêu cầu hợp lệ trong 60 giây
+        trên mỗi tài khoản quản trị.
+
+      security:
+      - BearerAuth: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - event
+              - recipient
+              properties:
+                event:
+                  type: string
+                  enum:
+                  - account_created
+                  - account_updated
+                  - account_deleted
+                  - profile_updated
+                  example: account_created
+                recipient:
+                  type: string
+                  format: email
+                  maxLength: 255
+                  example: teacher@example.com
+                name:
+                  type: string
+                  description: Trường tương thích Android. Backend lấy tên từ database.
+                details:
+                  type: string
+                  description: Trường tương thích Android. Backend không sử dụng để soạn email.
+            example:
+              event: account_created
+              recipient: teacher@example.com
+
+      responses:
+        '200':
+          description: SMTP tiếp nhận email hoặc yêu cầu được xác định là trùng.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - sent
+                - duplicate
+                - message
+                properties:
+                  sent:
+                    type: boolean
+                  duplicate:
+                    type: boolean
+                  message:
+                    type: string
+              examples:
+                sent:
+                  summary: Gửi email thành công
+                  value:
+                    sent: true
+                    duplicate: false
+                    message: Gửi email thông báo thành công.
+                duplicate:
+                  summary: Thông báo trùng lặp
+                  value:
+                    sent: false
+                    duplicate: true
+                    message: Thông báo đã được xử lý hoặc đang được gửi.
+
+        '400':
+          description: 'Mã lỗi: INVALID_JSON.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Chưa xác thực hoặc token không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombinedErrorResponse'
+
+        '403':
+          description: 'Mã lỗi: FORBIDDEN.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '409':
+          description: 'Mã lỗi: ACCOUNT_NOT_SYNCED.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ACCOUNT_NOT_SYNCED
+                  message: Không tìm thấy tài khoản phù hợp.
+
+        '422':
+          description: 'Mã lỗi: VALIDATION_ERROR.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidEvent:
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      message: Loại thông báo không hợp lệ.
+                invalidEmail:
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      message: Email người nhận không hợp lệ.
+
+        '429':
+          description: Vượt giới hạn 10 yêu cầu trong 60 giây.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: RATE_LIMIT_EXCEEDED
+                  message: Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.
+
+        '503':
+          description: Dịch vụ gửi thông báo không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                emailNotConfigured:
+                  value:
+                    error:
+                      code: EMAIL_NOT_CONFIGURED
+                      message: Dịch vụ email chưa được cấu hình.
+                emailSendFailed:
+                  value:
+                    error:
+                      code: EMAIL_SEND_FAILED
+                      message: Không thể gửi email thông báo.
+                redisUnavailable:
+                  value:
+                    error:
+                      code: NOTIFICATION_SERVICE_UNAVAILABLE
+                      message: Dịch vụ thông báo tạm thời không khả dụng.
+
   /subjects/{subject_id}/student-accounts:
     parameters:
     - name: subject_id
@@ -3796,11 +4002,11 @@ paths:
               $ref: '#/components/schemas/StudentPhotoCreate'
       responses:
         '201':
-          description: Tạo sinh viên thành công.
+          description: Tạo sinh viên thành công và trả về trạng thái gửi thư mời.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StudentMutationResponse'
+                $ref: '#/components/schemas/StudentCreateResponse'
         '403':
           description: 'Mã lỗi: FORBIDDEN.'
           content:
@@ -3808,18 +4014,34 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: 'Mã lỗi: FACE_ALREADY_REGISTERED, STUDENT_CONFLICT. FACE_ALREADY_REGISTERED: ảnh hoặc khuôn
-            mặt đã đăng ký; details.student_id có thể null nếu ngoài quyền.'
+          description: |
+            Mã lỗi: FACE_ALREADY_REGISTERED, STUDENT_CONFLICT, EMAIL_TAKEN.
+            FACE_ALREADY_REGISTERED: ảnh hoặc khuôn mặt đã đăng ký;
+            details.student_id có thể null nếu ngoài quyền.
+            EMAIL_TAKEN: email đã được sử dụng trong hệ thống.
+            Không tạo hồ sơ sinh viên khi phát hiện email trùng.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error:
-                  code: FACE_ALREADY_REGISTERED
-                  message: Khuôn mặt này đã được đăng ký cho sinh viên khác, vui lòng dùng ảnh của chính sinh viên.
-                  details:
-                    student_id: null
+              examples:
+                faceAlreadyRegistered:
+                  value:
+                    error:
+                      code: FACE_ALREADY_REGISTERED
+                      message: Khuôn mặt này đã được đăng ký cho sinh viên khác, vui lòng dùng ảnh của chính sinh viên.
+                      details:
+                        student_id: null
+                studentConflict:
+                  value:
+                    error:
+                      code: STUDENT_CONFLICT
+                      message: Sinh viên đã tồn tại.
+                emailTaken:
+                  value:
+                    error:
+                      code: EMAIL_TAKEN
+                      message: Email đã được sử dụng trong hệ thống.
         '422':
           description: 'Mã lỗi: INVALID_FACE_IMAGE, REGISTRATION_ERROR, SUBJECT_REQUIRED, VALIDATION_ERROR.'
           content:
@@ -3876,6 +4098,12 @@ paths:
         hỗ trợ luồng cũ, không trực tiếp gán vector 512. ADMIN bắt buộc có subject_id thuộc môn mình phụ trách.
         SUPER_ADMIN không bắt buộc subject_id. ADMIN bắt buộc cung cấp subject_id thuộc môn mình phụ trách; thiếu
         trả 422 SUBJECT_REQUIRED. SUPER_ADMIN có thể không cung cấp subject_id.
+        Sau khi tạo hồ sơ thành công, backend tự động cấp tài khoản
+        nếu sinh viên có email hợp lệ.
+        Mật khẩu đăng nhập ban đầu được tạo ngẫu nhiên và gửi qua SMTP/Brevo.
+        Nếu gửi email thất bại, hồ sơ và tài khoản đã tạo vẫn được giữ lại.
+        Response trả invitation_status để client hiển thị trạng thái.
+        Nếu email đã được sử dụng, trả 409 EMAIL_TAKEN và không tạo hồ sơ.
   /subjects:
     get:
       tags:
