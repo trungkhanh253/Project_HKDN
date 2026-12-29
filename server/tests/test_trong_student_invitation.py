@@ -290,6 +290,8 @@ def test_lecturer_assigned_and_super_admin_multipart_and_json_sent_and_student_l
         assert verify_password("05032005", acc.password) is True
         assert verify_password("CheckinSecret#99", acc.password) is False
         assert stu.checkin_password != acc.password
+        if hasattr(acc, "must_change_password"):
+            assert acc.must_change_password is True
         audit = AuditEvent.query.filter_by(
             action="STUDENT_ACCOUNT_CREATE", target_id=sid_mp
         ).first()
@@ -303,16 +305,18 @@ def test_lecturer_assigned_and_super_admin_multipart_and_json_sent_and_student_l
     assert r_login.status_code == 200, r_login.get_json()
     login_data = r_login.get_json()
     assert login_data["student"]["student_id"] == sid_mp
+    if "must_change_password" in login_data["student"]:
+        assert login_data["student"]["must_change_password"] is True
     stu_token = login_data["access_token"]
 
     # Sinh viên gọi /student/me được 200 nhưng gọi API quản trị /admins bị chặn 403
-    assert (
-        client.get(
-            "/api/v1/student/me",
-            headers={"Authorization": f"Bearer {stu_token}"},
-        ).status_code
-        == 200
+    me_res = client.get(
+        "/api/v1/student/me",
+        headers={"Authorization": f"Bearer {stu_token}"},
     )
+    assert me_res.status_code == 200
+    if "must_change_password" in me_res.get_json()["student"]:
+        assert me_res.get_json()["student"]["must_change_password"] is True
     assert (
         client.get(
             "/api/v1/admins",

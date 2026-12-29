@@ -1278,6 +1278,13 @@ def create_student():
         provision_and_invite_student,
     )
 
+    student_payload = student.to_public_dict()
+    resolved_student_id = getattr(student, "student_id", None) or (
+        student_payload.get("student_id")
+        if isinstance(student_payload, dict)
+        else None
+    )
+
     invitation_status = provision_and_invite_student(
         student=student,
         raw_dob=data.get("date_of_birth"),
@@ -1287,8 +1294,8 @@ def create_student():
     return jsonify({
         "status": "created",
         "message": "Tạo sinh viên thành công.",
-        "student_id": student.student_id,
-        "student": student.to_public_dict(),
+        "student_id": resolved_student_id,
+        "student": student_payload,
         "invitation_status": invitation_status,
     }), 201
 

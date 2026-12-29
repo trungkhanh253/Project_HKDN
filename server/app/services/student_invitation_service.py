@@ -280,12 +280,23 @@ def provision_and_invite_student(
 
     Luôn trả về một trong 7 mã trạng thái hợp đồng Android Nhóm 2 mà không làm mất hồ sơ Student.
     """
+    public_dict = (
+        student.to_public_dict()
+        if callable(getattr(student, "to_public_dict", None))
+        else None
+    )
     student_id = getattr(student, "student_id", None)
+    if (not isinstance(student_id, str) or not student_id.strip()) and isinstance(
+        public_dict, dict
+    ):
+        student_id = public_dict.get("student_id")
     if not isinstance(student_id, str) or not student_id.strip():
         return INVITATION_FAILED
     student_id = student_id.strip()
 
     raw_email = getattr(student, "email", None)
+    if raw_email is None and isinstance(public_dict, dict):
+        raw_email = public_dict.get("email")
     norm_email = raw_email.strip().lower() if isinstance(raw_email, str) else ""
     if (
         not norm_email
