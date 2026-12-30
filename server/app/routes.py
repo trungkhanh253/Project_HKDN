@@ -74,6 +74,7 @@ from app.validators import (
     validate_student_phone,
     validate_subject_credits,
     validate_subject_description,
+    validate_subject_time_slot,
 )
 
 from app.services.student_registration_service import (
@@ -115,7 +116,11 @@ def error_response(code: str, message: str, status_code: int = 400, details: dic
     return jsonify(body), status_code
 
 
-def _parse_pagination(default_limit: int = 100, max_limit: int = 500):
+def _parse_pagination(
+    default_limit: int = 100,
+    max_limit: int = 500,
+    reject_over_max: bool = False,
+):
     raw_limit = request.args.get("limit")
     raw_offset = request.args.get("offset")
 
@@ -138,6 +143,12 @@ def _parse_pagination(default_limit: int = 100, max_limit: int = 500):
                 422,
             )
         if limit > max_limit:
+            if reject_over_max:
+                return None, None, error_response(
+                    "VALIDATION_ERROR",
+                    f"Tham số 'limit' không được vượt quá {max_limit}.",
+                    422,
+                )
             limit = max_limit
 
     if raw_offset is not None and raw_offset != "":
@@ -701,6 +712,13 @@ def auth_refresh():
             deleted_at=None,
         ).first()
 
+        if admin is not None and not admin.is_active:
+            return error_response(
+                "ACCOUNT_DISABLED",
+                "Tài khoản quản trị viên đã bị vô hiệu hóa.",
+                401,
+            )
+
         if (
             admin is None
             or admin.role not in ("ADMIN", "SUPER_ADMIN")
@@ -801,6 +819,13 @@ def auth_me():
             "ADMIN_NOT_FOUND",
             "Không tìm thấy tài khoản quản trị viên.",
             404,
+        )
+
+    if not admin.is_active:
+        return error_response(
+            "ACCOUNT_DISABLED",
+            "Tài khoản quản trị viên đã bị vô hiệu hóa.",
+            401,
         )
 
     if admin.role != payload.get("role"):
@@ -1973,6 +1998,11 @@ def _validate_subject_assignment(data):
                 422,
             )
 
+    if "time_slot" in data:
+        ok_slot, err_slot = validate_subject_time_slot(data.get("time_slot"))
+        if not ok_slot:
+            return error_response("VALIDATION_ERROR", err_slot, 422)
+
     return None
 
 @api_bp.route("/subjects", methods=["POST"])
@@ -2886,10 +2916,10 @@ def sync_pull():
             400,
         )
 
-    if after_seq < 0 or limit <= 0:
+    if after_seq < 0 or limit <= 0 or limit > 500:
         return error_response(
             "INVALID_PARAMS",
-            "Tham số 'after_seq' phải >= 0 và 'limit' phải > 0.",
+            "Tham số 'after_seq' phải >= 0 và 'limit' phải nằm trong khoảng từ 1 đến 500.",
             400,
         )
 
@@ -2948,6 +2978,14 @@ def auth_forgot_password():
         )
 
     email = email.strip().lower()
+
+    ok_email, err_email = validate_student_email(email)
+    if not ok_email:
+        return error_response(
+            "VALIDATION_ERROR",
+            err_email or "Địa chỉ email không đúng định dạng.",
+            422,
+        )
 
     # Không tiết lộ email có tồn tại trong hệ thống hay không.
     success_response = {
@@ -3009,6 +3047,14 @@ def auth_reset_password():
         )
 
     email = email.strip().lower()
+
+    ok_email, err_email = validate_student_email(email)
+    if not ok_email:
+        return error_response(
+            "VALIDATION_ERROR",
+            err_email or "Địa chỉ email không đúng định dạng.",
+            422,
+        )
 
     if len(new_password) < 6:
         return error_response(
