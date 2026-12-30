@@ -3258,6 +3258,7 @@ def handle_permission_denied(error):
 
 
 @api_bp.route("/auth/forgot-password", methods=["POST"])
+@api_bp.route("/auth/password-reset/request", methods=["POST"])
 def auth_forgot_password():
     data = request.get_json(silent=True)
 
@@ -3317,6 +3318,7 @@ def auth_forgot_password():
 
 
 @api_bp.route("/auth/reset-password", methods=["POST"])
+@api_bp.route("/auth/password-reset/confirm", methods=["POST"])
 def auth_reset_password():
     data = request.get_json(silent=True)
 
@@ -3331,6 +3333,9 @@ def auth_reset_password():
     token = data.get("token")
     new_password = data.get("new_password")
     confirm_password = data.get("confirm_password")
+    if request.path.endswith("/password-reset/confirm"):
+        token = data.get("code")
+        new_password = confirm_password = data.get("password")
 
     if not all(
         isinstance(value, str) and value.strip()
