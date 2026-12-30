@@ -450,8 +450,8 @@ def _check_sync_status_and_pull_valid_cases(env):
     assert r_st.status_code == 200
     assert r_st.get_json()["latest_seq"] == 42
 
-    # GET /sync/pull: after_seq trả dict 6 bảng; since_seq trả list phẳng; limit=99999 ghim trần 500
-    r_grouped = env.client.get("/api/v1/sync/pull?after_seq=0&limit=99999", headers=env.h_gv)
+    # GET /sync/pull: after_seq trả dict 6 bảng; since_seq trả list phẳng; limit tối đa 500 (vượt 500 trả 400 - BUG-API-04)
+    r_grouped = env.client.get("/api/v1/sync/pull?after_seq=0&limit=500", headers=env.h_gv)
     assert r_grouped.status_code == 200
     assert isinstance(r_grouped.get_json()["changes"], dict)
     assert r_grouped.get_json()["limit"] == 500
@@ -461,7 +461,7 @@ def _check_sync_status_and_pull_valid_cases(env):
     assert isinstance(r_flat.get_json()["changes"], list)
 
     # Tham số biên không hợp lệ -> 400
-    for bad_qs in ("limit=0", "limit=-2", "after_seq=-1", "after_seq=abc"):
+    for bad_qs in ("limit=0", "limit=-2", "limit=501", "limit=99999", "after_seq=-1", "after_seq=abc"):
         assert env.client.get(f"/api/v1/sync/pull?{bad_qs}", headers=env.h_gv).status_code == 400
 
     # POST /sync/pull hợp lệ -> 200

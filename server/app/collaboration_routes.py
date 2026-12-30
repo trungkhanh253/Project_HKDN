@@ -507,13 +507,14 @@ def import_local(subject_id, session_id):
         students.add(student)
         sources.add(source)
 
+        if record["source_kind"] not in ("GROUP_FACE", "KIOSK_FACE"):
+            raise ValueError(
+                "Invalid source_kind. Allowed values: GROUP_FACE, KIOSK_FACE."
+            )
+
         # Chỉ giảng viên thực hiện điểm danh
         # Local mới được import kết quả.
-        if (
-            record["source_actor"] != actor.email
-            or record["source_kind"]
-            not in ("GROUP_FACE", "KIOSK_FACE")
-        ):
+        if record["source_actor"] != actor.email:
             raise SessionError(
                 "SOURCE_FORBIDDEN",
                 "Only the original supervising teacher may import.",

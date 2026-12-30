@@ -394,6 +394,13 @@ def require_auth(func):
                 401,
             )
 
+        if not admin.is_active:
+            return _auth_error(
+                "ACCOUNT_DISABLED",
+                "Tài khoản quản trị viên đã bị vô hiệu hóa.",
+                401,
+            )
+
         if admin.role not in ("ADMIN", "SUPER_ADMIN"):
             return _auth_error(
                 "FORBIDDEN",

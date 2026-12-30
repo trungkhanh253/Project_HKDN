@@ -115,6 +115,7 @@ def _course(subject_id):
     if (
         actor is None
         or actor.deleted_at is not None
+        or not actor.is_active
         or actor.role != original_role
         or actor.role not in ("ADMIN", "SUPER_ADMIN")
     ):

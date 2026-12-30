@@ -107,7 +107,7 @@ def list_audit_events():
     if g.current_admin.role != "SUPER_ADMIN":
         return error_response("FORBIDDEN", "Chỉ SUPER_ADMIN được xem nhật ký toàn hệ thống.", 403)
 
-    limit, offset, error = _parse_pagination()
+    limit, offset, error = _parse_pagination(reject_over_max=True)
     if error is not None:
         return error
     query = AuditEvent.query

@@ -643,7 +643,7 @@ def test_m3_08_local_imports_batch_shape_guards(env):
     assert send([rec_missing]).status_code == 422                               # thiếu trường
     assert send([_local_record(env, student_id=12345)]).status_code == 422      # mã SV không phải chuỗi
     assert send([_local_record(env), _local_record(env)]).status_code == 422    # trùng 1 SV 2 lần trong lô
-    assert send([_local_record(env, source_kind="QR")]).status_code == 403      # nguồn chụp không phải khuôn mặt
+    assert send([_local_record(env, source_kind="QR")]).status_code == 422      # nguồn chụp không hợp lệ (BUG-API-05)
     r_ver = send([_local_record(env)], version=7)                               # sai phiên bản buổi học
     assert r_ver.status_code == 409 and r_ver.get_json()["error"]["code"] == "SESSION_CONFLICT"
     # Buổi học không tồn tại -> 404

@@ -56,7 +56,15 @@ def jwt_required():
             admin_id = payload.get("sub") or payload.get("admin_id")
             if not admin_id:
                 return api_error(401, "INVALID_TOKEN", "Token không chứa mã admin.")
-            g.current_admin = SimpleNamespace(admin_id=admin_id, role=payload.get("role"))
+            from app.models import Admin
+            admin = Admin.query.filter_by(admin_id=admin_id, deleted_at=None).first()
+            if admin is None:
+                return api_error(401, "UNAUTHORIZED", "Tài khoản không tồn tại hoặc đã bị xóa.")
+            if not admin.is_active:
+                return api_error(401, "ACCOUNT_DISABLED", "Tài khoản quản trị viên đã bị vô hiệu hóa.")
+            if admin.role != payload.get("role") or admin.role not in ("ADMIN", "SUPER_ADMIN"):
+                return api_error(401, "INVALID_TOKEN", "Quyền tài khoản đã thay đổi.")
+            g.current_admin = admin
             return fn(*args, **kwargs)
         return wrapper
     return decorator

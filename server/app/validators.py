@@ -153,6 +153,54 @@ def validate_subject_description(description) -> Tuple[bool, Optional[str], Opti
     return True, text, None
 
 
+_TIME_RANGE_RE = re.compile(
+    r"(\d{1,2}:\d{2})\s*(?:đến|-|–)\s*(\d{1,2}:\d{2})",
+    re.IGNORECASE,
+)
+
+
+def validate_subject_time_slot(time_slot) -> Tuple[bool, Optional[str]]:
+    """
+    Kiểm tra tính hợp lệ của lịch học (time_slot) khi tạo/cập nhật môn học (BUG-API-01).
+    Nếu có cặp giờ bắt đầu - kết thúc:
+    - Giờ bắt đầu và kết thúc phải hợp lệ (HH:MM) và khác nhau.
+    - Ca học qua đêm (giờ kết thúc < giờ bắt đầu) chỉ cho phép bắt đầu từ 18:00
+      và kết thúc không quá 06:00 (khớp với schedule() trong group2_attendance_service).
+    """
+    if time_slot is None:
+        return True, None
+
+    if not isinstance(time_slot, str):
+        return False, "Lịch học (time_slot) phải là chuỗi ký tự."
+
+    text = time_slot.strip()
+    if not text:
+        return True, None
+
+    from datetime import datetime
+
+    match = _TIME_RANGE_RE.search(text)
+    if not match:
+        return True, None
+
+    try:
+        start_time = datetime.strptime(match.group(1), "%H:%M").time()
+        end_time = datetime.strptime(match.group(2), "%H:%M").time()
+    except ValueError:
+        return False, "Giờ học trong lịch (time_slot) không đúng định dạng HH:MM."
+
+    if end_time == start_time:
+        return False, "Giờ kết thúc phải khác giờ bắt đầu."
+
+    if end_time < start_time and (start_time.hour < 18 or end_time.strftime("%H:%M") > "06:00"):
+        return (
+            False,
+            "Khung giờ học qua đêm không hợp lệ. Ca qua đêm chỉ được bắt đầu từ 18:00 và kết thúc không quá 06:00.",
+        )
+
+    return True, None
+
+
 def validate_student_fields(
     full_name: Optional[str] = None,
     phone: Optional[str] = None,
