@@ -1,12 +1,10 @@
 """
-Bộ kiểm thử hồi quy cho 5 bug QA Tuần 10 đợt 2 (ngày 30/12/2026):
+Bộ kiểm thử hồi quy cho 4 bug QA Tuần 10 đợt 2 (ngày 30/12/2026):
 - BUG-API-01: Chặn lưu lịch qua đêm ngoài khung 18:00..06:00 khi tạo/sửa môn học, giữ nguyên lịch cũ.
 - BUG-API-02: Khi khóa tài khoản giảng viên (is_active=false), token cũ mất hiệu lực ngay (401 ACCOUNT_DISABLED) ở GET /auth/me, GET /subjects, PUT /admins/{id}, POST /auth/refresh, GET /checkins.
 - BUG-API-03: POST /auth/forgot-password và POST /auth/password-reset/request từ chối email sai định dạng (422 VALIDATION_ERROR), email đúng định dạng nhưng không tồn tại vẫn trả 200.
 - BUG-API-04: GET /sync/pull?limit=501 trả 400 và GET /audit-events?limit=501 trả 422.
-- BUG-API-05: POST /subjects/{id}/sessions/{sid}/local-imports với source_kind lạ trả 422 (nêu rõ source_kind không hợp lệ), sai source_actor vẫn trả 403 SOURCE_FORBIDDEN.
 """
-from datetime import datetime, timedelta
 from itertools import count
 from uuid import uuid4
 
@@ -16,21 +14,12 @@ from sqlalchemy import ColumnDefault, event
 
 from app import create_app, db, routes
 from app.auth import hash_password
-from app.collaboration_models import (
-    CollaborationReceipt,
-    LocalAttendanceImport,
-)
 from app.models import (
     Admin,
-    AttendanceSession,
     AuditEvent,
     CheckinHistory,
     EmailRecipient,
     Enrollment,
-    SessionResult,
-    SessionResultEvent,
-    SessionRoster,
-    SessionStateEvent,
     Student,
     StudentAccount,
     Subject,
@@ -68,13 +57,6 @@ def env(monkeypatch, tmp_path):
             StudentAccount,
             AuditEvent,
             CheckinHistory,
-            AttendanceSession,
-            SessionRoster,
-            SessionStateEvent,
-            SessionResult,
-            SessionResultEvent,
-            CollaborationReceipt,
-            LocalAttendanceImport,
         )
         for model in tables:
             if "seq" in model.__table__.c:
@@ -303,83 +285,3 @@ def test_bug_api_04_limit_over_500_rejected(env):
     # limit=500 hợp lệ -> 200
     r_audit_ok = c.get(f"{API}/audit-events?limit=500", headers=super_hdr)
     assert r_audit_ok.status_code == 200
-
-
-# ---------------------------------------------------------------------------
-# BUG-API-05: local-imports với source_kind lạ -> 422 nêu rõ source_kind
-# ---------------------------------------------------------------------------
-
-def test_bug_api_05_local_imports_invalid_source_kind_returns_422(env):
-    app = env["app"]
-    c = env["client"]
-    gv_hdr = env["gv_hdr"]
-
-    now = datetime.utcnow()
-    sid = str(uuid4())
-    with app.app_context():
-        db.session.add(
-            AttendanceSession(
-                session_id=sid,
-                subject_id="MH_QA_01",
-                title="Buoi Hoc QA",
-                starts_at=now - timedelta(minutes=10),
-                ends_at=now + timedelta(minutes=50),
-                state="OPEN",
-                version=1,
-                created_by="GV_QA",
-                opened_at=now - timedelta(minutes=10),
-            )
-        )
-        db.session.add(SessionRoster(session_id=sid, student_id="SV_QA_01"))
-        db.session.commit()
-
-    captured_iso = (now - timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    # source_actor đúng email giảng viên nhưng source_kind="QA" -> 422 VALIDATION_ERROR nêu rõ source_kind
-    r_bad_kind = c.post(
-        f"{API}/subjects/MH_QA_01/sessions/{sid}/local-imports",
-        headers=gv_hdr,
-        json={
-            "event_id": str(uuid4()),
-            "expected_session_version": 1,
-            "records": [
-                {
-                    "source_event_id": str(uuid4()),
-                    "student_id": "SV_QA_01",
-                    "source_actor": "gv@qa.example",
-                    "source_kind": "QA",
-                    "captured_at": captured_iso,
-                }
-            ],
-        },
-    )
-    assert r_bad_kind.status_code == 422, r_bad_kind.get_json()
-    err = r_bad_kind.get_json()["error"]
-    assert err["code"] == "VALIDATION_ERROR"
-    assert "source_kind" in err["message"]
-
-    # Không lưu dữ liệu nào
-    with app.app_context():
-        assert LocalAttendanceImport.query.count() == 0
-        assert SessionResult.query.count() == 0
-
-    # source_kind hợp lệ nhưng source_actor khác giảng viên -> vẫn 403 SOURCE_FORBIDDEN
-    r_wrong_actor = c.post(
-        f"{API}/subjects/MH_QA_01/sessions/{sid}/local-imports",
-        headers=gv_hdr,
-        json={
-            "event_id": str(uuid4()),
-            "expected_session_version": 1,
-            "records": [
-                {
-                    "source_event_id": str(uuid4()),
-                    "student_id": "SV_QA_01",
-                    "source_actor": "nguoi-khac@qa.example",
-                    "source_kind": "GROUP_FACE",
-                    "captured_at": captured_iso,
-                }
-            ],
-        },
-    )
-    assert r_wrong_actor.status_code == 403
-    assert r_wrong_actor.get_json()["error"]["code"] == "SOURCE_FORBIDDEN"

@@ -472,13 +472,6 @@ def create_app():
     app.register_blueprint(face_bp, url_prefix="/api/v1")
     app.register_blueprint(student_bp, url_prefix="/api/v1",)
 
-    from app.session_routes import session_bp
-    app.register_blueprint(session_bp, url_prefix="/api/v1",
-    )
-
-    from app.collaboration_routes import collaboration_bp
-    app.register_blueprint(collaboration_bp, url_prefix="/api/v1",)
-
     from app.mobile_routes import mobile
     app.register_blueprint(mobile, url_prefix="/api/v1")
     from app.account_notifications import notifications

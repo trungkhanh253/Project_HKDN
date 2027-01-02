@@ -1,4 +1,5 @@
 """Real HTTP handlers, disposable PostgreSQL, no calls to the public server."""
+from datetime import datetime
 from uuid import uuid4
 import pytest
 
@@ -19,25 +20,12 @@ def teacher(client):
     return login(client, "lecturer")
 
 
-def start(client, headers, course=CLASS, hour=2, status=200):
-    sid = str(uuid4())
-    url = course + "/sessions"
-    data = dict(session_id=sid, title="Lesson", starts_at=f"2024-01-01T{hour:02}:00:00Z",
-                ends_at=f"2024-01-01T{hour+1:02}:00:00Z")
-    r = client.post(url, json=data, headers=headers)
-    assert r.status_code == 201, r.json
-    path = url + "/" + sid
-    r = client.post(path+"/state", headers=headers, json=dict(state="OPEN", expected_version=0))
-    assert r.status_code == status, r.json
-    return path
-
-
 def correction(status="EXCUSED"):
     return dict(status=status, expected_version=0, reason="Approved absence",
                 expected_session_version=1, event_id=str(uuid4()))
 
 
-def test_dashboard_scope_states_and_first_roster(client, teacher, app):
+def test_dashboard_scope_states_and_first_roster(client, teacher, app, legacy_session, legacy_state):
     from app import db
     from app.models import Subject
     root = login(client, "root")
@@ -49,10 +37,12 @@ def test_dashboard_scope_states_and_first_roster(client, teacher, app):
     with app.app_context():
         db.session.get(Subject, "private").instructor_id = "root"
         db.session.commit()
-    start(client, root, BASE+"/subjects/private")
+    legacy_session(app, "private", datetime(2024, 1, 1, 2), ["B"])
     assert client.get(BASE+"/subjects/private/students/B/join-date", headers=teacher).status_code == 403
-    path = start(client, teacher)
-    other = start(client, teacher, hour=6)
+    sid1 = legacy_session(app, "shared", datetime(2024, 1, 1, 2), ["A", "B"])
+    sid2 = legacy_session(app, "shared", datetime(2024, 1, 1, 6), ["A", "B"])
+    path = CLASS + "/sessions/" + sid1
+    other = CLASS + "/sessions/" + sid2
     for sid, status in (("A","ON_TIME"), ("B","EXCUSED")):
         url = path+"/results/"+sid
         data = correction(status)
@@ -61,7 +51,7 @@ def test_dashboard_scope_states_and_first_roster(client, teacher, app):
         assert client.put(url, headers=teacher, json=data).json == r.json
         assert client.put(url, headers=teacher, json=correction()).status_code == 409
     assert client.put(other+"/results/A", headers=teacher, json=correction("LATE")).status_code == 200
-    assert client.post(path+"/state", headers=teacher, json=dict(state="CLOSED", expected_version=1)).status_code == 200
+    legacy_state(app, sid1, "CLOSED")
     assert client.put(path+"/results/B", headers=teacher, json=correction()).status_code == 409
     assert client.get(DASH, headers=teacher).json == dict(
         scope="OWNED", actor_id="lecturer", denominator="FIRST_OPEN_ROSTER_ALL_STATUSES",
@@ -70,12 +60,12 @@ def test_dashboard_scope_states_and_first_roster(client, teacher, app):
         counts={"ON_TIME":1,"LATE":1,"UNRECORDED":1,"EXCUSED":1,"ABSENT":0})
     all_rows = client.get(DASH, headers=root).json
     assert all_rows["scope"] == "GLOBAL" and all_rows["eligible_entries"] == 5
-    assert client.post(path+"/state", headers=teacher, json=dict(state="OPEN", expected_version=2)).status_code == 200
+    legacy_state(app, sid1, "OPEN")
     assert client.get(DASH, headers=teacher).json["eligible_entries"] == 4
 
 
-def test_join_date_version_and_empty_class(client, teacher):
-    path = start(client, teacher)
+def test_join_date_version_and_existing_roster(app, client, teacher, legacy_session):
+    legacy_session(app, "shared", datetime(2024, 1, 1, 2), ["A", "B"])
     for sid in ("A", "B"):
         url = CLASS + "/students/" + sid + "/join-date"
         row = client.get(url, headers=teacher).json
@@ -84,16 +74,14 @@ def test_join_date_version_and_empty_class(client, teacher):
         assert client.put(url, headers=teacher, json=dict(data, enrollment_uuid="wrong")).status_code == 409
         assert client.put(url, headers=teacher, json=data).status_code == 200
         assert client.put(url, headers=teacher, json=data).status_code == 409
-    start(client, teacher, hour=6, status=409)
-    assert len(client.get(path+"/roster", headers=teacher).json["roster"]) == 2
-    assert client.get(DASH, headers=teacher).json["states"]["DRAFT"] == 1
+    assert client.get(DASH, headers=teacher).json["eligible_entries"] == 2
     assert client.put(url, headers=teacher, json=dict(data, joined_on=None, expected_version=1)).status_code == 200
-    first = start(client, teacher, hour=8)
-    assert [r["student_id"] for r in client.get(first+"/roster", headers=teacher).json["roster"]] == ["B"]
+    assert client.get(url, headers=teacher).json["joined_on"] is None
 
 
-def test_draw_is_scoped_retry_safe_and_separate_from_attendance(client, teacher):
-    session = start(client, teacher)
+def test_draw_is_scoped_retry_safe_and_separate_from_attendance(client, teacher, app, legacy_session):
+    sid = legacy_session(app, "shared", datetime(2024, 1, 1, 2), ["A", "B"])
+    session = CLASS + "/sessions/" + sid
     url = session + "/spot-checks"
     data = dict(count=5, expected_session_version=1, event_id=str(uuid4()))
     assert client.post(url, headers=teacher, json=dict(data, count=True)).status_code == 422
@@ -108,7 +96,8 @@ def test_draw_is_scoped_retry_safe_and_separate_from_attendance(client, teacher)
     assert client.put(url+"/A",headers=teacher,json=mark).status_code == 409
     assert client.get(url,headers=teacher).json["items"][0]["result"] == "MISSING"
     assert client.get(DASH,headers=teacher).json["present_entries"] == 1
-    assert client.get(start(client,teacher,hour=6)+"/spot-checks",headers=teacher).json["items"] == []
+    other = legacy_session(app, "shared", datetime(2024, 1, 1, 6), ["A", "B"])
+    assert client.get(f"{CLASS}/sessions/{other}/spot-checks", headers=teacher).json["items"] == []
 
 
 def test_onboarding_is_per_account_and_role(client, teacher):

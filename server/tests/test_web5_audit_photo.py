@@ -192,3 +192,118 @@ def test_demo_plan_attendance_summary_projection(env):
         present += sum(row["present_count"] for row in data["items"])
         absent += sum(row["absent_count"] for row in data["items"])
     assert (present, absent) == (962, 118)
+
+
+@pytest.mark.parametrize("upgrade", [False, True], ids=["empty-demo", "upgrade-120"])
+def test_demo_600_reports_and_repeat(env, upgrade):
+    from app.class_slots import ClassSlots
+    from app.mobile_routes import JoinDate
+    from scripts.seed_web_demo_600 import expand, VN
+    from sqlalchemy import select
+
+    app, client, root, _ = env
+    now = datetime.now(VN)
+    with app.app_context():
+        ClassSlots.__table__.create(db.engine)
+        JoinDate.__table__.create(db.engine)
+        old = make_plan(now.date(), "teacher", "root") if upgrade else {}
+        with db.engine.begin() as conn:
+            for key, rows in old.items():
+                conn.execute(db.metadata.tables[key].insert(), rows)
+            before = set(conn.scalars(select(CheckinHistory.uuid)))
+            planned = expand(conn, now, "teacher", "root")
+            assert set(conn.scalars(select(CheckinHistory.uuid))) == before
+            assert planned["students"] == (480 if upgrade else 600)
+            assert planned["subjects"] == (18 if upgrade else 30)
+            assert planned["enrollments"] == (1440 if upgrade else 1800)
+            assert planned["checkin_history"] == (8038 if upgrade else 9000)
+            assert planned == expand(conn, now, "teacher", "root", apply=True)
+            assert not any(expand(conn, now, "teacher", "root", apply=True).values())
+            assert before <= set(conn.scalars(select(CheckinHistory.uuid)))
+            assert conn.scalar(select(Student.full_name).where(Student.student_id == "A")) == "Student A"
+            assert conn.scalar(select(AuditEvent.action).where(
+                AuditEvent.actor_id == "seed_web_demo_600")) == "DEMO_DATA_SEED"
+            courses = conn.execute(select(Subject.subject_id, Subject.time_slot)
+                                   .where(Subject.subject_id.like("DEMO-M%"))).all()
+            assert len(courses) == len({r.time_slot for r in courses}) == 30
+            if not upgrade:
+                sizes = Counter(conn.execute(select(CheckinHistory.subject_id, CheckinHistory.checkin_date)
+                                .where(CheckinHistory.subject_id.like("DEMO-M%"))))
+                assert len(sizes) == 180 and set(sizes.values()) == {50}
+
+    memberships, presence = Counter(), Counter()
+    for index in range(1, 31):
+        code = f"DEMO-M{index:02d}"
+        response = client.get(f"{API}/subjects/{code}/attendance-summary", headers=root)
+        assert response.status_code == 200, response.get_json()
+        report = response.get_json()
+        assert report["total_sessions"] == 6 and len(report["items"]) == 60
+        for row in report["items"]:
+            assert row["present_count"] + row["absent_count"] == 6
+            memberships[row["student_id"]] += 1
+            presence[row["present_count"]] += 1
+    assert len(memberships) == 600 and set(memberships.values()) == {3}
+    assert presence == {4: 600, 5: 600, 6: 600}
+
+
+def test_demo_600_avoids_taken_and_deleted_ids(env):
+    from app.class_slots import ClassSlots
+    from app.mobile_routes import JoinDate
+    from scripts.seed_web_demo_600 import expand, VN
+    from sqlalchemy import select
+
+    app, _, _, _ = env
+    now = datetime.now(VN)
+    with app.app_context():
+        ClassSlots.__table__.create(db.engine)
+        JoinDate.__table__.create(db.engine)
+        with db.engine.begin() as conn:
+            for key, rows in make_plan(now.date(), "teacher", "root").items():
+                conn.execute(db.metadata.tables[key].insert(), rows)
+            for sid, email, deleted in [
+                ("DEMO-SV121", "outside@example.test", None),
+                ("DEMO-SV121-R1", "test@example.test", None),
+                ("DEMO-SV122", "demo-sv122@example.test", datetime.utcnow()),
+                ("Z", "DEMO-SV123@EXAMPLE.TEST", None),
+            ]:
+                conn.execute(Student.__table__.insert().values(
+                    student_id=sid, full_name="Existing", email=email, deleted_at=deleted))
+            old = select(Student.student_id, Student.full_name, Student.deleted_at, Student.email).where(
+                Student.full_name == "Existing").order_by(Student.student_id)
+            before = conn.execute(old).all()
+            assert expand(conn, now, "teacher", "root")["students"] == 480
+            assert conn.scalar(select(db.func.count()).select_from(CheckinHistory)) == 962
+            assert expand(conn, now, "teacher", "root", apply=True)["students"] == 480
+            assert conn.execute(old).all() == before
+            members = set(conn.scalars(select(Enrollment.student_id).where(
+                Enrollment.subject_id.like("DEMO-M%"))))
+            assert len(members) == 600
+            assert {"DEMO-SV121-R2", "DEMO-SV122-R1", "DEMO-SV123-R1"} <= members
+            assert members.isdisjoint(r.student_id for r in before)
+            assert not any(expand(conn, now, "teacher", "root", apply=True).values())
+
+
+def test_demo_600_keeps_unrelated_enrollment_and_can_seed_separately(env):
+    from app.class_slots import ClassSlots
+    from app.mobile_routes import JoinDate
+    from scripts.seed_web_demo_600 import expand, VN
+    from sqlalchemy import select
+
+    app, _, _, _ = env
+    now = datetime.now(VN)
+    with app.app_context():
+        ClassSlots.__table__.create(db.engine)
+        JoinDate.__table__.create(db.engine)
+        with db.engine.begin() as conn:
+            for key, rows in make_plan(now.date(), "teacher", "root").items():
+                conn.execute(db.metadata.tables[key].insert(), rows)
+            conn.execute(Enrollment.__table__.insert().values(
+                student_id="A", subject_id="DEMO-M01", enrollment_status="Enrolled"))
+            with pytest.raises(ValueError, match="Ghi danh khác mẫu"):
+                expand(conn, now, "teacher", "root", apply=True)
+            assert expand(conn, now, "teacher", "root", apply=True, separate=True)["students"] == 600
+            assert not any(expand(conn, now, "teacher", "root", apply=True, separate=True).values())
+            assert conn.scalar(select(db.func.count()).select_from(Enrollment).where(
+                Enrollment.subject_id == "DEMO-M01")) == 31
+            assert conn.scalar(select(db.func.count()).select_from(CheckinHistory).where(
+                CheckinHistory.subject_id.like("DEMO-M%"))) == 962

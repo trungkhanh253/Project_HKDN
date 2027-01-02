@@ -174,10 +174,9 @@ def pg_env():
 # 1. DASHBOARD GET /api/v1/dashboard/session-summary
 # ============================================================================
 
-def test_dashboard_session_summary_contract_scope_and_calculations(pg_env):
+def test_dashboard_session_summary_contract_scope_and_calculations(pg_env, legacy_session, legacy_state):
     client = pg_env["client"]
     gv1 = pg_env["gv1_headers"]
-    gv2 = pg_env["gv2_headers"]
     sadm = pg_env["sadm_headers"]
     stu = pg_env["stu_headers"]
     s1 = pg_env["subj1_id"]
@@ -206,33 +205,13 @@ def test_dashboard_session_summary_contract_scope_and_calculations(pg_env):
         "present_percent": None,
     }
 
-    def _create_session(hdrs, subject_id, hour, open_it=True):
-        sid = str(uuid4())
-        r_c = client.post(
-            f"/api/v1/subjects/{subject_id}/sessions",
-            headers=hdrs,
-            json={
-                "session_id": sid,
-                "title": f"Buoi {hour}h",
-                "starts_at": f"2026-12-10T{hour:02d}:00:00Z",
-                "ends_at": f"2026-12-10T{hour + 1:02d}:00:00Z",
-            },
-        )
-        assert r_c.status_code == 201, r_c.get_data(as_text=True)
-        if open_it:
-            r_o = client.post(
-                f"/api/v1/subjects/{subject_id}/sessions/{sid}/state",
-                headers=hdrs,
-                json={"state": "OPEN", "expected_version": 0},
-            )
-            assert r_o.status_code == 200, r_o.get_data(as_text=True)
-        return sid
-
-    # Tạo cho GV1: 1 DRAFT (không tính vào mẫu số), 1 OPEN, 1 CLOSED; tạo cho GV2: 1 OPEN
-    _create_session(gv1, s1, hour=2, open_it=False)
-    open_sid = _create_session(gv1, s1, hour=4, open_it=True)
-    closed_sid = _create_session(gv1, s1, hour=6, open_it=True)
-    _create_session(gv2, s2, hour=8, open_it=True)
+    # Preserve the dashboard contract for existing data, including a draft.
+    app = pg_env["app"]
+    roster = [pg_env["stu1_id"], pg_env["stu2_id"]]
+    legacy_session(app, s1, datetime(2026, 12, 10, 2))
+    open_sid = legacy_session(app, s1, datetime(2026, 12, 10, 4), roster)
+    closed_sid = legacy_session(app, s1, datetime(2026, 12, 10, 6), roster)
+    legacy_session(app, s2, datetime(2026, 12, 10, 8), [pg_env["stu_out_id"]])
 
     # Ghi nhận kết quả: open_sid -> stu1 ON_TIME, stu2 EXCUSED; closed_sid -> stu1 LATE, stu2 UNRECORDED
     for sess_id, student_id, status_val in (
@@ -253,12 +232,7 @@ def test_dashboard_session_summary_contract_scope_and_calculations(pg_env):
         )
         assert r_res.status_code == 200, r_res.get_data(as_text=True)
 
-    r_close = client.post(
-        f"/api/v1/subjects/{s1}/sessions/{closed_sid}/state",
-        headers=gv1,
-        json={"state": "CLOSED", "expected_version": 1},
-    )
-    assert r_close.status_code == 200
+    legacy_state(app, closed_sid, "CLOSED")
 
     # GV1 chỉ thấy 3 buổi của mình (1 DRAFT, 1 OPEN, 1 CLOSED); mẫu số = 2 buổi đã mở x 2 SV = 4; có mặt = 1 ON_TIME + 1 LATE = 2 -> 50.0%
     r_gv1 = client.get("/api/v1/dashboard/session-summary", headers=gv1)

@@ -1,4 +1,4 @@
-"""Thống kê điểm danh từ danh sách lớp chốt lần mở đầu (phục vụ GET /api/v1/student/me/sessions)."""
+"""Thống kê điểm danh từ danh sách lớp chốt lần mở đầu cho dashboard."""
 from sqlalchemy import case, func
 
 from app import db

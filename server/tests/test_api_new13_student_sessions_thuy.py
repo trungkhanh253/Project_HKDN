@@ -1,13 +1,13 @@
 """
 Bộ kiểm thử tự động (pytest) – Đỗ Thị Thanh Thùy (nhánh dev-thuy)
-Phạm vi: 13 API mới đầu tiên trong HKDN_Danh_sach_API_moi.docx + 3 API Auth mở rộng cho Student (tổng 16 API):
+Phạm vi còn hỗ trợ gồm 7 API sinh viên và 3 API xác thực.
 
   [Mục 6 – Auth mở rộng cho Student – 3 API]
     A1. POST /api/v1/auth/login    (Student login)
     A2. POST /api/v1/auth/refresh  (Student refresh)
     A3. GET  /api/v1/auth/me       (Student me)
 
-  [Mục 1 – Student Account & Self-service – 8 API]
+  [Mục 1 – Student Account & Self-service – 7 API]
     01. GET   /api/v1/students/{student_id}/account
     02. POST  /api/v1/students/{student_id}/account
     03. POST  /api/v1/students/{student_id}/account/reset-password
@@ -15,15 +15,6 @@ Phạm vi: 13 API mới đầu tiên trong HKDN_Danh_sach_API_moi.docx + 3 API A
     05. PATCH /api/v1/student/me
     06. GET   /api/v1/student/me/courses
     07. GET   /api/v1/student/me/history
-    08. GET   /api/v1/student/me/sessions
-
-  [Mục 2 – Attendance Sessions – 5 API]
-    09. GET  /api/v1/subjects/{subject_id}/sessions
-    10. POST /api/v1/subjects/{subject_id}/sessions
-    11. POST /api/v1/subjects/{subject_id}/sessions/{session_id}/state
-    12. GET  /api/v1/subjects/{subject_id}/sessions/{session_id}/roster
-    13. GET  /api/v1/subjects/{subject_id}/sessions/{session_id}/results
-
   [Phát hiện Bug tiềm ẩn – 3 ca chuyên biệt trước khi bàn giao Nhóm 6]
     - BUG-INT-01: Email tài khoản Student phân biệt hoa/thường khi chống trùng & đăng nhập
     - BUG-INT-02: PATCH /student/me không cập nhật student.updated_at (ảnh hưởng LWW Sync)
@@ -36,7 +27,7 @@ Cách chạy trong Docker:
 import os
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any, Dict, Optional
 
 import pytest
@@ -65,10 +56,6 @@ def _error_code(body: Any) -> Optional[str]:
     if isinstance(err, str):
         return err
     return body.get("code")
-
-
-def _iso_utc(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _login_headers(api, v1: str, email: str, password: str) -> Dict[str, str]:
@@ -719,380 +706,6 @@ def test_m1_api07_get_student_me_history_filter_and_isolation(api, v1, super_hea
     assert r_empty.status_code == 200 and r_empty.json()["items"] == []
 
 
-@pytest.mark.api
-def test_m1_api08_get_student_me_sessions_roster_visibility_and_strict_pagination(
-    api, v1, super_headers, gv_headers, env_data
-):
-    """[Mục 1 - API 8] GET /api/v1/student/me/sessions."""
-    acc_a = env_data["acc_a"]
-    stu_headers = _login_headers(api, v1, acc_a["email"], acc_a["password"])
-
-    assert api.get(f"{v1}/student/me/sessions", timeout=10).status_code == 401
-    assert api.get(f"{v1}/student/me/sessions", headers=gv_headers, timeout=10).status_code == 403
-
-    # 1. Validation chặt tham số query -> 422
-    for bad_params in (
-        {"subject_id": env_data["subject_gv"]},
-        {"offset": "-1"},
-        {"limit": "0"},
-        {"limit": "101"},
-        {"limit": "abc"},
-    ):
-        r_bad = api.get(f"{v1}/student/me/sessions", headers=stu_headers, params=bad_params, timeout=10)
-        assert r_bad.status_code == 422, f"Params sai phải trả 422: {bad_params} -> {r_bad.status_code}"
-
-    # 2. Tạo 1 buổi DRAFT (chưa mở) -> chưa được hiện ở /student/me/sessions
-    now = datetime.now(timezone.utc)
-    sess_id = str(uuid.uuid4())
-    r_create = api.post(
-        f"{v1}/subjects/{env_data['subject_gv']}/sessions",
-        headers=gv_headers,
-        json={
-            "session_id": sess_id,
-            "title": "Buổi Test Student Sessions",
-            "starts_at": _iso_utc(now - timedelta(minutes=10)),
-            "ends_at": _iso_utc(now + timedelta(minutes=50)),
-        },
-        timeout=10,
-    )
-    assert r_create.status_code == 201, r_create.text
-
-    r_before = api.get(f"{v1}/student/me/sessions", headers=stu_headers, timeout=10)
-    assert r_before.status_code == 200
-    assert sess_id not in [it["session_id"] for it in r_before.json()["items"]]
-
-    # 3. Mở buổi (DRAFT -> OPEN) -> SV thuộc frozen roster thấy ngay buổi đó với status=UNRECORDED
-    r_open = api.post(
-        f"{v1}/subjects/{env_data['subject_gv']}/sessions/{sess_id}/state",
-        headers=gv_headers,
-        json={"state": "OPEN", "expected_version": 0},
-        timeout=10,
-    )
-    assert r_open.status_code == 200, r_open.text
-
-    r_after = api.get(f"{v1}/student/me/sessions", headers=stu_headers, timeout=10)
-    assert r_after.status_code == 200
-    body = r_after.json()
-    matched = [it for it in body["items"] if it["session_id"] == sess_id]
-    assert len(matched) == 1
-    assert matched[0]["state"] == "OPEN"
-    assert matched[0]["status"] == "UNRECORDED"
-    assert body["denominator"] == "FIRST_OPEN_ROSTER_ALL_STATUSES"
-    assert body["summary"]["eligible_sessions"] >= 1
-
-
-# ============================================================================
-# MỤC 2: 5 API ATTENDANCE SESSIONS (session_routes.py)
-# ============================================================================
-
-@pytest.mark.api
-def test_m2_api09_and_10_create_and_list_subject_sessions(api, v1, super_headers, gv_headers, env_data):
-    """[Mục 2 - API 9 & 10] POST & GET /api/v1/subjects/{subject_id}/sessions."""
-    subj_gv = env_data["subject_gv"]
-    subj_other = env_data["subject_other"]
-    stu_headers = _login_headers(api, v1, env_data["acc_a"]["email"], env_data["acc_a"]["password"])
-    now = datetime.now(timezone.utc)
-
-    # 1. Phân quyền POST /sessions: không token 401; GV môn người khác 403; Student 403; môn không tồn tại 404
-    base_payload = {
-        "session_id": str(uuid.uuid4()),
-        "title": "Buổi 1",
-        "starts_at": _iso_utc(now - timedelta(minutes=5)),
-        "ends_at": _iso_utc(now + timedelta(hours=1)),
-    }
-    assert api.post(f"{v1}/subjects/{subj_gv}/sessions", json=base_payload, timeout=10).status_code == 401
-    assert api.post(f"{v1}/subjects/{subj_other}/sessions", headers=gv_headers, json=base_payload, timeout=10).status_code == 403
-    assert api.post(f"{v1}/subjects/{subj_gv}/sessions", headers=stu_headers, json=base_payload, timeout=10).status_code == 403
-    assert api.post(f"{v1}/subjects/MH_NO_EXIST/sessions", headers=super_headers, json=base_payload, timeout=10).status_code == 404
-
-    # 2. JSON hỏng -> 400; Validation chặt -> 422
-    r_bad_json = api.post(
-        f"{v1}/subjects/{subj_gv}/sessions",
-        headers={**gv_headers, "Content-Type": "application/json"},
-        data="{bad",
-        timeout=10,
-    )
-    assert r_bad_json.status_code == 400
-
-    invalid_payloads = [
-        {**base_payload, "session_id": "not-a-uuid"},
-        {**base_payload, "title": "   "},
-        {**base_payload, "title": "A" * 201},
-        {**base_payload, "title": "Buổi\x00lỗi"},
-        {**base_payload, "starts_at": "2026-12-13T08:00:00"},  # thiếu UTC offset
-        {**base_payload, "ends_at": base_payload["starts_at"]},  # ends_at <= starts_at
-        {**base_payload, "ends_at": _iso_utc(now + timedelta(hours=25))},  # > 24h
-        {**base_payload, "extra_field": 1},  # dư field
-    ]
-    for bad in invalid_payloads:
-        r_bad = api.post(f"{v1}/subjects/{subj_gv}/sessions", headers=gv_headers, json=bad, timeout=10)
-        assert r_bad.status_code == 422, f"Payload sai phải trả 422: {bad} -> {r_bad.status_code} {r_bad.text}"
-
-    # 3. Tạo hợp lệ -> 201 DRAFT v0; Retry y hệt -> 200; Trùng session_id khác nội dung -> 409 SESSION_CONFLICT
-    r_c1 = api.post(f"{v1}/subjects/{subj_gv}/sessions", headers=gv_headers, json=base_payload, timeout=10)
-    assert r_c1.status_code == 201, r_c1.text
-    s_obj = r_c1.json()["session"]
-    assert s_obj["state"] == "DRAFT" and s_obj["version"] == 0 and s_obj["opened_at"] is None
-
-    r_retry = api.post(f"{v1}/subjects/{subj_gv}/sessions", headers=gv_headers, json=base_payload, timeout=10)
-    assert r_retry.status_code == 200 and r_retry.json()["session"]["session_id"] == base_payload["session_id"]
-
-    r_conf = api.post(
-        f"{v1}/subjects/{subj_gv}/sessions",
-        headers=gv_headers,
-        json={**base_payload, "title": "Tiêu đề khác"},
-        timeout=10,
-    )
-    assert r_conf.status_code == 409 and _error_code(r_conf.json()) == "SESSION_CONFLICT"
-
-    # 4. GET /subjects/{subject_id}/sessions: RBAC + phân trang + validate page/page_size
-    assert api.get(f"{v1}/subjects/{subj_gv}/sessions", timeout=10).status_code == 401
-    assert api.get(f"{v1}/subjects/{subj_other}/sessions", headers=gv_headers, timeout=10).status_code == 403
-    assert api.get(f"{v1}/subjects/{subj_gv}/sessions", headers=stu_headers, timeout=10).status_code == 403
-    assert api.get(f"{v1}/subjects/MH_NO_EXIST/sessions", headers=super_headers, timeout=10).status_code == 404
-
-    for bad_q in ({"page": "0"}, {"page_size": "0"}, {"page_size": "101"}, {"page": "abc"}):
-        assert api.get(f"{v1}/subjects/{subj_gv}/sessions", headers=gv_headers, params=bad_q, timeout=10).status_code == 422
-
-    r_list = api.get(
-        f"{v1}/subjects/{subj_gv}/sessions",
-        headers=gv_headers,
-        params={"page": 1, "page_size": 20},
-        timeout=10,
-    )
-    assert r_list.status_code == 200
-    assert base_payload["session_id"] in [x["session_id"] for x in r_list.json()["sessions"]]
-
-
-@pytest.mark.api
-def test_m2_api11_session_state_transitions_guards_and_optimistic_lock(api, v1, super_headers, gv_headers, env_data):
-    """[Mục 2 - API 11] POST /api/v1/subjects/{subject_id}/sessions/{session_id}/state."""
-    subj_gv = env_data["subject_gv"]
-    subj_other = env_data["subject_other"]
-    now = datetime.now(timezone.utc)
-
-    # 1. Tạo buổi trong tương lai -> mở trước giờ phải báo 409 SESSION_IN_FUTURE
-    future_id = str(uuid.uuid4())
-    assert api.post(
-        f"{v1}/subjects/{subj_gv}/sessions",
-        headers=gv_headers,
-        json={
-            "session_id": future_id,
-            "title": "Buổi tương lai",
-            "starts_at": _iso_utc(now + timedelta(hours=2)),
-            "ends_at": _iso_utc(now + timedelta(hours=4)),
-        },
-        timeout=10,
-    ).status_code == 201
-    r_fut = api.post(
-        f"{v1}/subjects/{subj_gv}/sessions/{future_id}/state",
-        headers=gv_headers,
-        json={"state": "OPEN", "expected_version": 0},
-        timeout=10,
-    )
-    assert r_fut.status_code == 409 and _error_code(r_fut.json()) == "SESSION_IN_FUTURE"
-
-    # 2. Tạo môn có khung học kỳ đã kết thúc trong năm 2026 -> mở buổi ngoài học kỳ phải báo 409 OUTSIDE_SEMESTER
-    subj_sem = _create_subject(
-        api,
-        v1,
-        gv_headers,
-        prefix="MH_SEM",
-        semester_start="2026-01-01",
-        semester_end="2026-06-01",
-    )
-    sem_sess_id = str(uuid.uuid4())
-    assert api.post(
-        f"{v1}/subjects/{subj_sem}/sessions",
-        headers=gv_headers,
-        json={
-            "session_id": sem_sess_id,
-            "title": "Buổi ngoài học kỳ",
-            "starts_at": _iso_utc(now - timedelta(minutes=10)),
-            "ends_at": _iso_utc(now + timedelta(minutes=50)),
-        },
-        timeout=10,
-    ).status_code == 201
-    r_out = api.post(
-        f"{v1}/subjects/{subj_sem}/sessions/{sem_sess_id}/state",
-        headers=gv_headers,
-        json={"state": "OPEN", "expected_version": 0},
-        timeout=10,
-    )
-    assert r_out.status_code == 409 and _error_code(r_out.json()) == "OUTSIDE_SEMESTER"
-
-    # 3. Tạo buổi hợp lệ để test đủ vòng đời DRAFT -> OPEN -> CLOSED -> OPEN
-    sid = str(uuid.uuid4())
-    assert api.post(
-        f"{v1}/subjects/{subj_gv}/sessions",
-        headers=gv_headers,
-        json={
-            "session_id": sid,
-            "title": "Buổi vòng đời đầy đủ",
-            "starts_at": _iso_utc(now - timedelta(minutes=10)),
-            "ends_at": _iso_utc(now + timedelta(minutes=50)),
-        },
-        timeout=10,
-    ).status_code == 201
-
-    # Chặn đóng trực tiếp DRAFT -> CLOSED (422), sai kiểu expected_version (bool/âm -> 422), sai state (422)
-    assert api.post(
-        f"{v1}/subjects/{subj_gv}/sessions/{sid}/state",
-        headers=gv_headers,
-        json={"state": "CLOSED", "expected_version": 0},
-        timeout=10,
-    ).status_code == 422
-    assert api.post(
-        f"{v1}/subjects/{subj_gv}/sessions/{sid}/state",
-        headers=gv_headers,
-        json={"state": "OPEN", "expected_version": True},
-        timeout=10,
-    ).status_code == 422
-    assert api.post(
-        f"{v1}/subjects/{subj_gv}/sessions/{sid}/state",
-        headers=gv_headers,
-        json={"state": "INVALID", "expected_version": 0},
-        timeout=10,
-    ).status_code == 422
-
-    # Sai expected_version khi chuyển trạng thái -> 409 SESSION_CONFLICT
-    r_stale = api.post(
-        f"{v1}/subjects/{subj_gv}/sessions/{sid}/state",
-        headers=gv_headers,
-        json={"state": "OPEN", "expected_version": 5},
-        timeout=10,
-    )
-    assert r_stale.status_code == 409 and _error_code(r_stale.json()) == "SESSION_CONFLICT"
-
-    # Mở buổi v0 -> v1
-    r_open = api.post(
-        f"{v1}/subjects/{subj_gv}/sessions/{sid}/state",
-        headers=gv_headers,
-        json={"state": "OPEN", "expected_version": 0},
-        timeout=10,
-    )
-    assert r_open.status_code == 200
-    assert r_open.json()["session"]["state"] == "OPEN" and r_open.json()["session"]["version"] == 1
-    first_opened_at = r_open.json()["session"]["opened_at"]
-    assert first_opened_at is not None
-
-    # Idempotent retry OPEN -> OPEN (version giữ nguyên 1)
-    r_open_retry = api.post(
-        f"{v1}/subjects/{subj_gv}/sessions/{sid}/state",
-        headers=gv_headers,
-        json={"state": "OPEN", "expected_version": 1},
-        timeout=10,
-    )
-    assert r_open_retry.status_code == 200 and r_open_retry.json()["session"]["version"] == 1
-
-    # Đóng buổi v1 -> v2
-    r_close = api.post(
-        f"{v1}/subjects/{subj_gv}/sessions/{sid}/state",
-        headers=gv_headers,
-        json={"state": "CLOSED", "expected_version": 1},
-        timeout=10,
-    )
-    assert r_close.status_code == 200
-    assert r_close.json()["session"]["state"] == "CLOSED"
-    assert r_close.json()["session"]["version"] == 2
-    assert r_close.json()["session"]["closed_at"] is not None
-
-    # Mở lại buổi (reopen) v2 -> v3: closed_at về None, opened_at giữ nguyên lần mở đầu
-    r_reopen = api.post(
-        f"{v1}/subjects/{subj_gv}/sessions/{sid}/state",
-        headers=gv_headers,
-        json={"state": "OPEN", "expected_version": 2},
-        timeout=10,
-    )
-    assert r_reopen.status_code == 200
-    assert r_reopen.json()["session"]["state"] == "OPEN"
-    assert r_reopen.json()["session"]["version"] == 3
-    assert r_reopen.json()["session"]["closed_at"] is None
-    assert r_reopen.json()["session"]["opened_at"] == first_opened_at
-
-    # Chéo môn / RBAC -> 403 / 404
-    assert api.post(
-        f"{v1}/subjects/{subj_other}/sessions/{sid}/state",
-        headers=gv_headers,
-        json={"state": "CLOSED", "expected_version": 3},
-        timeout=10,
-    ).status_code == 403
-    assert api.post(
-        f"{v1}/subjects/{subj_other}/sessions/{sid}/state",
-        headers=super_headers,
-        json={"state": "CLOSED", "expected_version": 3},
-        timeout=10,
-    ).status_code == 404
-
-
-@pytest.mark.api
-def test_m2_api12_and_13_session_roster_frozen_snapshot_and_results(
-    api, v1, super_headers, gv_headers, env_data
-):
-    """[Mục 2 - API 12 & 13] GET /roster (đóng băng tại lần mở đầu) và GET /results (thống kê chuẩn)."""
-    subj_gv = env_data["subject_gv"]
-    subj_other = env_data["subject_other"]
-    stu_headers = _login_headers(api, v1, env_data["acc_a"]["email"], env_data["acc_a"]["password"])
-    now = datetime.now(timezone.utc)
-
-    # Tạo 1 buổi DRAFT mới
-    sess_id = str(uuid.uuid4())
-    assert api.post(
-        f"{v1}/subjects/{subj_gv}/sessions",
-        headers=gv_headers,
-        json={
-            "session_id": sess_id,
-            "title": "Buổi kiểm tra Roster & Results",
-            "starts_at": _iso_utc(now - timedelta(minutes=10)),
-            "ends_at": _iso_utc(now + timedelta(minutes=50)),
-        },
-        timeout=10,
-    ).status_code == 201
-
-    # 1. Trước khi mở (DRAFT): roster và results đều rỗng (0)
-    r_ros_draft = api.get(f"{v1}/subjects/{subj_gv}/sessions/{sess_id}/roster", headers=gv_headers, timeout=10)
-    assert r_ros_draft.status_code == 200 and r_ros_draft.json()["roster"] == []
-
-    r_res_draft = api.get(f"{v1}/subjects/{subj_gv}/sessions/{sess_id}/results", headers=gv_headers, timeout=10)
-    assert r_res_draft.status_code == 200
-    assert r_res_draft.json()["summary"]["roster_count"] == 0
-
-    # 2. Mở buổi -> roster chốt cứng student_a và student_b
-    assert api.post(
-        f"{v1}/subjects/{subj_gv}/sessions/{sess_id}/state",
-        headers=gv_headers,
-        json={"state": "OPEN", "expected_version": 0},
-        timeout=10,
-    ).status_code == 200
-
-    # Ghi danh thêm 1 sinh viên mới SAU KHI mở buổi -> KHÔNG được làm thay đổi frozen roster!
-    late_student = _create_student(api, v1, super_headers, prefix="SV_LATE")
-    _enroll_student(api, v1, gv_headers, subj_gv, late_student, status="Enrolled")
-
-    r_ros_open = api.get(f"{v1}/subjects/{subj_gv}/sessions/{sess_id}/roster", headers=gv_headers, timeout=10)
-    assert r_ros_open.status_code == 200
-    roster_ids = [x["student_id"] for x in r_ros_open.json()["roster"]]
-    assert env_data["student_a"] in roster_ids
-    assert env_data["student_b"] in roster_ids
-    assert late_student not in roster_ids, "Frozen roster bị thay đổi khi ghi danh thêm SV sau lần mở đầu!"
-
-    # 3. GET /results: khớp roster_count, mặc định UNRECORDED, tổng counts == roster_count
-    r_res_open = api.get(f"{v1}/subjects/{subj_gv}/sessions/{sess_id}/results", headers=gv_headers, timeout=10)
-    assert r_res_open.status_code == 200
-    res_body = r_res_open.json()
-    summary = res_body["summary"]
-    assert summary["roster_count"] == len(roster_ids)
-    assert summary["counts"]["UNRECORDED"] == len(roster_ids)
-    assert sum(summary["counts"].values()) == summary["roster_count"]
-
-    # 4. Phân quyền & chéo môn cho cả /roster và /results
-    for suffix in ("roster", "results"):
-        assert api.get(f"{v1}/subjects/{subj_gv}/sessions/{sess_id}/{suffix}", timeout=10).status_code == 401
-        assert api.get(f"{v1}/subjects/{subj_gv}/sessions/{sess_id}/{suffix}", headers=stu_headers, timeout=10).status_code == 403
-        assert api.get(f"{v1}/subjects/{subj_other}/sessions/{sess_id}/{suffix}", headers=gv_headers, timeout=10).status_code == 403
-        assert api.get(f"{v1}/subjects/{subj_other}/sessions/{sess_id}/{suffix}", headers=super_headers, timeout=10).status_code == 404
-
-
 # ============================================================================
 # PHÁT HIỆN BUG TIỀM ẨN (3 CA CHUYÊN BIỆT TRƯỚC KHI BÀN GIAO NHÓM 6)
 # ============================================================================
@@ -1175,7 +788,7 @@ def test_bug_int_02_patch_student_me_should_update_student_updated_at(api, v1, s
 def test_bug_int_03_student_courses_and_history_should_validate_pagination(api, v1, env_data):
     """
     [BUG-INT-03] GET /student/me/courses và GET /student/me/history nên trả 422 với
-    limit=0 / limit=-5 / offset=-1 (nhất quán với GET /student/me/sessions và GET /subjects/{id}/sessions),
+    limit=0 / limit=-5 / offset=-1,
     không âm thầm kẹp giá trị rồi trả 200.
     """
     stu_headers = _login_headers(api, v1, env_data["acc_a"]["email"], env_data["acc_a"]["password"])
@@ -1185,6 +798,5 @@ def test_bug_int_03_student_courses_and_history_should_validate_pagination(api, 
 
     assert r_c.status_code == 422 and r_h.status_code == 422, (
         f"[BUG-INT-03 PHÁT HIỆN] Tham số phân trang sai (limit<=0, offset<0) bị âm thầm bỏ qua và trả 200 "
-        f"thay vì 422 (courses={r_c.status_code}, history={r_h.status_code}), "
-        f"không nhất quán với GET /student/me/sessions (trả 422)!"
+        f"thay vì 422 (courses={r_c.status_code}, history={r_h.status_code})."
     )
